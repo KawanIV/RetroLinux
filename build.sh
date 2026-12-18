@@ -37,10 +37,10 @@ bash "$project/scripts/verify-live-image.sh" "$work/binary/live/filesystem.squas
 shopt -s nullglob
 isos=("$work"/*.iso)
 (( ${#isos[@]} == 1 )) || { echo "Não foi encontrada exatamente uma ISO."; exit 1; }
-cp "${isos[0]}" "$project/dist/RetroLinux-0.1-R07.1-amd64.iso"
+cp "${isos[0]}" "$project/dist/RetroLinux-0.1-R08-amd64.iso"
 # Check that both requested boot entries are actually present.
-xorriso -indev "$project/dist/RetroLinux-0.1-R07.1-amd64.iso" -report_el_torito plain 2>&1 | tee "$project/dist/boot-report.txt"
+xorriso -indev "$project/dist/RetroLinux-0.1-R08-amd64.iso" -report_el_torito plain 2>&1 | tee "$project/dist/boot-report.txt"
 grep -Eq 'El Torito boot img.*BIOS' "$project/dist/boot-report.txt"
 grep -Eq 'El Torito boot img.*UEFI' "$project/dist/boot-report.txt"
-(cd "$project/dist" && sha256sum RetroLinux-0.1-R07.1-amd64.iso > RetroLinux-0.1-R07.1-amd64.iso.sha256)
+(cd "$project/dist" && sha256sum RetroLinux-0.1-R08-amd64.iso > RetroLinux-0.1-R08-amd64.iso.sha256)
 echo "ISO gerada em $project/dist/"

@@ -19,7 +19,8 @@ class EmulatorTest(unittest.TestCase):
             cfg = Path(d) / "retrolinux" / "emulators.json"
             defaults = em.read_choices(cfg)
             self.assertEqual(defaults, {"NES": "fceumm", "MegaDrive": "genesis_plus_gx",
-                                        "SNES": "snes9x2010", "PS1": "pcsx_rearmed"})
+                                        "SNES": "snes9x2010", "PS1": "pcsx_rearmed",
+                                        "MasterSystem": "genesis_plus_gx", "N64": "mupen64plus_next", "Saturn": "yabause"})
             alternatives = {s: em.allowed(s)[1] for s in em.SYSTEMS}
             em.save_choices(cfg, alternatives)
             self.assertEqual(em.read_choices(cfg), alternatives)
@@ -55,7 +56,7 @@ class EmulatorTest(unittest.TestCase):
                         "retroarch", "--fullscreen", "-L", str(file), "/teste/jogo com espaço.rom"])
                 file.unlink()
                 with self.assertRaises(RuntimeError):
-                    em.launch("PS1", "/teste/jogo.cue")
+                    em.launch("Saturn", "/teste/jogo.cue")
 
 
 if __name__ == "__main__":

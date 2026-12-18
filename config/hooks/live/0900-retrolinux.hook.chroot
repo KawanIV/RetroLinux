@@ -5,7 +5,7 @@ chmod 755 /usr/local/bin/retrolinux-menu /usr/local/bin/retrolinux-session /usr/
 chmod 644 /etc/systemd/system/lightdm.service.d/90-retrolinux-live.conf \
     /etc/systemd/system/retrolinux-live-login.service
 systemctl enable lightdm.service NetworkManager.service
-# Confira se o launcher e os oito núcleos podem ser carregados na imagem.
+# Confira se o launcher e os doze núcleos podem ser carregados na imagem.
 ldd /usr/local/bin/retrolinux-menu | tee /tmp/retrolinux-ldd
 ! grep -q 'not found' /tmp/retrolinux-ldd || { cat /tmp/retrolinux-ldd; exit 1; }
 for core in /usr/lib/retrolinux/cores/*_libretro.so; do

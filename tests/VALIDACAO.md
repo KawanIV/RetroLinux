@@ -62,3 +62,12 @@ Não testados: montagem ISO, boot BIOS/UEFI, login automático, sessão gráfica
 - A versão do unsquashfs foi impressa e o hook 0910 abortou imediatamente em R07. A invocação de versão isolada foi eliminada.
 - Novo teste simulado passou mesmo com unsquashfs -version retornando 1 e rejeitou conteúdo extraído incorreto.
 - No Docker, o teste com SquashFS real roda antes do live-build e novamente no chroot. Este ambiente não tem as ferramentas reais; geração da ISO permanece pendente.
+
+## R08: energia, retomada e novos consoles
+
+- 16 testes Python passaram (RetroAchievements, aplicativos, emuladores, regressões R07 e retomada).
+- Testes de sessão, criação das sete pastas, login Live e verificadores de imagem/SquashFS com mocks passaram. A extração real de SquashFS permanece obrigatória no Docker.
+- Sintaxe dos scripts shell validada.
+- O índice oficial Libretro x86-64 contém os quatro novos núcleos: mupen64plus_next, parallel_n64, yabause e mednafen_saturn. Binários e dependências serão verificados no build, sem alegar execução de jogos.
+- O menu C++ e seu teste headless não puderam ser executados neste ambiente, pois faltam os headers SDL2/SDL2_ttf. O build Docker executa make test antes de montar a ISO.
+- Não foram executados o build integral, a reinicialização real nem os jogos nesta revisão.

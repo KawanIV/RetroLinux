@@ -1,0 +1,104 @@
+#!/usr/bin/python3
+"""Ativa/desativa a retomada automática de jogos no RetroArch."""
+import os
+from pathlib import Path
+import re
+import tempfile
+
+KEYS = ("savestate_auto_save", "savestate_auto_load")
+ASSIGNMENT = re.compile(r'^\s*([A-Za-z0-9_]+)\s*=\s*"?([^"\s#]+)"?')
+
+
+def config_path():
+    return Path.home() / ".config/retroarch/retroarch.cfg"
+
+
+def values(text):
+    result = {}
+    for line in text.splitlines():
+        match = ASSIGNMENT.match(line)
+        if match:
+            result[match[1]] = match[2].lower()
+    return result
+
+
+def enabled(text):
+    cfg = values(text)
+    return all(cfg.get(key) == "true" for key in KEYS)
+
+
+def save(path, state):
+    # Read at save time and preserve every non-target setting, including credentials.
+    old = path.read_text(encoding="utf-8")
+    lines = []
+    for line in old.splitlines(keepends=True):
+        match = ASSIGNMENT.match(line)
+        if not match or match[1] not in KEYS:
+            lines.append(line)
+    updated = "".join(lines)
+    if updated and not updated.endswith("\n"):
+        updated += "\n"
+    updated += "".join(f'{key} = "{str(bool(state)).lower()}"\n' for key in KEYS)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                     delete=False) as fp:
+        tmp = Path(fp.name)
+        try:
+            fp.write(updated)
+            fp.flush()
+            os.fsync(fp.fileno())
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def show():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk
+
+    path = config_path()
+    dialog = Gtk.Dialog(title="Retomar jogos — RetroLinux")
+    dialog.set_default_size(540, 260)
+    dialog.set_position(Gtk.WindowPosition.CENTER)
+    dialog.add_buttons("Cancelar", Gtk.ResponseType.CANCEL, "Salvar", Gtk.ResponseType.OK)
+    box = dialog.get_content_area()
+    box.set_spacing(14)
+    box.set_border_width(18)
+    try:
+        current = path.read_text(encoding="utf-8")
+        check = Gtk.CheckButton(label="Continuar de onde parei ao abrir o mesmo jogo")
+        check.set_active(enabled(current))
+        box.pack_start(check, False, False, 0)
+        message = ("Ao sair normalmente do jogo (Esc duas vezes), o RetroArch salva o estado. "
+                   "Ao reabrir o mesmo jogo com o mesmo emulador, ele tenta restaurá-lo. "
+                   "Os estados ficam em RetroLinux/States.\n\n"
+                   "Requer espaço disponível e um núcleo compatível. O modo Hardcore do "
+                   "RetroAchievements impede a retomada. No modo Live sem persistência, "
+                   "os estados são perdidos ao reiniciar.")
+        if values(current).get("cheevos_enable") == "true" and values(current).get("cheevos_hardcore_mode_enable") == "true":
+            message += "\n\nAtenção: Hardcore está ativado na configuração atual."
+        label = Gtk.Label(label=message, xalign=0)
+        label.set_line_wrap(True)
+        label.set_max_width_chars(65)
+        box.pack_start(label, True, True, 0)
+        dialog.show_all()
+        if dialog.run() == Gtk.ResponseType.OK:
+            save(path, check.get_active())
+    except (OSError, UnicodeError):
+        error = Gtk.MessageDialog(transient_for=dialog, modal=True,
+                                  message_type=Gtk.MessageType.ERROR,
+                                  buttons=Gtk.ButtonsType.OK,
+                                  text="Não foi possível ler ou salvar a configuração do RetroArch.")
+        error.format_secondary_text("Confira as permissões e o espaço disponível.")
+        error.run()
+        error.destroy()
+    finally:
+        dialog.destroy()
+
+
+if __name__ == "__main__":
+    show()

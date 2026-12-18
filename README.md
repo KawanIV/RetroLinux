@@ -1,6 +1,17 @@
-# RetroLinux 0.1 R07.1 — protótipo para computadores antigos
+# RetroLinux 0.1 R08 — protótipo para computadores antigos
 
 Distribuição Live baseada no Debian 13 (trixie), arquitetura x86-64/amd64, com uma sessão de jogos em tela cheia. O projeto é um gerador de ISO e não uma ISO previamente compilada. Não contém jogos, BIOS nem ferramentas para conseguir cópias não autorizadas.
+
+## Novidades R08
+
+- Menu **Energia** com Cancelar, Reiniciar e Desligar, operável por teclado, mouse e controle.
+- Configurações > Retomar jogos: opção de salvar o estado ao sair normalmente (Esc duas vezes) e restaurá-lo ao abrir o mesmo jogo com o mesmo núcleo. Desativada para novos perfis; os existentes mantêm suas preferências até serem alteradas. Não deixa o jogo rodando em segundo plano.
+- Exige espaço de armazenamento e suporte do núcleo a save states. Hardcore do RetroAchievements impede a retomada. A opção não apaga saves internos ou estados existentes. No modo Live sem persistência, os arquivos somem após reiniciar; no sistema instalado são mantidos.
+- Master System, Nintendo 64 e Saturn incluídos no menu e em Configurações > Emuladores. Master System reutiliza os núcleos do Mega Drive (sem duplicar downloads); N64 e Saturn possuem dois núcleos cada.
+- N64: Mupen64Plus-Next por padrão; ParaLLEl N64 como alternativa, com plugins gráficos legados disponíveis nas opções do núcleo. Saturn: Yabause (renderização por software) por padrão e Beetle Saturn como opção de maior precisão, mais exigente. Não há garantia de desempenho em PCs antigos; o suporte gráfico pode limitar especialmente N64 e Saturn.
+- Saturn: Yabause aceita `saturn_bios.bin` (recomendado e necessário para M3U); Beetle Saturn requer BIOS da região, como `sega_101.bin` (Japão) ou `mpr-17933.bin` (EUA/Europa). Arquivos legalmente obtidos em RetroLinux/BIOS. Não são distribuídos na ISO.
+- R07.1: instalação em disco e exclusão permanente confirmadas pelo usuário. Para excluir sem mover para a lixeira quando não houver espaço, use Shift+Delete e confirme cuidadosamente (irreversível).
+- Veja TESTE-R08.md para testes da nova revisão.
 
 ## Hotfix R07.1
 
@@ -56,12 +67,12 @@ A primeira ISO abriu o LightDM, mas não aceitou as credenciais. A revisão adic
 ## O que está implementado
 
 - Menu nativo em C++17/SDL2 (sem desktop completo).
-- Quatro bibliotecas de jogos, varredura recursiva e navegação por teclado, mouse e controles reconhecidos pelo SDL.
+- Sete bibliotecas de jogos, varredura recursiva e navegação por teclado, mouse e controles reconhecidos pelo SDL.
 - RetroArch aberto diretamente no jogo; retorno ao menu quando o processo termina.
 - Acesso a arquivos (PCManFM), Firefox ESR e configurações de rede, áudio, tela e emuladores.
 - Acesso opcional ao instalador gráfico Calamares, somente em sessão Live (experimental).
 - LightDM/Openbox por trás do menu: sessão Live do usuário local `retro`, login automático, sem executar navegador como root.
-- Configuração padrão: shaders desligados, resolução interna padrão dos núcleos, áudio PulseAudio, save states e combinação Start + Select para sair.
+- Configuração padrão: shaders desligados, resolução interna padrão dos núcleos, áudio PulseAudio, save states opcionais e combinação Start + Select para sair.
 
 Os controles e o desempenho real ainda precisam ser testados em máquinas físicas.
 
@@ -71,8 +82,11 @@ Os controles e o desempenho real ainda precisam ser testados em máquinas físic
 | Mega Drive | Genesis Plus GX | Jogos/MegaDrive |
 | SNES | Snes9x 2010 | Jogos/SNES |
 | PS1 | PCSX ReARMed | Jogos/PS1 |
+| Master System | Genesis Plus GX | Jogos/MasterSystem |
+| N64 | Mupen64Plus-Next | Jogos/N64 |
+| Saturn | Yabause | Jogos/Saturn |
 
-Os oito núcleos são obtidos do servidor oficial Libretro durante a compilação, utilizando cache local e registro SHA-256. O arquivo de hashes registra o conteúdo baixado, não comprova a autenticidade sozinho. O script usa HTTPS, verifica o ZIP e a arquitetura ELF. Os binários nightly podem mudar entre compilações; guarde o cache se quiser repetir as mesmas versões.
+Os doze núcleos são obtidos do servidor oficial Libretro durante a compilação, utilizando cache local e registro SHA-256. O arquivo de hashes registra o conteúdo baixado, não comprova a autenticidade sozinho. O script usa HTTPS, verifica o ZIP e a arquitetura ELF. Os binários nightly podem mudar entre compilações; guarde o cache se quiser repetir as mesmas versões.
 
 ## 1. Gerar a ISO no Windows com um clique (recomendado)
 
@@ -83,10 +97,10 @@ Os oito núcleos são obtidos do servidor oficial Libretro durante a compilaçã
 3. Clique duas vezes em `GerarISO.cmd`. Também pode executar `.\GerarISO.cmd` no PowerShell dentro da pasta.
 4. Aguarde o resultado; não feche a janela nem interrompa o Docker durante a compilação.
 
-O script constrói um ambiente Debian 13 amd64, instala as ferramentas, baixa os oito núcleos e perfis de controle, compila o menu, monta a ISO, confere suas entradas BIOS e UEFI e verifica o SHA-256 depois de copiá-la para o Windows. Cada execução salva em `dist/<data-hora>-<id>/`:
+O script constrói um ambiente Debian 13 amd64, instala as ferramentas, baixa os doze núcleos e perfis de controle, compila o menu, monta a ISO, confere suas entradas BIOS e UEFI e verifica o SHA-256 depois de copiá-la para o Windows. Cada execução salva em `dist/<data-hora>-<id>/`:
 
-- RetroLinux-0.1-R07.1-amd64.iso
-- RetroLinux-0.1-R07.1-amd64.iso.sha256
+- RetroLinux-0.1-R08-amd64.iso
+- RetroLinux-0.1-R08-amd64.iso.sha256
 - build.log
 - docker-build.log
 - boot-report.txt
@@ -136,8 +150,8 @@ sudo bash build.sh
 ```
 
 Saídas esperadas:
-- dist/RetroLinux-0.1-R07.1-amd64.iso
-- dist/RetroLinux-0.1-R07.1-amd64.iso.sha256
+- dist/RetroLinux-0.1-R08-amd64.iso
+- dist/RetroLinux-0.1-R08-amd64.iso.sha256
 - dist/build.log
 
 O build usa live-build, cria uma área isolada .build e não grava nenhuma unidade física. Se o WSL não permitir montagens ou chroot, execute os mesmos comandos em uma VM Debian. O tempo e o tamanho final variam conforme downloads, drivers e hardware.
@@ -154,7 +168,7 @@ sudo bash build.sh
 2. Confirme a inicialização automática do menu, abertura e fechamento de Arquivos, Navegador e Configurações.
 3. Selecione o disco/pendrive correto no Rufus no Windows, escolha a ISO e grave em modo DD se solicitado. **A gravação apaga os dados da unidade selecionada.** Não selecione o disco do sistema.
 4. Inicialize o computador antigo pelo pendrive. Hardware x86 de 32 bits não é suportado nesta versão.
-5. Teste controle USB, áudio, vídeo, Wi-Fi e um jogo próprio de cada plataforma. Teste o PS1 por último, pois é mais exigente.
+5. Teste controle USB, áudio, vídeo, Wi-Fi e um jogo próprio de cada plataforma. Teste N64 e Saturn por último, pois são mais exigentes.
 
 A ISO é Live: inicializa o menu de jogos diretamente. Ela não altera o disco interno por padrão. O gerenciador de arquivos pode acessar discos e permitir gravações voluntárias.
 
@@ -163,7 +177,7 @@ A ISO é Live: inicializa o menu de jogos diretamente. Ela não altera o disco i
 No menu principal, abra **Configurações > Instalar RetroLinux no computador**. Essa opção aparece apenas na sessão Live. Há um aviso prévio e uma etapa de revisão/confirmação no Calamares, baseado no perfil oficial do Debian.
 
 - Para instalar, conecte a máquina à Internet (são necessários repositórios Debian para o bootloader).
-- Teste **primeiro em uma VM com disco virtual descartável**; o instalador ainda não passou por teste ponta a ponta.
+- Teste **primeiro em uma VM com disco virtual descartável**; a R08 ainda não passou por teste de instalação ponta a ponta.
 - No instalador, confira o disco de destino, o particionamento e as operações listadas. Não prossiga se houver dados que precise conservar. Faça backup. Instalação em paralelo com outro sistema não foi validada.
 - Crie uma conta e senha para manutenção. A opção de login automático está pré-selecionada e pode ser desmarcada.
 - Após a instalação concluída com sucesso, desligue, retire o pendrive e inicie pelo disco instalado.
@@ -182,6 +196,9 @@ RetroLinux/
     MegaDrive/    .md .gen .smd .bin .zip
     SNES/         .sfc .smc .zip
     PS1/          .cue .chd .pbp .m3u .iso
+    MasterSystem/ .sms .sg .zip
+    N64/          .n64 .z64 .v64 .zip
+    Saturn/       .cue .chd .iso .m3u .ccd
   BIOS/
   Saves/
   States/
@@ -196,7 +213,7 @@ Por padrão, a sessão Live armazena alterações somente temporariamente. Para 
 /home
 ```
 
-Isso mantém os arquivos e as configurações do usuário; configurações do sistema (por exemplo, algumas redes Wi-Fi) podem não persistir. Crie essa partição usando um disco virtual separado durante o teste. A ISO está configurada com o parâmetro de boot persistence. Se não houver uma partição válida, os dados serão perdidos ao desligar. Uma segunda unidade USB para os jogos e backup também é recomendada. Não redimensione ou formate o disco interno sem backup. A instalação opcional pelo Calamares é alternativa à persistência Live; o instalador ainda precisa ser validado.
+Isso mantém os arquivos e as configurações do usuário; configurações do sistema (por exemplo, algumas redes Wi-Fi) podem não persistir. Crie essa partição usando um disco virtual separado durante o teste. A ISO está configurada com o parâmetro de boot persistence. Se não houver uma partição válida, os dados serão perdidos ao desligar. Uma segunda unidade USB para os jogos e backup também é recomendada. Não redimensione ou formate o disco interno sem backup. A instalação opcional pelo Calamares é alternativa à persistência Live; a instalação da R08 ainda precisa ser validada.
 
 ## 6. Controles
 
@@ -205,14 +222,14 @@ Isso mantém os arquivos e as configurações do usuário; configurações do si
 - B/Esc: voltar.
 - Y/F5: atualizar.
 - Start+Select no jogo: encerrar RetroArch e voltar ao menu (dependendo do mapeamento do controle).
-- F1 no jogo: abrir menu rápido RetroArch; Esc: sair.
+- F1 no jogo: abrir menu rápido RetroArch; Esc duas vezes: sair (configuração padrão do RetroArch).
 - Navegador, gerenciador de arquivos e configurações gráficas são operados com teclado/mouse.
 
 Controles genéricos não reconhecidos pelo SDL podem exigir mapeamento adicional; os perfis RetroArch vêm da coleção oficial udev.
 
 ## 7. Limites e manutenção
 
-- Primeira versão experimental: não foi testada a inicialização de uma ISO completa, a instalação no HD/SSD, a geração completa via Docker nem a execução de jogos em hardware real.
+- Versão experimental: o usuário confirmou compilação, boot e instalação da R07.1 e execução de NES em revisão anterior. A R08 ainda requer compilação da ISO e teste de jogos, especialmente em hardware real.
 - Meta inicial: PC x86-64 com 2 GB de RAM para jogos e browser básico, preferencialmente 4 GB para navegador moderno. O consumo, espaço da ISO e tempo de boot ainda não foram medidos.
 - O login é automático. Não se trata de um sistema para guardar dados sensíveis, nem de uma distribuição endurecida. Mantenha o navegador e os pacotes atualizados reconstruindo a ISO periodicamente. Não use o sistema se estiver desatualizado.
 - O menu não instala programas adicionais. Para uso Live, atualizações de núcleos e do sistema são feitas recriando a imagem. Uma instalação em disco tem conta administrativa e pode atualizar os pacotes Debian pelos repositórios oficiais.
@@ -223,6 +240,10 @@ Controles genéricos não reconhecidos pelo SDL podem exigir mapeamento adiciona
 - Debian Live Manual: https://live-team.pages.debian.net/live-manual/html/live-manual/
 - live-build trixie: https://manpages.debian.org/trixie/live-build/lb_config.1.en.html
 - RetroArch: https://docs.libretro.com/
+- Mupen64Plus-Next: https://docs.libretro.com/library/mupen64plus/
+- ParaLLEl N64: https://docs.libretro.com/library/parallel_n64/
+- Yabause: https://docs.libretro.com/library/yabause/
+- Beetle Saturn: https://docs.libretro.com/library/beetle_saturn/
 - Núcleos Libretro amd64: https://buildbot.libretro.com/nightly/linux/x86_64/latest/
 - Autoconfig: https://github.com/libretro/retroarch-joypad-autoconfig
 

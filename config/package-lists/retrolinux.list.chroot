@@ -20,6 +20,9 @@ x11-xserver-utils
 libgl1-mesa-dri
 libgl1
 libegl1
+libglu1-mesa
+libgomp1
+libvulkan1
 libgcc-s1
 libstdc++6
 lightdm

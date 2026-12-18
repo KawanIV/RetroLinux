@@ -32,7 +32,11 @@ set -e
 [[ "$rc" -eq 124 ]] || { echo "Unexpected session status: $rc"; exit 1; }
 grep -qx software "$tmp/home/menu-started"
 test ! -e "$tmp/home/mime-called"
-test -d "$tmp/home/RetroLinux/Jogos/PS1"
+for console in NES MegaDrive SNES PS1 MasterSystem N64 Saturn; do
+  test -d "$tmp/home/RetroLinux/Jogos/$console"
+done
+grep -qx 'savestate_auto_save = "false"' "$tmp/home/.config/retroarch/retroarch.cfg"
+grep -qx 'savestate_auto_load = "false"' "$tmp/home/.config/retroarch/retroarch.cfg"
 grep -q 'Abrindo menu' "$tmp/home/.local/state/retrolinux/session.log"
 test "$(stat -c %a "$tmp/home/.config/retroarch/retroarch.cfg")" = 600
 grep -q 'cheevos_enable = "false"' "$tmp/home/.config/retroarch/retroarch.cfg"

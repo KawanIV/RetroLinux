@@ -10,6 +10,7 @@ test: retrolinux-menu
 	python3 -B tests/test-app-wrapper.py
 	python3 -B tests/test-emulators.py
 	python3 -B tests/test-achievements.py
+	python3 -B tests/test-resume.py
 	bash tests/test-session-start.sh
 	bash tests/test-live-image.sh
 	bash tests/test-squashfs.sh

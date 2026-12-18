@@ -17,12 +17,20 @@
 namespace fs=std::filesystem;
 using std::string;
 struct System {string name, sub, folder; SDL_Color accent; std::vector<string> ext;};
-const std::array<System,4> systems{{
+const std::array<System,7> systems{{
  {"Nintendinho","Nintendo NES","NES",{237,101,106,255},{".nes",".fds",".zip"}},
  {"Mega Drive","Sega Mega Drive","MegaDrive",{92,167,250,255},{".md",".gen",".smd",".bin",".zip"}},
  {"Super Nintendo","Nintendo SNES","SNES",{169,139,250,255},{".sfc",".smc",".zip"}},
- {"PlayStation","Sony PS1","PS1",{88,205,169,255},{".cue",".chd",".pbp",".m3u",".iso"}}
+ {"PlayStation","Sony PS1","PS1",{88,205,169,255},{".cue",".chd",".pbp",".m3u",".iso"}},
+ {"Master System","Sega Master System","MasterSystem",{244,171,85,255},{".sms",".sg",".zip"}},
+ {"Nintendo 64","Nintendo N64","N64",{101,192,112,255},{".n64",".z64",".v64",".zip"}},
+ {"Saturn","Sega Saturn","Saturn",{130,159,236,255},{".cue",".chd",".iso",".m3u",".ccd"}}
 }};
+constexpr int consoleCount=static_cast<int>(systems.size()), columns=4;
+SDL_Rect consoleRect(int i){return {48+(i%columns)*302,145+(i/columns)*180,278,160};}
+SDL_Rect actionRect(int i){return {48+i*302,535,278,80};}
+SDL_Rect powerRect(int i){return {300+i*234,410,220,54};}
+bool contains(SDL_Rect q,int x,int y){return x>=q.x&&x<q.x+q.w&&y>=q.y&&y<q.y+q.h;}
 const SDL_Color ink{238,242,249,255}, dim{153,168,190,255}, dark{12,18,28,255}, panel{25,35,51,255}, focus{47,64,84,255};
 string lower(string s){for(char& c:s)c=char(std::tolower(static_cast<unsigned char>(c)));return s;}
 std::vector<fs::path> games(const fs::path& root,const System& sys){
@@ -64,20 +72,29 @@ struct Menu{
  void restore(){SDL_RestoreWindow(w);SDL_ShowWindow(w);SDL_RaiseWindow(w);SDL_SetWindowInputFocus(w);for(int i=0;i<SDL_NumJoysticks();i++)connect(i);SDL_FlushEvents(SDL_KEYDOWN,SDL_KEYUP);SDL_FlushEvents(SDL_CONTROLLERAXISMOTION,SDL_CONTROLLERBUTTONUP);dirty=true;}
  void poll(){if(child<=0)return;int st=0;pid_t p=waitpid(child,&st,WNOHANG);if(p==child){child=-1;if(!WIFEXITED(st)||WEXITSTATUS(st)!=0)status="Aplicativo encerrado com erro. Confira os arquivos e a configuração.";restore();}}
  void move(int dx,int dy){
-  if(power){if(dx||dy){selected=1-selected;dirty=true;}return;}
-  if(system<0){if(home<4){if(dx)home=(home/2)*2+((home%2+dx+2)%2);if(dy){int row=home/2+dy;if(row<0)home=4+home%2;else if(row>=2)home=4+home%2;else home=row*2+home%2;}}else{if(dx)home=4+(home-4+dx+4)%4;if(dy)home=dy<0?2+(home-4)/2:(home-4)/2;} }
+  if(power){if(dx||dy){selected=(selected+(dx?dx:dy)+3)%3;dirty=true;}return;}
+  if(system<0){
+   int row=home<consoleCount?home/columns:2;
+   int col=home<consoleCount?home%columns:home-consoleCount;
+   if(dy)row=(row+dy+3)%3;
+   int count=row==1?consoleCount-columns:columns;
+   col=std::min(col,count-1);
+   if(dx)col=(col+dx+count)%count;
+   home=row==2?consoleCount+col:row*columns+col;
+  }
   else if(!list.empty()){selected=std::clamp(selected+dy+dx*8,0,int(list.size())-1);if(selected<offset)offset=selected;if(selected>=offset+8)offset=selected-7;}
   dirty=true;
  }
  void back(){if(power){power=false;selected=0;}else if(system>=0){system=-1;list.clear();}else if(windowed)done=true;status.clear();dirty=true;}
  void activate(){
   status.clear();
-  if(power){if(selected==1){power=false;if(windowed)status="Desligamento bloqueado no modo de desenvolvimento.";else start({"systemctl","poweroff"});}else power=false;dirty=true;return;}
+  if(power){int action=selected;power=false;selected=0;
+   if(action!=0){if(windowed)status="Operação de energia bloqueada no modo de desenvolvimento.";else start({"systemctl",action==1?"reboot":"poweroff"});}dirty=true;return;}
   if(system<0){
-   if(home<4){system=home;selected=offset=0;refresh();}
-   else if(home==4)start({"retrolinux-app","files",root.parent_path().string()});
-   else if(home==5)start({"retrolinux-app","browser"});
-   else if(home==6)start({"retrolinux-settings"});
+   if(home<consoleCount){system=home;selected=offset=0;refresh();}
+   else if(home==consoleCount)start({"retrolinux-app","files",root.parent_path().string()});
+   else if(home==consoleCount+1)start({"retrolinux-app","browser"});
+   else if(home==consoleCount+2)start({"retrolinux-settings"});
    else{power=true;selected=0;dirty=true;}
   }else if(!list.empty()){
    start({"retrolinux-emulators","--launch",systems[system].folder,list[selected].string()});
@@ -93,8 +110,9 @@ struct Menu{
   if(e.type==SDL_CONTROLLERBUTTONDOWN){switch(e.cbutton.button){case SDL_CONTROLLER_BUTTON_DPAD_UP:move(0,-1);break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:move(0,1);break;case SDL_CONTROLLER_BUTTON_DPAD_LEFT:move(-1,0);break;case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:move(1,0);break;case SDL_CONTROLLER_BUTTON_A:activate();break;case SDL_CONTROLLER_BUTTON_B:back();break;case SDL_CONTROLLER_BUTTON_Y:refresh();break;default:break;}}
   if(e.type==SDL_CONTROLLERAXISMOTION&&(e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTX||e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTY)){int v=e.caxis.value;int k=(e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTX?1:2)*(v>0?1:-1);if(abs(v)<10000){axis=0;}else if(abs(v)>22000&&axis!=k){axis=k;move(abs(k)==1?(k>0?1:-1):0,abs(k)==2?(k>0?1:-1):0);}}
   if(e.type==SDL_MOUSEBUTTONDOWN&&e.button.button==SDL_BUTTON_LEFT){int x=e.button.x,y=e.button.y; // SDL logical coordinates
-   if(power){if(y>=410&&y<464&&x>=350&&x<930){selected=x<640?0:1;activate();}return;}
-   if(system<0){for(int i=0;i<4;i++){SDL_Rect q{48+(i%2)*600,145+(i/2)*180,584,160};if(x>=q.x&&x<q.x+q.w&&y>=q.y&&y<q.y+q.h){home=i;activate();return;}}for(int i=0;i<4;i++){SDL_Rect q{48+i*302,535,278,80};if(x>=q.x&&x<q.x+q.w&&y>=q.y&&y<q.y+q.h){home=4+i;activate();return;}}}
+   if(power){for(int i=0;i<3;i++)if(contains(powerRect(i),x,y)){selected=i;activate();return;}return;}
+   if(system<0){for(int i=0;i<consoleCount;i++)if(contains(consoleRect(i),x,y)){home=i;activate();return;}
+    for(int i=0;i<4;i++)if(contains(actionRect(i),x,y)){home=consoleCount+i;activate();return;}}
    else if(x>=48&&x<1232&&y>=150&&y<150+8*57){int n=offset+(y-150)/57;if(n<int(list.size())){selected=n;activate();}}
   }
  }
@@ -103,8 +121,8 @@ struct Menu{
   txt(r,small.p,pads.empty()?"Teclado / mouse":"Controle conectado",985,54,dim,250);
   if(system<0){
    txt(r,small.p,"Escolha um console",48,103,dim);
-   for(int i=0;i<4;i++){auto& s=systems[i];SDL_Rect q{48+(i%2)*600,145+(i/2)*180,584,160};fill(r,q,home==i?focus:panel);fill(r,{q.x,q.y,7,q.h},s.accent);if(home==i)outline(r,q,s.accent);txt(r,medium.p,s.name,q.x+25,q.y+34,ink);txt(r,small.p,s.sub,q.x+25,q.y+81,dim);}
-   const char* labels[]={"Arquivos","Navegador","Configurações","Desligar"};for(int i=0;i<4;i++){SDL_Rect q{48+i*302,535,278,80};fill(r,q,home==4+i?focus:panel);if(home==4+i)outline(r,q,ink);txt(r,medium.p,labels[i],q.x+20,q.y+24,ink);}
+   for(int i=0;i<consoleCount;i++){auto& s=systems[i];SDL_Rect q=consoleRect(i);fill(r,q,home==i?focus:panel);fill(r,{q.x,q.y,7,q.h},s.accent);if(home==i)outline(r,q,s.accent);txt(r,medium.p,s.name,q.x+20,q.y+34,ink,q.w-34);txt(r,small.p,s.sub,q.x+20,q.y+81,dim,q.w-34);}
+   const char* labels[]={"Arquivos","Navegador","Configurações","Energia"};for(int i=0;i<4;i++){SDL_Rect q=actionRect(i);fill(r,q,home==consoleCount+i?focus:panel);if(home==consoleCount+i)outline(r,q,ink);txt(r,medium.p,labels[i],q.x+20,q.y+24,ink);}
   }else{
    txt(r,small.p,std::to_string(list.size())+" jogos encontrados  |  Y / F5: atualizar",48,103,dim);
    if(list.empty()){txt(r,medium.p,"Nenhum jogo encontrado",48,179,ink);txt(r,small.p,"Copie seus jogos para: "+(root/systems[system].folder).string(),48,226,dim,1180);}
@@ -112,7 +130,11 @@ struct Menu{
   }
   if(!status.empty())txt(r,small.p,status,48,641,{255,171,133,255},1180);
   txt(r,small.p,"Direcional / setas: navegar   •   A / Enter: abrir   •   B / Esc: voltar",48,676,dim,1180);
-  if(power){fill(r,{300,253,680,250},panel);outline(r,{300,253,680,250},dim);txt(r,medium.p,"Desligar o RetroLinux?",350,290,ink);txt(r,small.p,"Os aplicativos devem estar fechados.",350,338,dim);fill(r,{350,410,280,54},selected==0?focus:dark);fill(r,{650,410,280,54},selected==1?focus:dark);outline(r,{selected==0?350:650,410,280,54},ink);txt(r,medium.p,"Cancelar",370,421,ink);txt(r,medium.p,"Desligar",670,421,ink);}
+  if(power){fill(r,{265,253,750,250},panel);outline(r,{265,253,750,250},dim);
+   txt(r,medium.p,"Energia — RetroLinux",300,290,ink);txt(r,small.p,"Feche os aplicativos antes de reiniciar ou desligar.",300,338,dim);
+   const char* labels[]={"Cancelar","Reiniciar","Desligar"};
+   for(int i=0;i<3;i++){auto q=powerRect(i);fill(r,q,selected==i?focus:dark);if(selected==i)outline(r,q,ink);txt(r,medium.p,labels[i],q.x+20,q.y+11,ink);}
+  }
   SDL_RenderPresent(r);
  }
 };
@@ -130,6 +152,16 @@ int main(int argc,char** argv){
  if(!r){std::cerr<<SDL_GetError()<<"\n";SDL_DestroyWindow(w);TTF_Quit();SDL_Quit();return 1;}
  SDL_RenderSetLogicalSize(r,1280,720);
  {Menu menu(w,r,root,windowed);if(!menu.big.p||!menu.medium.p||!menu.small.p){std::cerr<<TTF_GetError()<<"\n";return 1;}menu.draw();
+ if(smoke){
+  // Exercise every console and both energy operations without executing systemctl.
+  for(int i=0;i<consoleCount;i++){menu.home=i;menu.activate();if(menu.system!=i)return 1;menu.back();}
+  menu.home=consoleCount+3;menu.activate();if(!menu.power||menu.selected!=0)return 1;
+  menu.move(1,0);if(menu.selected!=1)return 1;menu.draw();menu.activate();
+  if(menu.power||menu.child!=-1||menu.status.empty())return 1;
+  menu.activate();menu.move(-1,0);if(menu.selected!=2)return 1;menu.activate();
+  if(menu.power||menu.child!=-1||menu.status.empty())return 1;
+  menu.activate();menu.back();if(menu.power)return 1;
+ }
  if(!smoke){std::ifstream uptime("/proc/uptime");double seconds=0;uptime>>seconds;
  std::string line;std::ifstream proc("/proc/self/status");while(std::getline(proc,line))if(line.rfind("VmRSS:",0)==0)break;
  std::cerr<<"Menu desenhado: "<<std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count()<<" ms; uptime "<<seconds<<" s; "<<line<<std::endl;}

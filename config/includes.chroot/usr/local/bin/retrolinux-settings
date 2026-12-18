@@ -1,6 +1,6 @@
 #!/bin/sh
 while :; do
- set -- "Rede e Wi-Fi" "Bluetooth" "Volume e áudio" "Resolução de tela" "Emuladores" "RetroAchievements" "Controles e RetroArch" "Diagnóstico" "Hardware e drivers"
+ set -- "Rede e Wi-Fi" "Bluetooth" "Volume e áudio" "Resolução de tela" "Emuladores" "RetroAchievements" "Retomar jogos" "Controles e RetroArch" "Diagnóstico" "Hardware e drivers"
  if [ -e /run/live/medium/live/filesystem.squashfs ] && command -v calamares >/dev/null; then
    set -- "$@" "Instalar RetroLinux no computador"
  fi
@@ -12,6 +12,7 @@ while :; do
  "Resolução de tela") arandr ;;
  "Emuladores") retrolinux-emulators ;;
  "RetroAchievements") retrolinux-achievements ;;
+ "Retomar jogos") retrolinux-resume ;;
  "Controles e RetroArch") retroarch --menu ;;
  "Diagnóstico") retrolinux-diagnostics ;;
  "Hardware e drivers") retrolinux-hardware ;;
