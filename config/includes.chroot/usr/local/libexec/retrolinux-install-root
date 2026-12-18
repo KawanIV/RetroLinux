@@ -3,6 +3,21 @@ set -euo pipefail
 [[ $(id -u) == 0 && $# == 0 && -e /run/live/medium/live/filesystem.squashfs ]] || exit 1
 exec 9>/run/retrolinux-installer.lock
 flock -n 9 || { echo "O instalador já está em execução."; exit 1; }
+# Ensure the password database survives live-build cleanup and is usable.
+for suffix in hwm pwd pwi; do
+  if [[ ! -s /var/cache/cracklib/cracklib_dict.$suffix ]]; then
+    update-cracklib
+    break
+  fi
+done
+for suffix in hwm pwd pwi; do
+  [[ -s /var/cache/cracklib/cracklib_dict.$suffix ]] || exit 1
+done
+check=$(printf '%s\n' 'RetroLinux-Validation-9247' | LC_ALL=C cracklib-check)
+if [[ "$check" == *"error loading dictionary"* ]]; then
+  echo "RetroLinux: dicionário de senhas indisponível."
+  exit 1
+fi
 # The Debian live installer temporarily removes the stale live fstab.
 backup=/etc/fstab.retrolinux-installer
 [[ ! -e "$backup" ]] || { echo "Backup de fstab pendente; reinicie a sessão Live."; exit 1; }

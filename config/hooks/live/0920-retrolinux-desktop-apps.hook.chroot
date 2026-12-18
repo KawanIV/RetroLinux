@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
 chmod 755 /usr/local/bin/retrolinux-app
-for cmd in xarchiver zip unzip wmctrl xprop xdg-mime; do command -v "$cmd" >/dev/null; done
+for cmd in xarchiver zip unzip xprop xdg-mime; do command -v "$cmd" >/dev/null; done
 test -f /usr/share/applications/xarchiver.desktop
-/usr/bin/python3 -B -c 'import gi; gi.require_version("Gtk", "3.0"); gi.require_version("GdkX11", "3.0"); from gi.repository import Gtk, GdkX11'
+/usr/bin/python3 -B -c 'import gi; gi.require_version("Gtk", "3.0"); gi.require_version("GdkX11", "3.0"); gi.require_version("Wnck", "3.0"); from gi.repository import Gtk, GdkX11, Wnck'

@@ -34,4 +34,6 @@ grep -qx software "$tmp/home/menu-started"
 test ! -e "$tmp/home/mime-called"
 test -d "$tmp/home/RetroLinux/Jogos/PS1"
 grep -q 'Abrindo menu' "$tmp/home/.local/state/retrolinux/session.log"
+test "$(stat -c %a "$tmp/home/.config/retroarch/retroarch.cfg")" = 600
+grep -q 'cheevos_enable = "false"' "$tmp/home/.config/retroarch/retroarch.cfg"
 echo 'OK: menu inicia mesmo se os auxiliares falharem; renderer de VM e registro ativos.'

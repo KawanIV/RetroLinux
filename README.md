@@ -1,6 +1,16 @@
-# RetroLinux 0.1 R05 — protótipo para computadores antigos
+# RetroLinux 0.1 R06 — protótipo para computadores antigos
 
 Distribuição Live baseada no Debian 13 (trixie), arquitetura x86-64/amd64, com uma sessão de jogos em tela cheia. O projeto é um gerador de ISO e não uma ISO previamente compilada. Não contém jogos, BIOS nem ferramentas para conseguir cópias não autorizadas.
+
+## Novidades R06
+
+- Configurações > RetroAchievements: ativação opcional, usuário, senha (oculta), modo Hardcore e notificações; Desconectar remove as credenciais da configuração principal. A validação online é feita pelo RetroArch ao abrir um jogo compatível. A configuração é privada (modo 0600, pasta 0700), mas a versão do RetroArch pode guardar senha/token em texto simples; não compartilhe essa pasta e evite reutilizar senhas. Não há serviço de conquistas rodando em segundo plano.
+- Para senhas com aspas, barra invertida ou #, use Configurações > Controles e RetroArch e o menu interno de conquistas. Estas entradas são deliberadamente recusadas no formulário próprio para não corromper o formato do arquivo.
+- Interface permanece SDL2. O menu minimiza/restaura a janela sem recriar a interface; aplicativos abrem no mesmo desktop, usando libwnck para receber eventos de janela. A barra Voltar minimiza o aplicativo sem encerrá-lo.
+- O dicionário cracklib é gerado e verificado durante o build, com verificação novamente na abertura do instalador. A validação de senhas continua ativa. O login automático do usuário instalado permanece pré-selecionado no Calamares.
+- A sessão tenta iniciar auxiliares em segundo plano; o renderer de software é escolhido diretamente no VirtualBox. Configurações > Diagnóstico mostra tempos de boot, uso de RAM e serviços mais demorados, sem exibir credenciais.
+- Live sem persistência perde preferências e downloads ao desligar; instale em disco ou configure armazenamento persistente para mantê-los.
+- Esta revisão ainda não foi testada integralmente no VirtualBox. Veja TESTE-R06.md.
 
 ## Novidades R05: seleção de emuladores
 
@@ -12,7 +22,7 @@ Beetle PSX requer BIOS compatível, obtida legalmente, em RetroLinux/BIOS.
 Os save states de núcleos diferentes podem ser incompatíveis; use saves internos do jogo e faça backup antes de trocar.
 O RetroAchievements pode ser configurado pelo próprio RetroArch em Configurações > Conquistas.
 Para SNES e PS1, prefira Snes9x e Beetle PSX se desejar conquistas; os núcleos leves originais não são oficialmente suportados pelo serviço.
-A integração dedicada de conta, a revisão das transições e a correção do instalador ficam para etapas seguintes.
+A R06 inclui a configuração dedicada de conta, revisão de transições e correção do dicionário de senhas.
 
 ## Correção R04: tela preta na inicialização
 
@@ -61,8 +71,8 @@ Os oito núcleos são obtidos do servidor oficial Libretro durante a compilaçã
 
 O script constrói um ambiente Debian 13 amd64, instala as ferramentas, baixa os oito núcleos e perfis de controle, compila o menu, monta a ISO, confere suas entradas BIOS e UEFI e verifica o SHA-256 depois de copiá-la para o Windows. Cada execução salva em `dist/<data-hora>-<id>/`:
 
-- RetroLinux-0.1-R05-amd64.iso
-- RetroLinux-0.1-R05-amd64.iso.sha256
+- RetroLinux-0.1-R06-amd64.iso
+- RetroLinux-0.1-R06-amd64.iso.sha256
 - build.log
 - docker-build.log
 - boot-report.txt
@@ -111,8 +121,8 @@ sudo bash build.sh
 ```
 
 Saídas esperadas:
-- dist/RetroLinux-0.1-R05-amd64.iso
-- dist/RetroLinux-0.1-R05-amd64.iso.sha256
+- dist/RetroLinux-0.1-R06-amd64.iso
+- dist/RetroLinux-0.1-R06-amd64.iso.sha256
 - dist/build.log
 
 O build usa live-build, cria uma área isolada .build e não grava nenhuma unidade física. Se o WSL não permitir montagens ou chroot, execute os mesmos comandos em uma VM Debian. O tempo e o tamanho final variam conforme downloads, drivers e hardware.

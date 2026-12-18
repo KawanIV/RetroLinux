@@ -9,6 +9,7 @@ test: retrolinux-menu
 	bash tests/test-live-login.sh
 	python3 -B tests/test-app-wrapper.py
 	python3 -B tests/test-emulators.py
+	python3 -B tests/test-achievements.py
 	bash tests/test-session-start.sh
 clean:
 	rm -f retrolinux-menu

@@ -5,6 +5,14 @@ chmod 755 /usr/local/bin/retrolinux-install /usr/local/libexec/retrolinux-*
 dpkg-query -W -f='${db:Status-Status}' user-setup | grep -qx installed
 test -x /usr/lib/user-setup/user-setup-apply
 systemctl enable live-config.service retrolinux-live-login.service
+# live-build uses --apt-recommends false; explicitly build the password dictionary.
+update-cracklib
+for suffix in hwm pwd pwi; do
+    test -s "/var/cache/cracklib/cracklib_dict.$suffix"
+done
+# Test a fixed non-secret string to detect dictionary-loading failures during build.
+check=$(printf '%s\n' 'RetroLinux-Validation-9247' | LC_ALL=C cracklib-check)
+case "$check" in *"error loading dictionary"*) echo "$check"; exit 1;; esac
 settings=/etc/calamares/settings.conf
 test -f "$settings"
 test -f /etc/calamares/modules/users.conf

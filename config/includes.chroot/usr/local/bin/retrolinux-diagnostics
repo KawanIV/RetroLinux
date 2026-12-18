@@ -1,0 +1,17 @@
+#!/bin/sh
+# Local diagnostics on demand. Never include RetroArch credentials/config.
+umask 077
+tmp=$(mktemp) || exit 1
+trap 'rm -f "$tmp"' EXIT HUP INT TERM
+{
+  printf 'RetroLinux R06 — diagnóstico\n\n'
+  printf 'Tempo de inicialização\n'
+  timeout 5s systemd-analyze time 2>&1 || true
+  printf '\nFases do menu (últimas 12 linhas)\n'
+  grep -E '^(Uptime na sessão:|Abrindo menu|Menu desenhado:|Menu encerrado:)' "$HOME/.local/state/retrolinux/session.log" 2>/dev/null | tail -n 12
+  printf '\nMemória do sistema (MiB)\n'
+  free -m
+  printf '\nServiços mais demorados\n'
+  timeout 5s systemd-analyze blame 2>&1 | head -20
+} > "$tmp"
+zenity --text-info --title="Diagnóstico — RetroLinux" --width=720 --height=570 --filename="$tmp"

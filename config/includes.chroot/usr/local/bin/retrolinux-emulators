@@ -11,8 +11,8 @@ import tempfile
 SYSTEMS = {
     "NES": ("Nintendinho (NES)", (("fceumm", "FCEUmm (padrão)"), ("quicknes", "QuickNES"))),
     "MegaDrive": ("Mega Drive", (("genesis_plus_gx", "Genesis Plus GX (padrão)"), ("picodrive", "PicoDrive"))),
-    "SNES": ("Super Nintendo", (("snes9x2010", "Snes9x 2010 (leve)"), ("snes9x", "Snes9x"))),
-    "PS1": ("PlayStation (PS1)", (("pcsx_rearmed", "PCSX ReARMed (leve)"), ("mednafen_psx", "Beetle PSX"))),
+    "SNES": ("Super Nintendo", (("snes9x2010", "Snes9x 2010 (leve, sem RA)"), ("snes9x", "Snes9x (RA)"))),
+    "PS1": ("PlayStation (PS1)", (("pcsx_rearmed", "PCSX ReARMed (leve, sem RA)"), ("mednafen_psx", "Beetle PSX (RA)"))),
 }
 CORE_DIR = Path("/usr/lib/retrolinux/cores")
 
@@ -75,7 +75,7 @@ def show():
     from gi.repository import Gtk
     saved = read_choices(config_path())
     dialog = Gtk.Dialog(title="Emuladores — RetroLinux")
-    dialog.set_default_size(570, 265)
+    dialog.set_default_size(640, 265)
     dialog.set_position(Gtk.WindowPosition.CENTER)
     dialog.add_buttons("Cancelar", Gtk.ResponseType.CANCEL,
                        "Salvar", Gtk.ResponseType.OK)

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
+#include <fstream>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -55,11 +57,11 @@ struct Menu{
  void start(std::vector<string> args){
   if(child>0)return;
   std::vector<char*> argv;for(auto& a:args)argv.push_back(a.data());argv.push_back(nullptr);
-  closePads();SDL_HideWindow(w);pid_t p=fork();
+  closePads();SDL_MinimizeWindow(w);pid_t p=fork();
   if(p==0){execvp(argv[0],argv.data());_exit(127);}
   if(p<0){status="Não foi possível abrir o aplicativo.";restore();return;}child=p;status.clear();
  }
- void restore(){SDL_ShowWindow(w);SDL_RaiseWindow(w);for(int i=0;i<SDL_NumJoysticks();i++)connect(i);SDL_FlushEvents(SDL_KEYDOWN,SDL_KEYUP);SDL_FlushEvents(SDL_CONTROLLERAXISMOTION,SDL_CONTROLLERBUTTONUP);refresh();}
+ void restore(){SDL_RestoreWindow(w);SDL_ShowWindow(w);SDL_RaiseWindow(w);SDL_SetWindowInputFocus(w);for(int i=0;i<SDL_NumJoysticks();i++)connect(i);SDL_FlushEvents(SDL_KEYDOWN,SDL_KEYUP);SDL_FlushEvents(SDL_CONTROLLERAXISMOTION,SDL_CONTROLLERBUTTONUP);dirty=true;}
  void poll(){if(child<=0)return;int st=0;pid_t p=waitpid(child,&st,WNOHANG);if(p==child){child=-1;if(!WIFEXITED(st)||WEXITSTATUS(st)!=0)status="Aplicativo encerrado com erro. Confira os arquivos e a configuração.";restore();}}
  void move(int dx,int dy){
   if(power){if(dx||dy){selected=1-selected;dirty=true;}return;}
@@ -84,7 +86,7 @@ struct Menu{
  void event(const SDL_Event& e){
   if(child>0)return;
   if(e.type==SDL_QUIT){if(windowed)done=true;return;}
-  if(e.type==SDL_WINDOWEVENT){dirty=true;return;}
+  if(e.type==SDL_WINDOWEVENT){if(e.window.event==SDL_WINDOWEVENT_EXPOSED||e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED||e.window.event==SDL_WINDOWEVENT_RESTORED)dirty=true;return;}
   if(e.type==SDL_CONTROLLERDEVICEADDED){connect(e.cdevice.which);return;}
   if(e.type==SDL_CONTROLLERDEVICEREMOVED){auto it=pads.find(e.cdevice.which);if(it!=pads.end()){SDL_GameControllerClose(it->second);pads.erase(it);}axis=0;dirty=true;return;}
   if(e.type==SDL_KEYDOWN){switch(e.key.keysym.sym){case SDLK_UP:move(0,-1);break;case SDLK_DOWN:move(0,1);break;case SDLK_LEFT:move(-1,0);break;case SDLK_RIGHT:move(1,0);break;case SDLK_RETURN:activate();break;case SDLK_ESCAPE:back();break;case SDLK_F5:refresh();break;default:break;}return;}
@@ -115,6 +117,7 @@ struct Menu{
  }
 };
 int main(int argc,char** argv){
+ auto started=std::chrono::steady_clock::now();
  bool smoke=false,windowed=false;for(int i=1;i<argc;i++){string a=argv[i];if(a=="--smoke-test"){smoke=windowed=true;}if(a=="--windowed")windowed=true;}
  const char* h=getenv("HOME");fs::path root=fs::path(h?h:".")/"RetroLinux"/"Jogos";if(const char* p=getenv("RETROLINUX_GAMES"))root=p;
  if(argc==3&&string(argv[1])=="--scan"){for(auto& s:systems)for(auto& f:games(argv[2],s))std::cout<<s.folder<<"\t"<<f.filename().string()<<"\n";return 0;}
@@ -122,9 +125,14 @@ int main(int argc,char** argv){
  if(TTF_Init()<0){std::cerr<<TTF_GetError()<<"\n";SDL_Quit();return 1;}
  SDL_Window* w=SDL_CreateWindow("RetroLinux",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,1280,720,windowed?SDL_WINDOW_RESIZABLE:SDL_WINDOW_FULLSCREEN_DESKTOP);
  if(!w){std::cerr<<SDL_GetError()<<"\n";TTF_Quit();SDL_Quit();return 1;}
- SDL_Renderer* r=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED);if(!r)r=SDL_CreateRenderer(w,-1,SDL_RENDERER_SOFTWARE);
+ const char* driver=getenv("SDL_RENDER_DRIVER");
+ SDL_Renderer* r=SDL_CreateRenderer(w,-1,driver&&string(driver)=="software"?SDL_RENDERER_SOFTWARE:SDL_RENDERER_ACCELERATED);if(!r)r=SDL_CreateRenderer(w,-1,SDL_RENDERER_SOFTWARE);
  if(!r){std::cerr<<SDL_GetError()<<"\n";SDL_DestroyWindow(w);TTF_Quit();SDL_Quit();return 1;}
  SDL_RenderSetLogicalSize(r,1280,720);
- {Menu menu(w,r,root,windowed);if(!menu.big.p||!menu.medium.p||!menu.small.p){std::cerr<<TTF_GetError()<<"\n";return 1;}menu.draw();if(!smoke)while(!menu.done){SDL_Event e;if(SDL_WaitEventTimeout(&e,menu.child>0?100:250)){menu.event(e);while(SDL_PollEvent(&e))menu.event(e);}menu.poll();menu.draw();}}
+ {Menu menu(w,r,root,windowed);if(!menu.big.p||!menu.medium.p||!menu.small.p){std::cerr<<TTF_GetError()<<"\n";return 1;}menu.draw();
+ if(!smoke){std::ifstream uptime("/proc/uptime");double seconds=0;uptime>>seconds;
+ std::string line;std::ifstream proc("/proc/self/status");while(std::getline(proc,line))if(line.rfind("VmRSS:",0)==0)break;
+ std::cerr<<"Menu desenhado: "<<std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count()<<" ms; uptime "<<seconds<<" s; "<<line<<std::endl;}
+ if(!smoke)while(!menu.done){SDL_Event e;if(SDL_WaitEventTimeout(&e,menu.child>0?50:500)){menu.event(e);while(SDL_PollEvent(&e))menu.event(e);}menu.poll();menu.draw();}}
  SDL_DestroyRenderer(r);SDL_DestroyWindow(w);TTF_Quit();SDL_Quit();return 0;
 }

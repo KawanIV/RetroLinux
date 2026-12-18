@@ -40,3 +40,12 @@ Não testados: montagem ISO, boot BIOS/UEFI, login automático, sessão gráfica
 - Testes Python aprovados: padrões da R04, gravação e leitura de preferências, permissões locais, rejeição de valores inválidos, chamada de RetroArch com o núcleo escolhido e erro quando indisponível.
 - Os quatro novos arquivos ZIP x86-64 foram localizados no índice oficial Libretro; downloads e verificação binária ficarão a cargo do build.
 - A interface GTK, compilação SDL2 e a nova ISO ainda precisam ser validadas no ambiente Debian/VirtualBox (SDL2 de desenvolvimento indisponível neste ambiente).
+
+## R06: integração consolidada
+
+- 10 testes Python aprovados: identificação de janelas, estrutura sem troca de desktops, seletores, configuração RetroAchievements, conservação do token, troca de conta, logout e permissões/validação.
+- Testes de login Live e inicialização simulada aprovados; verificam que auxiliares que falham não impedem o menu e configuração de conquistas começa desativada.
+- Validação sintática dos scripts de shell aprovada.
+- Verificação de dependências de desenvolvimento SDL2 indisponíveis neste ambiente; não executada compilação C++ nem renderização dummy da R06. Esses testes serão executados no build Docker antes da montagem da ISO.
+- O build verifica dicionário de senhas e bindings GTK/Wnck; a instalação real e o login/uso real de conquistas dependem de teste em VirtualBox com rede.
+- A melhoria de tempos ainda não foi medida, pois não houve boot real nesta revisão.

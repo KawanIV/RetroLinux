@@ -1,0 +1,135 @@
+#!/usr/bin/python3
+"""Configure RetroArch's native RetroAchievements support without a background service."""
+import os
+from pathlib import Path
+import re
+import tempfile
+
+KEYS = ("cheevos_enable", "cheevos_username", "cheevos_password", "cheevos_token",
+        "cheevos_hardcore_mode_enable", "cheevos_visibility_unlock")
+LINE = re.compile(r'^\s*([a-zA-Z0-9_]+)\s*=\s*(.*?)\s*$')
+
+
+def read_settings(text):
+    out = {}
+    for line in text.splitlines():
+        match = LINE.match(line)
+        if match and match.group(1) in KEYS:
+            value = match.group(2)
+            out.setdefault(match.group(1), value[1:-1] if len(value) >= 2 and
+                           value.startswith('"') and value.endswith('"') else value)
+    return out
+
+
+def update_settings(text, updates):
+    if not set(updates) <= set(KEYS):
+        raise ValueError("Configuração inválida.")
+    # RetroArch's file parser is not a general-purpose escaped-string parser.
+    # Reject ambiguous input rather than writing credentials incorrectly.
+    if any(any(c in value for c in '"\\#\n\r\0') for value in updates.values()):
+        raise ValueError('Use o menu Controles e RetroArch para senhas com aspas, barra invertida ou #.')
+    kept = [line for line in text.splitlines()
+            if not ((m := LINE.match(line)) and m.group(1) in updates)]
+    kept.extend(f'{key} = "{value}"' for key, value in updates.items())
+    return "\n".join(kept) + "\n"
+
+
+def changes(old, enabled, username, password, hardcore, notifications, logout=False):
+    if logout:
+        return {"cheevos_enable": "false", "cheevos_username": "",
+                "cheevos_password": "", "cheevos_token": ""}
+    username = username.strip()
+    if enabled and not username:
+        raise ValueError("Informe o usuário do RetroAchievements.")
+    different_user = username != old.get("cheevos_username", "")
+    if enabled and not password and (different_user or not
+            (old.get("cheevos_token") or old.get("cheevos_password"))):
+        raise ValueError("Informe a senha da conta para entrar.")
+    result = {"cheevos_enable": str(enabled).lower(),
+              "cheevos_username": username,
+              "cheevos_hardcore_mode_enable": str(hardcore).lower(),
+              "cheevos_visibility_unlock": str(notifications).lower()}
+    if different_user or password:
+        result.update(cheevos_password=password, cheevos_token="")
+    return result
+
+
+def write_private(path, text):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fp:
+            fp.write(text)
+            fp.flush()
+            os.fsync(fp.fileno())
+        os.replace(tmp, path)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
+def main():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk
+    path = Path.home() / ".config/retroarch/retroarch.cfg"
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    old = read_settings(text)
+
+    dialog = Gtk.Dialog(title="RetroAchievements — RetroLinux")
+    dialog.set_default_size(560, 345)
+    dialog.set_position(Gtk.WindowPosition.CENTER)
+    dialog.add_buttons("Desconectar", 1, "Cancelar", Gtk.ResponseType.CANCEL,
+                       "Salvar", Gtk.ResponseType.OK)
+    grid = Gtk.Grid(column_spacing=16, row_spacing=12, margin=20)
+    dialog.get_content_area().pack_start(grid, True, True, 0)
+    enabled = Gtk.CheckButton(label="Ativar conquistas")
+    enabled.set_active(old.get("cheevos_enable") == "true")
+    grid.attach(enabled, 0, 0, 2, 1)
+    username = Gtk.Entry()
+    username.set_text(old.get("cheevos_username", ""))
+    password = Gtk.Entry()
+    password.set_visibility(False)
+    password.set_input_purpose(Gtk.InputPurpose.PASSWORD)
+    if old.get("cheevos_token") or old.get("cheevos_password"):
+        password.set_placeholder_text("Deixe em branco para manter a conta")
+    for row, (label, entry) in enumerate((("Usuário", username), ("Senha", password)), 1):
+        grid.attach(Gtk.Label(label=label, xalign=0), 0, row, 1, 1)
+        entry.set_hexpand(True)
+        grid.attach(entry, 1, row, 1, 1)
+    hardcore = Gtk.CheckButton(label="Modo Hardcore (sem save states e cheats)")
+    hardcore.set_active(old.get("cheevos_hardcore_mode_enable") == "true")
+    grid.attach(hardcore, 0, 3, 2, 1)
+    notifications = Gtk.CheckButton(label="Mostrar notificações de conquistas")
+    notifications.set_active(old.get("cheevos_visibility_unlock", "true") == "true")
+    grid.attach(notifications, 0, 4, 2, 1)
+    hint = Gtk.Label(label="O login será verificado ao abrir um jogo compatível.\n"
+                           "SNES: use Snes9x; PS1: use Beetle PSX.\n"
+                           "A conta é opcional; as credenciais ficam no perfil local.",
+                     xalign=0)
+    hint.set_line_wrap(True)
+    grid.attach(hint, 0, 5, 2, 1)
+    dialog.show_all()
+    while True:
+        response = dialog.run()
+        if response not in (1, Gtk.ResponseType.OK):
+            break
+        try:
+            updates = changes(old, enabled.get_active(), username.get_text(),
+                              password.get_text(), hardcore.get_active(),
+                              notifications.get_active(), logout=response == 1)
+            write_private(path, update_settings(text, updates))
+            break
+        except (OSError, ValueError) as exc:
+            # Never show/log the credentials, including on validation failure.
+            message = Gtk.MessageDialog(transient_for=dialog, modal=True,
+                        message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.OK,
+                        text=str(exc) if isinstance(exc, ValueError) else
+                        "Não foi possível salvar a configuração.")
+            message.run()
+            message.destroy()
+    password.set_text("")
+    dialog.destroy()
+
+
+if __name__ == "__main__":
+    main()

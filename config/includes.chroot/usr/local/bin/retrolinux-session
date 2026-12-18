@@ -4,8 +4,13 @@ if [ "$(id -u)" -eq 0 ]; then exit 1; fi
 base="$HOME/RetroLinux"
 umask 077
 mkdir -p "$HOME/.local/state/retrolinux"
+touch "$HOME/.local/state/retrolinux/session.log"
+chmod 600 "$HOME/.local/state/retrolinux/session.log"
 exec >>"$HOME/.local/state/retrolinux/session.log" 2>&1
 printf '\n=== RetroLinux session: %s ===\n' "$(date -Iseconds)"
+printf 'Uptime na sessão: %s\n' "$(cut -d ' ' -f1 /proc/uptime)"
+# Diagnostic only, never block the launcher.
+(timeout 8s systemd-analyze time || true) &
 mkdir -p "$base/Jogos/NES" "$base/Jogos/MegaDrive" "$base/Jogos/SNES" "$base/Jogos/PS1" "$base/BIOS" "$base/Saves" "$base/States" "$base/Downloads" "$HOME/.config/retroarch" "$HOME/.config"
 # Firefox respeita a pasta de Downloads da sessão.
 printf 'XDG_DOWNLOAD_DIR="$HOME/RetroLinux/Downloads"\n' > "$HOME/.config/user-dirs.dirs"
@@ -38,11 +43,17 @@ sort_savefiles_enable = "true"
 sort_savestates_enable = "true"
 menu_driver = "rgui"
 config_save_on_exit = "true"
+cheevos_enable = "false"
+cheevos_hardcore_mode_enable = "false"
+cheevos_visibility_unlock = "true"
 CONFIG
 fi
+# RetroArch's config may contain private credentials; preserve secure mode.
+chmod 700 "$HOME/.config/retroarch"
+chmod 600 "$cfg"
 printf 'Iniciando gerenciador de janelas (DISPLAY=%s).\n' "${DISPLAY:-ausente}"
 # Optional desktop helpers must never block the menu.
-timeout 3s xset s off -dpms || true
+(timeout 3s xset s off -dpms || true) &
 openbox &
 wm=$!
 trap 'kill "$wm" 2>/dev/null || true' EXIT

@@ -5,4 +5,6 @@ target=$(findmnt -rn -t proc -o TARGET | awk '/calamares.*\/proc$/ {sub(/\/proc$
 [ -n "$target" ] && [ "$(printf '%s\n' "$target" | wc -l)" = 1 ] && [ -f "$target/etc/debian_version" ] || {
   echo "Não foi possível identificar o destino do Calamares."; exit 1;
 }
+# Live-only configuration must not override the installed user's autologin.
+rm -f "$target/etc/lightdm/lightdm.conf.d/99-retrolinux-live.conf"
 chroot "$target" apt-get update

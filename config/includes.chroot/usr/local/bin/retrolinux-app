@@ -1,60 +1,60 @@
 #!/usr/bin/python3
-"""Open a desktop application and a persistent return bar under Openbox/X11."""
+"""Barra de retorno no mesmo desktop, baseada em eventos de janelas X11."""
 import argparse
 import os
-import re
 import subprocess
 import sys
 
 APPS = {
-    "files": (1, "Arquivos", "pcmanfm"),
-    "browser": (2, "Navegador", "firefox"),
+    "files": ("Arquivos", "pcmanfm"),
+    "browser": ("Navegador", "firefox"),
 }
 
 
-def wm(*args):
-    return subprocess.run(["wmctrl", *args], check=True, text=True,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5).stdout
-
-
-def desktops(output):
-    """Return available desktops and the active desktop from wmctrl -d."""
-    rows = [line.split() for line in output.splitlines()]
-    rows = [row for row in rows if len(row) >= 2 and row[0].isdigit()]
-    active = next((int(row[0]) for row in rows if row[1] == "*"), None)
-    if active is None:
-        raise RuntimeError("Openbox não informou a área de trabalho atual.")
-    return [int(row[0]) for row in rows], active
-
-
-def app_windows(output, app):
-    """wmctrl -lx reports: ID desktop WM_CLASS hostname title."""
-    matches = []
-    for line in output.splitlines():
-        fields = line.split(None, 4)
-        if len(fields) < 4 or not re.fullmatch(r"0x[0-9a-fA-F]+", fields[0]):
-            continue
-        if app in fields[2].lower():
-            matches.append(fields[0])
-    return matches
+def window_matches(group, instance, app):
+    return app in (group or "").lower() or app in (instance or "").lower()
 
 
 def run(mode, path):
-    # Import graphical dependencies only when actually opening an app.
     import gi
     gi.require_version("Gtk", "3.0")
     gi.require_version("GdkX11", "3.0")
-    from gi.repository import Gtk, Gdk, GdkX11, GLib  # noqa: F401
+    gi.require_version("Wnck", "3.0")
+    from gi.repository import Gtk, Gdk, GdkX11, GLib, Wnck
 
-    target, label, appclass = APPS[mode]
-    available, origin = desktops(wm("-d"))
-    if target not in available:
-        wm("-n", str(max(3, len(available))))
+    label, appclass = APPS[mode]
+    window = None
     proc = None
     seen = set()
-    window = None
+    quitting = False
+    screen = Wnck.Screen.get_default()
+    if screen is None:
+        raise RuntimeError("Gerenciador de janelas X11 indisponível.")
+    screen.force_update()
+
+    def matches(win, name):
+        return window_matches(win.get_class_group_name(), win.get_class_instance_name(), name)
+
+    def primary_windows():
+        return [w for w in screen.get_windows()
+                if matches(w, appclass) and w.get_window_type() == Wnck.WindowType.NORMAL]
+
+    def timestamp():
+        return Gtk.get_current_event_time() or GdkX11.x11_get_server_time(window.get_window())
+
+    def leave(*_):
+        nonlocal quitting
+        if quitting:
+            return
+        quitting = True
+        # Minimize, never kill: downloads and archive operations may continue.
+        for w in screen.get_windows():
+            if matches(w, appclass) or (mode == "files" and matches(w, "xarchiver")):
+                if not w.is_minimized():
+                    w.minimize()
+        Gtk.main_quit()
+
     try:
-        wm("-s", str(target))
         window = Gtk.Window(title="RetroLinux — " + label)
         window.set_type_hint(Gdk.WindowTypeHint.DOCK)
         window.set_decorated(False)
@@ -63,8 +63,8 @@ def run(mode, path):
         window.set_skip_taskbar_hint(True)
         window.set_skip_pager_hint(True)
         window.set_accept_focus(False)
-        screen = Gdk.Screen.get_default()
-        width = screen.get_width()
+        gdk_screen = Gdk.Screen.get_default()
+        width = gdk_screen.get_width()
         height = 44
         window.set_size_request(width, height)
         window.move(0, 0)
@@ -73,7 +73,7 @@ def run(mode, path):
         window.add(box)
         button = Gtk.Button(label="← Voltar ao menu")
         button.set_size_request(175, 36)
-        button.connect("clicked", lambda *_: Gtk.main_quit())
+        button.connect("clicked", leave)
         box.pack_start(button, False, False, 0)
         status = Gtk.Label(label=label)
         status.set_xalign(0)
@@ -102,10 +102,10 @@ def run(mode, path):
             archive_button = Gtk.Button(label="Abrir ZIP...")
             archive_button.connect("clicked", open_zip)
             box.pack_end(archive_button, False, False, 0)
-        window.connect("delete-event", lambda *_: (Gtk.main_quit(), True)[1])
+        window.connect("delete-event", lambda *_: (leave(), True)[1])
         style = Gtk.CssProvider()
         style.load_from_data(b"window { background: #192333; color: #eef2f9; } label { color: #eef2f9; } button { background: #2f4054; color: #eef2f9; border-color: #60738c; border-radius: 4px; font-weight: bold; }")
-        Gtk.StyleContext.add_provider_for_screen(screen, style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        Gtk.StyleContext.add_provider_for_screen(gdk_screen, style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         window.show_all()
         # Reserve a strip at the top so maximized windows do not cover the button.
         xid = window.get_window().get_xid()
@@ -119,43 +119,54 @@ def run(mode, path):
             except (OSError, subprocess.SubprocessError):
                 print("RetroLinux: não foi possível reservar espaço para a barra.", file=sys.stderr)
 
-        def place_windows(activate=False):
-            ids = app_windows(wm("-lx"), appclass)
-            for wid in ids:
-                if wid not in seen:
-                    wm("-ir", wid, "-t", str(target))
-                    wm("-ir", wid, "-b", "add,maximized_vert,maximized_horz")
-                    seen.add(wid)
-            if activate and ids:
-                wm("-ia", ids[-1])
-            return ids
+        def display(win, activate=False):
+            if win.get_xid() not in seen:
+                win.maximize()
+                seen.add(win.get_xid())
+            if activate:
+                if win.is_minimized():
+                    win.unminimize(timestamp())
+                win.activate(timestamp())
+            status.set_text(label)
 
-        if not place_windows(activate=True):
+        def on_opened(_screen, win):
+            if matches(win, appclass) and win.get_window_type() == Wnck.WindowType.NORMAL:
+                display(win, activate=True)
+
+        def on_closed(_screen, win):
+            seen.discard(win.get_xid())
+
+        screen.connect("window-opened", on_opened)
+        screen.connect("window-closed", on_closed)
+        existing = primary_windows()
+        if existing:
+            for win in existing:
+                display(win)
+            display(existing[-1], activate=True)
+        else:
             cmd = ["pcmanfm", path] if mode == "files" else ["firefox-esr"]
             proc = subprocess.Popen(cmd, start_new_session=True)
             status.set_text(label + " — abrindo…")
 
-        def tick():
-            try:
-                ids = place_windows(activate=not seen)
-                if ids:
-                    status.set_text(label)
-                elif proc is not None and proc.poll() not in (None, 0):
+            def startup_check():
+                # No window-manager polling once the app has appeared.
+                if quitting or seen:
+                    return False
+                # A window may gain its class asynchronously after it is mapped.
+                screen.force_update()
+                late = primary_windows()
+                if late:
+                    display(late[-1], activate=True)
+                    return False
+                if proc.poll() not in (None, 0):
                     status.set_text("Falha ao abrir. Volte ao menu e tente novamente.")
-                elif seen:
-                    status.set_text(label + " — aplicativo fechado")
-            except (OSError, subprocess.SubprocessError):
-                # A window can disappear between listing and moving; retry next tick.
-                pass
-            return True
-
-        GLib.timeout_add(800, tick)
+                    return False
+                return True
+            GLib.timeout_add(1500, startup_check)
         Gtk.main()
     finally:
         if window is not None:
             window.destroy()
-        # Return to the launcher's workspace, leaving apps and downloads alive.
-        wm("-s", str(origin))
 
 
 def main():
