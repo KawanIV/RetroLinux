@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp"/{home,bin}
+src=config/includes.chroot/usr/local/bin/retrolinux-session
+# Replace only the absolute launcher path; other commands are mocked by PATH.
+sed "s|/usr/local/bin/retrolinux-menu|$tmp/bin/menu|g" "$src" > "$tmp/session.sh"
+cat > "$tmp/bin/id" <<'MOCK'
+#!/bin/sh
+echo 1000
+MOCK
+cat > "$tmp/bin/systemd-detect-virt" <<'MOCK'
+#!/bin/sh
+echo oracle
+MOCK
+cat > "$tmp/bin/menu" <<'MOCK'
+#!/bin/sh
+echo "${SDL_RENDER_DRIVER:-automatico}" >> "$HOME/menu-started"
+exit 0
+MOCK
+for cmd in xset openbox lxpolkit pulseaudio zenity; do
+  printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/$cmd"
+done
+# Any attempt to use xdg-mime before the menu causes an obvious failure.
+printf '#!/bin/sh\ntouch "$HOME/mime-called"\nsleep 30\n' > "$tmp/bin/xdg-mime"
+chmod +x "$tmp/bin/"*
+set +e
+timeout 5s env HOME="$tmp/home" PATH="$tmp/bin:$PATH" sh "$tmp/session.sh"
+rc=$?
+set -e
+[[ "$rc" -eq 124 ]] || { echo "Unexpected session status: $rc"; exit 1; }
+grep -qx software "$tmp/home/menu-started"
+test ! -e "$tmp/home/mime-called"
+test -d "$tmp/home/RetroLinux/Jogos/PS1"
+grep -q 'Abrindo menu' "$tmp/home/.local/state/retrolinux/session.log"
+echo 'OK: menu inicia mesmo se os auxiliares falharem; renderer de VM e registro ativos.'

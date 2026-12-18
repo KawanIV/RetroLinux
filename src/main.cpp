@@ -14,12 +14,12 @@
 #include <unistd.h>
 namespace fs=std::filesystem;
 using std::string;
-struct System {string name, sub, folder, core; SDL_Color accent; std::vector<string> ext;};
+struct System {string name, sub, folder; SDL_Color accent; std::vector<string> ext;};
 const std::array<System,4> systems{{
- {"Nintendinho","Nintendo NES","NES","fceumm",{237,101,106,255},{".nes",".fds",".zip"}},
- {"Mega Drive","Sega Mega Drive","MegaDrive","genesis_plus_gx",{92,167,250,255},{".md",".gen",".smd",".bin",".zip"}},
- {"Super Nintendo","Nintendo SNES","SNES","snes9x2010",{169,139,250,255},{".sfc",".smc",".zip"}},
- {"PlayStation","Sony PS1","PS1","pcsx_rearmed",{88,205,169,255},{".cue",".chd",".pbp",".m3u",".iso"}}
+ {"Nintendinho","Nintendo NES","NES",{237,101,106,255},{".nes",".fds",".zip"}},
+ {"Mega Drive","Sega Mega Drive","MegaDrive",{92,167,250,255},{".md",".gen",".smd",".bin",".zip"}},
+ {"Super Nintendo","Nintendo SNES","SNES",{169,139,250,255},{".sfc",".smc",".zip"}},
+ {"PlayStation","Sony PS1","PS1",{88,205,169,255},{".cue",".chd",".pbp",".m3u",".iso"}}
 }};
 const SDL_Color ink{238,242,249,255}, dim{153,168,190,255}, dark{12,18,28,255}, panel{25,35,51,255}, focus{47,64,84,255};
 string lower(string s){for(char& c:s)c=char(std::tolower(static_cast<unsigned char>(c)));return s;}
@@ -78,9 +78,7 @@ struct Menu{
    else if(home==6)start({"retrolinux-settings"});
    else{power=true;selected=0;dirty=true;}
   }else if(!list.empty()){
-   auto core=fs::path("/usr/lib/retrolinux/cores")/(systems[system].core+"_libretro.so");
-   if(!fs::exists(core)){status="Núcleo indisponível. Refaça a compilação com os quatro emuladores.";dirty=true;return;}
-   start({"retroarch","--fullscreen","-L",core.string(),list[selected].string()});
+   start({"retrolinux-emulators","--launch",systems[system].folder,list[selected].string()});
   }
  }
  void event(const SDL_Event& e){

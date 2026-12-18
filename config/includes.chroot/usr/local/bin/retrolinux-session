@@ -9,14 +9,9 @@ printf '\n=== RetroLinux session: %s ===\n' "$(date -Iseconds)"
 mkdir -p "$base/Jogos/NES" "$base/Jogos/MegaDrive" "$base/Jogos/SNES" "$base/Jogos/PS1" "$base/BIOS" "$base/Saves" "$base/States" "$base/Downloads" "$HOME/.config/retroarch" "$HOME/.config"
 # Firefox respeita a pasta de Downloads da sessão.
 printf 'XDG_DOWNLOAD_DIR="$HOME/RetroLinux/Downloads"\n' > "$HOME/.config/user-dirs.dirs"
-if [ ! -e "$HOME/.config/retrolinux-archive-configured" ]; then
-  xdg-mime default xarchiver.desktop application/zip application/x-zip-compressed || true
-  mkdir -p "$HOME/.config/libfm"
-  if [ ! -e "$HOME/.config/libfm/libfm.conf" ]; then
-    printf '[config]\narchiver=xarchiver\n' > "$HOME/.config/libfm/libfm.conf"
-  fi
-  touch "$HOME/.config/retrolinux-archive-configured"
-fi
+# ZIP handlers are declared system-wide in /etc/xdg/mimeapps.list.
+# Do not call xdg-mime or any desktop app during session startup.
+printf 'Pastas preparadas; iniciando configuração dos emuladores.\n'
 cfg="$HOME/.config/retroarch/retroarch.cfg"
 if [ ! -e "$cfg" ]; then
 cat > "$cfg" <<CONFIG
@@ -45,14 +40,37 @@ menu_driver = "rgui"
 config_save_on_exit = "true"
 CONFIG
 fi
-xset s off -dpms || true
+printf 'Iniciando gerenciador de janelas (DISPLAY=%s).\n' "${DISPLAY:-ausente}"
+# Optional desktop helpers must never block the menu.
+timeout 3s xset s off -dpms || true
 openbox &
 wm=$!
 trap 'kill "$wm" 2>/dev/null || true' EXIT
 lxpolkit &
-pulseaudio --start || true
-# O launcher é reiniciado se falhar; o usuário continua na interface de jogos.
+(timeout 8s pulseaudio --start || true) &
+# The software renderer avoids relying on virtual 3D acceleration in VirtualBox.
+render_driver=""
+if [ "$(systemd-detect-virt 2>/dev/null || true)" = oracle ]; then
+  render_driver=software
+fi
+failed=0
 while :; do
-  /usr/local/bin/retrolinux-menu || true
+  printf 'Abrindo menu (renderer=%s).\n' "${render_driver:-automatico}"
+  if [ -n "$render_driver" ]; then
+    SDL_RENDER_DRIVER="$render_driver" /usr/local/bin/retrolinux-menu && rc=0 || rc=$?
+  else
+    /usr/local/bin/retrolinux-menu && rc=0 || rc=$?
+  fi
+  printf 'Menu encerrado: código %s\n' "$rc"
+  if [ "$rc" -eq 0 ]; then
+    failed=0
+  else
+    failed=$((failed + 1))
+    render_driver=software
+    if [ "$failed" -eq 3 ]; then
+      # A visible diagnostic instead of a silent black screen if SDL fails.
+      timeout 30s zenity --error --title="RetroLinux" --text="Não foi possível abrir o menu. Consulte ~/.local/state/retrolinux/session.log. O sistema tentará novamente." || true
+    fi
+  fi
   sleep 2
 done

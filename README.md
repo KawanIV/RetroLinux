@@ -1,6 +1,22 @@
-# RetroLinux 0.1 R03 — protótipo para computadores antigos
+# RetroLinux 0.1 R05 — protótipo para computadores antigos
 
 Distribuição Live baseada no Debian 13 (trixie), arquitetura x86-64/amd64, com uma sessão de jogos em tela cheia. O projeto é um gerador de ISO e não uma ISO previamente compilada. Não contém jogos, BIOS nem ferramentas para conseguir cópias não autorizadas.
+
+## Novidades R05: seleção de emuladores
+
+Em Configurações > Emuladores, selecione um núcleo por console e clique em Salvar.
+A preferência é salva no perfil local e usada na próxima abertura do jogo.
+Os núcleos originais permanecem como padrão: FCEUmm, Genesis Plus GX, Snes9x 2010 e PCSX ReARMed.
+As alternativas são QuickNES, PicoDrive, Snes9x e Beetle PSX, respectivamente.
+Beetle PSX requer BIOS compatível, obtida legalmente, em RetroLinux/BIOS.
+Os save states de núcleos diferentes podem ser incompatíveis; use saves internos do jogo e faça backup antes de trocar.
+O RetroAchievements pode ser configurado pelo próprio RetroArch em Configurações > Conquistas.
+Para SNES e PS1, prefira Snes9x e Beetle PSX se desejar conquistas; os núcleos leves originais não são oficialmente suportados pelo serviço.
+A integração dedicada de conta, a revisão das transições e a correção do instalador ficam para etapas seguintes.
+
+## Correção R04: tela preta na inicialização
+
+A R02 abriu corretamente no VirtualBox, mas a R03 apresentou tela preta. A R04 mantém os recursos da R03 e remove a configuração de associação de arquivos em tempo de login; a associação ZIP e o libfm são preparados na imagem. O áudio é iniciado em segundo plano e a interface usa renderização por software no VirtualBox. O log registra cada fase e mostra um aviso após três falhas do launcher. A causa específica da tela preta ainda não foi confirmada por log interno do Linux.
 
 ## Novidades R03
 
@@ -32,7 +48,7 @@ Os controles e o desempenho real ainda precisam ser testados em máquinas físic
 | SNES | Snes9x 2010 | Jogos/SNES |
 | PS1 | PCSX ReARMed | Jogos/PS1 |
 
-Os quatro núcleos são obtidos do servidor oficial Libretro durante a compilação, utilizando cache local e registro SHA-256. O arquivo de hashes registra o conteúdo baixado, não comprova a autenticidade sozinho. O script usa HTTPS, verifica o ZIP e a arquitetura ELF. Os binários nightly podem mudar entre compilações; guarde o cache se quiser repetir as mesmas versões.
+Os oito núcleos são obtidos do servidor oficial Libretro durante a compilação, utilizando cache local e registro SHA-256. O arquivo de hashes registra o conteúdo baixado, não comprova a autenticidade sozinho. O script usa HTTPS, verifica o ZIP e a arquitetura ELF. Os binários nightly podem mudar entre compilações; guarde o cache se quiser repetir as mesmas versões.
 
 ## 1. Gerar a ISO no Windows com um clique (recomendado)
 
@@ -43,10 +59,10 @@ Os quatro núcleos são obtidos do servidor oficial Libretro durante a compilaç
 3. Clique duas vezes em `GerarISO.cmd`. Também pode executar `.\GerarISO.cmd` no PowerShell dentro da pasta.
 4. Aguarde o resultado; não feche a janela nem interrompa o Docker durante a compilação.
 
-O script constrói um ambiente Debian 13 amd64, instala as ferramentas, baixa os quatro núcleos e perfis de controle, compila o menu, monta a ISO, confere suas entradas BIOS e UEFI e verifica o SHA-256 depois de copiá-la para o Windows. Cada execução salva em `dist/<data-hora>-<id>/`:
+O script constrói um ambiente Debian 13 amd64, instala as ferramentas, baixa os oito núcleos e perfis de controle, compila o menu, monta a ISO, confere suas entradas BIOS e UEFI e verifica o SHA-256 depois de copiá-la para o Windows. Cada execução salva em `dist/<data-hora>-<id>/`:
 
-- RetroLinux-0.1-R03-amd64.iso
-- RetroLinux-0.1-R03-amd64.iso.sha256
+- RetroLinux-0.1-R05-amd64.iso
+- RetroLinux-0.1-R05-amd64.iso.sha256
 - build.log
 - docker-build.log
 - boot-report.txt
@@ -95,8 +111,8 @@ sudo bash build.sh
 ```
 
 Saídas esperadas:
-- dist/RetroLinux-0.1-R03-amd64.iso
-- dist/RetroLinux-0.1-R03-amd64.iso.sha256
+- dist/RetroLinux-0.1-R05-amd64.iso
+- dist/RetroLinux-0.1-R05-amd64.iso.sha256
 - dist/build.log
 
 O build usa live-build, cria uma área isolada .build e não grava nenhuma unidade física. Se o WSL não permitir montagens ou chroot, execute os mesmos comandos em uma VM Debian. O tempo e o tamanho final variam conforme downloads, drivers e hardware.

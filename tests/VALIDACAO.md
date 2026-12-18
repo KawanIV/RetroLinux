@@ -28,3 +28,15 @@ Não testados: montagem ISO, boot BIOS/UEFI, login automático, sessão gráfica
 - Validação sintática de scripts e importação GTK/GdkX11: aprovada.
 - Hook de build verifica Xarchiver, ZIP, GTK e os utilitários antes da criação da ISO.
 - Não testados nesta revisão: comportamento visual real da barra no Openbox, continuidade de downloads, boot de ISO e extração no gerenciador completo. Validar no VirtualBox.
+
+## R04: inicialização da interface
+- Removida chamada xdg-mime durante a sessão; associação ZIP declarativa.
+- Teste de regressão da sessão com auxiliares falhando e xdg-mime simulado como bloqueante: aprovado.
+- Testes de criação de conta Live e identificação de janelas: aprovados.
+- Inicialização no VirtualBox e causa exata da tela preta ainda não confirmadas. O teste de regressão usa mocks e não substitui o boot real.
+
+## R05: seleção de emuladores
+
+- Testes Python aprovados: padrões da R04, gravação e leitura de preferências, permissões locais, rejeição de valores inválidos, chamada de RetroArch com o núcleo escolhido e erro quando indisponível.
+- Os quatro novos arquivos ZIP x86-64 foram localizados no índice oficial Libretro; downloads e verificação binária ficarão a cargo do build.
+- A interface GTK, compilação SDL2 e a nova ISO ainda precisam ser validadas no ambiente Debian/VirtualBox (SDL2 de desenvolvimento indisponível neste ambiente).

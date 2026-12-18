@@ -5,7 +5,9 @@ mkdir -p "$dest"
 cache=${RETROLINUX_CORE_CACHE:-"$HOME/.cache/retrolinux/cores"}
 mkdir -p "$cache"
 base=https://buildbot.libretro.com/nightly/linux/x86_64/latest
-cores=(fceumm genesis_plus_gx snes9x2010 pcsx_rearmed)
+project=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+core_list=$(python3 "$project/config/includes.chroot/usr/local/bin/retrolinux-emulators" --list-cores)
+mapfile -t cores <<< "$core_list"
 for core in "${cores[@]}"; do
   name="${core}_libretro.so"
   archive="$cache/$name.zip"

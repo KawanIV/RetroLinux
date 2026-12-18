@@ -1,0 +1,141 @@
+#!/usr/bin/python3
+"""Seleção de núcleos por console e lançamento do RetroArch."""
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+# Primeiro núcleo = padrão (preserva desempenho da R04).
+SYSTEMS = {
+    "NES": ("Nintendinho (NES)", (("fceumm", "FCEUmm (padrão)"), ("quicknes", "QuickNES"))),
+    "MegaDrive": ("Mega Drive", (("genesis_plus_gx", "Genesis Plus GX (padrão)"), ("picodrive", "PicoDrive"))),
+    "SNES": ("Super Nintendo", (("snes9x2010", "Snes9x 2010 (leve)"), ("snes9x", "Snes9x"))),
+    "PS1": ("PlayStation (PS1)", (("pcsx_rearmed", "PCSX ReARMed (leve)"), ("mednafen_psx", "Beetle PSX"))),
+}
+CORE_DIR = Path("/usr/lib/retrolinux/cores")
+
+
+def config_path():
+    return Path.home() / ".config/retrolinux/emulators.json"
+
+
+def core_path(core, directory=CORE_DIR):
+    return directory / (core + "_libretro.so")
+
+
+def allowed(system):
+    return tuple(core for core, _ in SYSTEMS[system][1])
+
+
+def read_choices(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    return {system: data.get(system) if data.get(system) in allowed(system)
+            else allowed(system)[0] for system in SYSTEMS}
+
+
+def save_choices(path, choices):
+    if set(choices) != set(SYSTEMS) or any(choices[s] not in allowed(s) for s in SYSTEMS):
+        raise ValueError("Seleção de emuladores inválida.")
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                     delete=False) as fp:
+        tmp = Path(fp.name)
+        try:
+            json.dump(choices, fp, ensure_ascii=False, indent=2)
+            fp.write("\n")
+            fp.flush()
+            os.fsync(fp.fileno())
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def launch(system, game):
+    core = read_choices(config_path())[system]
+    path = core_path(core)
+    if not path.is_file():
+        raise RuntimeError(f"Núcleo indisponível: {core}. Escolha outro em Configurações > Emuladores.")
+    os.execvp("retroarch", ["retroarch", "--fullscreen", "-L", str(path), game])
+
+
+def show():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk
+    saved = read_choices(config_path())
+    dialog = Gtk.Dialog(title="Emuladores — RetroLinux")
+    dialog.set_default_size(570, 265)
+    dialog.set_position(Gtk.WindowPosition.CENTER)
+    dialog.add_buttons("Cancelar", Gtk.ResponseType.CANCEL,
+                       "Salvar", Gtk.ResponseType.OK)
+    dialog.set_default_response(Gtk.ResponseType.OK)
+    grid = Gtk.Grid(column_spacing=24, row_spacing=14, margin=20)
+    dialog.get_content_area().pack_start(grid, True, True, 0)
+    for col, heading in enumerate(("Videogame", "Emulador")):
+        label = Gtk.Label(label=heading, xalign=0)
+        grid.attach(label, col, 0, 1, 1)
+    combos = {}
+    for row, (system, (name, options)) in enumerate(SYSTEMS.items(), start=1):
+        grid.attach(Gtk.Label(label=name, xalign=0), 0, row, 1, 1)
+        combo = Gtk.ComboBoxText()
+        combo.set_hexpand(True)
+        for core, label in options:
+            if core_path(core).is_file():
+                combo.append(core, label)
+        combo.set_active_id(saved[system])
+        if combo.get_active_id() is None:
+            combo.set_active(0)
+        combos[system] = combo
+        grid.attach(combo, 1, row, 1, 1)
+    dialog.show_all()
+    while dialog.run() == Gtk.ResponseType.OK:
+        choices = {s: combo.get_active_id() for s, combo in combos.items()}
+        try:
+            save_choices(config_path(), choices)
+            break
+        except (OSError, ValueError) as exc:
+            error = Gtk.MessageDialog(transient_for=dialog, modal=True,
+                                      message_type=Gtk.MessageType.ERROR,
+                                      buttons=Gtk.ButtonsType.OK,
+                                      text="Não foi possível salvar os emuladores.")
+            error.format_secondary_text(str(exc))
+            error.run()
+            error.destroy()
+    dialog.destroy()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--list-cores", action="store_true")
+    group.add_argument("--launch", nargs=2, metavar=("CONSOLE", "JOGO"))
+    args = parser.parse_args()
+    if args.list_cores:
+        for system in SYSTEMS:
+            print(*allowed(system), sep="\n")
+    elif args.launch:
+        system, game = args.launch
+        if system not in SYSTEMS:
+            parser.error("Console inválido.")
+        launch(system, game)
+    else:
+        show()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, RuntimeError) as exc:
+        print(f"RetroLinux: {exc}", file=sys.stderr)
+        sys.exit(1)
