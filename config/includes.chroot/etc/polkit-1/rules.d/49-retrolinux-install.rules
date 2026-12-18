@@ -1,0 +1,12 @@
+polkit.addRule(function(action, subject) {
+    if (action.id !== "org.retrolinux.install" ||
+        subject.user !== "retro" || !subject.active || !subject.local) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    try {
+        polkit.spawn(["/usr/bin/test","-f","/run/live/medium/live/filesystem.squashfs"]);
+        return polkit.Result.YES;
+    } catch (e) {
+        return polkit.Result.NO;
+    }
+});

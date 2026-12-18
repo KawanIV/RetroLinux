@@ -1,0 +1,58 @@
+#!/bin/sh
+set -eu
+if [ "$(id -u)" -eq 0 ]; then exit 1; fi
+base="$HOME/RetroLinux"
+umask 077
+mkdir -p "$HOME/.local/state/retrolinux"
+exec >>"$HOME/.local/state/retrolinux/session.log" 2>&1
+printf '\n=== RetroLinux session: %s ===\n' "$(date -Iseconds)"
+mkdir -p "$base/Jogos/NES" "$base/Jogos/MegaDrive" "$base/Jogos/SNES" "$base/Jogos/PS1" "$base/BIOS" "$base/Saves" "$base/States" "$base/Downloads" "$HOME/.config/retroarch" "$HOME/.config"
+# Firefox respeita a pasta de Downloads da sessão.
+printf 'XDG_DOWNLOAD_DIR="$HOME/RetroLinux/Downloads"\n' > "$HOME/.config/user-dirs.dirs"
+if [ ! -e "$HOME/.config/retrolinux-archive-configured" ]; then
+  xdg-mime default xarchiver.desktop application/zip application/x-zip-compressed || true
+  mkdir -p "$HOME/.config/libfm"
+  if [ ! -e "$HOME/.config/libfm/libfm.conf" ]; then
+    printf '[config]\narchiver=xarchiver\n' > "$HOME/.config/libfm/libfm.conf"
+  fi
+  touch "$HOME/.config/retrolinux-archive-configured"
+fi
+cfg="$HOME/.config/retroarch/retroarch.cfg"
+if [ ! -e "$cfg" ]; then
+cat > "$cfg" <<CONFIG
+libretro_directory = "/usr/lib/retrolinux/cores"
+system_directory = "$base/BIOS"
+savefile_directory = "$base/Saves"
+savestate_directory = "$base/States"
+video_fullscreen = "true"
+video_shader_enable = "false"
+video_smooth = "false"
+video_vsync = "true"
+video_force_aspect = "true"
+aspect_ratio_index = "0"
+audio_driver = "pulse"
+input_autodetect_enable = "true"
+input_joypad_driver = "udev"
+joypad_autoconfig_dir = "/usr/share/libretro/autoconfig"
+input_quit_gamepad_combo = "4"
+input_menu_toggle = "f1"
+input_exit_emulator = "escape"
+savestate_auto_save = "true"
+savestate_auto_load = "true"
+sort_savefiles_enable = "true"
+sort_savestates_enable = "true"
+menu_driver = "rgui"
+config_save_on_exit = "true"
+CONFIG
+fi
+xset s off -dpms || true
+openbox &
+wm=$!
+trap 'kill "$wm" 2>/dev/null || true' EXIT
+lxpolkit &
+pulseaudio --start || true
+# O launcher é reiniciado se falhar; o usuário continua na interface de jogos.
+while :; do
+  /usr/local/bin/retrolinux-menu || true
+  sleep 2
+done

@@ -1,0 +1,28 @@
+#!/bin/sh
+set -eu
+# Never create a Live account or default password on the installed OS.
+grep -Eq '(^|[[:space:]])boot=live([[:space:]]|$)' /proc/cmdline
+test -e /run/live/medium/live/filesystem.squashfs
+# Normally created by Debian live-config + user-setup. Recover if the
+# Live account was not created, without granting administrative access.
+if ! getent passwd retro >/dev/null; then
+    echo "RetroLinux: criando conta Live de contingencia."
+    useradd -m -U -s /bin/bash -c 'RetroLinux Live' retro
+    printf 'retro:live\n' | chpasswd
+    for group in audio video plugdev netdev cdrom; do
+        if getent group "$group" >/dev/null; then
+            usermod -a -G "$group" retro
+        fi
+    done
+fi
+# Check the user before telling LightDM to open its session.
+getent passwd retro >/dev/null
+install -d -m 755 /etc/lightdm/lightdm.conf.d
+cat > /etc/lightdm/lightdm.conf.d/99-retrolinux-live.conf <<'CONFIG'
+[Seat:*]
+autologin-user=retro
+autologin-user-timeout=0
+autologin-session=retrolinux
+user-session=retrolinux
+CONFIG
+echo "RetroLinux: conta Live disponivel, sessao definida para retrolinux."

@@ -1,0 +1,7 @@
+*.sh text eol=lf
+*.hook.chroot text eol=lf
+Dockerfile text eol=lf
+*.cpp text eol=lf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+config/includes.chroot/usr/local/bin/* text eol=lf

@@ -1,0 +1,132 @@
+#include <SDL.h>
+#include <SDL_ttf.h>
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstdlib>
+#include <filesystem>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+#include <sys/wait.h>
+#include <unistd.h>
+namespace fs=std::filesystem;
+using std::string;
+struct System {string name, sub, folder, core; SDL_Color accent; std::vector<string> ext;};
+const std::array<System,4> systems{{
+ {"Nintendinho","Nintendo NES","NES","fceumm",{237,101,106,255},{".nes",".fds",".zip"}},
+ {"Mega Drive","Sega Mega Drive","MegaDrive","genesis_plus_gx",{92,167,250,255},{".md",".gen",".smd",".bin",".zip"}},
+ {"Super Nintendo","Nintendo SNES","SNES","snes9x2010",{169,139,250,255},{".sfc",".smc",".zip"}},
+ {"PlayStation","Sony PS1","PS1","pcsx_rearmed",{88,205,169,255},{".cue",".chd",".pbp",".m3u",".iso"}}
+}};
+const SDL_Color ink{238,242,249,255}, dim{153,168,190,255}, dark{12,18,28,255}, panel{25,35,51,255}, focus{47,64,84,255};
+string lower(string s){for(char& c:s)c=char(std::tolower(static_cast<unsigned char>(c)));return s;}
+std::vector<fs::path> games(const fs::path& root,const System& sys){
+ std::vector<fs::path> out; std::error_code ec;
+ auto dir=root/sys.folder;
+ fs::recursive_directory_iterator it(dir,fs::directory_options::skip_permission_denied,ec), end;
+ for(;!ec&&it!=end;it.increment(ec)){
+  std::error_code e; if(!it->is_regular_file(e)||it->is_symlink(e))continue;
+  auto ext=lower(it->path().extension().string());
+  if(std::find(sys.ext.begin(),sys.ext.end(),ext)!=sys.ext.end())out.push_back(it->path());
+ }
+ std::sort(out.begin(),out.end(),[](auto&a,auto&b){return lower(a.filename().string())<lower(b.filename().string());});
+ return out;
+}
+void fill(SDL_Renderer* r, SDL_Rect p,SDL_Color c){SDL_SetRenderDrawColor(r,c.r,c.g,c.b,c.a);SDL_RenderFillRect(r,&p);}
+void outline(SDL_Renderer* r, SDL_Rect p,SDL_Color c){SDL_SetRenderDrawColor(r,c.r,c.g,c.b,c.a);for(int i=0;i<3;i++){SDL_RenderDrawRect(r,&p);p.x++;p.y++;p.w-=2;p.h-=2;}}
+struct Font{TTF_Font* p; explicit Font(int sz):p(TTF_OpenFont("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",sz)){}~Font(){if(p)TTF_CloseFont(p);}};
+void txt(SDL_Renderer* r,TTF_Font* f,const string& s,int x,int y,SDL_Color c,int maxw=10000){
+ if(!f||s.empty())return;
+ SDL_Surface* surface=TTF_RenderUTF8_Blended(f,s.c_str(),c);if(!surface)return;
+ SDL_Texture* t=SDL_CreateTextureFromSurface(r,surface);if(t){SDL_Rect dst{x,y,std::min(surface->w,maxw),surface->h};SDL_Rect src{0,0,dst.w,dst.h};SDL_RenderCopy(r,t,&src,&dst);SDL_DestroyTexture(t);}SDL_FreeSurface(surface);
+}
+struct Menu{
+ SDL_Window* w; SDL_Renderer* r; Font big{38}, medium{24}, small{17};
+ fs::path root; int home=0,system=-1,selected=0,offset=0; bool dirty=true,done=false,windowed=false,power=false;
+ string status; std::vector<fs::path> list; std::map<SDL_JoystickID,SDL_GameController*> pads; pid_t child=-1; int axis=0;
+ Menu(SDL_Window* win,SDL_Renderer* ren,fs::path p,bool winmode):w(win),r(ren),root(std::move(p)),windowed(winmode){for(int i=0;i<SDL_NumJoysticks();i++)connect(i);}
+ ~Menu(){closePads();}
+ void connect(int i){if(SDL_IsGameController(i)){auto* c=SDL_GameControllerOpen(i);if(c){auto id=SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(c));if(pads.count(id))SDL_GameControllerClose(c);else pads[id]=c;}}dirty=true;}
+ void closePads(){for(auto& p:pads)SDL_GameControllerClose(p.second);pads.clear();axis=0;}
+ void refresh(){if(system>=0){list=games(root,systems[system]);selected=std::clamp(selected,0,std::max(0,int(list.size())-1));offset=std::clamp(offset,0,std::max(0,int(list.size())-8));}dirty=true;}
+ void start(std::vector<string> args){
+  if(child>0)return;
+  std::vector<char*> argv;for(auto& a:args)argv.push_back(a.data());argv.push_back(nullptr);
+  closePads();SDL_HideWindow(w);pid_t p=fork();
+  if(p==0){execvp(argv[0],argv.data());_exit(127);}
+  if(p<0){status="Não foi possível abrir o aplicativo.";restore();return;}child=p;status.clear();
+ }
+ void restore(){SDL_ShowWindow(w);SDL_RaiseWindow(w);for(int i=0;i<SDL_NumJoysticks();i++)connect(i);SDL_FlushEvents(SDL_KEYDOWN,SDL_KEYUP);SDL_FlushEvents(SDL_CONTROLLERAXISMOTION,SDL_CONTROLLERBUTTONUP);refresh();}
+ void poll(){if(child<=0)return;int st=0;pid_t p=waitpid(child,&st,WNOHANG);if(p==child){child=-1;if(!WIFEXITED(st)||WEXITSTATUS(st)!=0)status="Aplicativo encerrado com erro. Confira os arquivos e a configuração.";restore();}}
+ void move(int dx,int dy){
+  if(power){if(dx||dy){selected=1-selected;dirty=true;}return;}
+  if(system<0){if(home<4){if(dx)home=(home/2)*2+((home%2+dx+2)%2);if(dy){int row=home/2+dy;if(row<0)home=4+home%2;else if(row>=2)home=4+home%2;else home=row*2+home%2;}}else{if(dx)home=4+(home-4+dx+4)%4;if(dy)home=dy<0?2+(home-4)/2:(home-4)/2;} }
+  else if(!list.empty()){selected=std::clamp(selected+dy+dx*8,0,int(list.size())-1);if(selected<offset)offset=selected;if(selected>=offset+8)offset=selected-7;}
+  dirty=true;
+ }
+ void back(){if(power){power=false;selected=0;}else if(system>=0){system=-1;list.clear();}else if(windowed)done=true;status.clear();dirty=true;}
+ void activate(){
+  status.clear();
+  if(power){if(selected==1){power=false;if(windowed)status="Desligamento bloqueado no modo de desenvolvimento.";else start({"systemctl","poweroff"});}else power=false;dirty=true;return;}
+  if(system<0){
+   if(home<4){system=home;selected=offset=0;refresh();}
+   else if(home==4)start({"retrolinux-app","files",root.parent_path().string()});
+   else if(home==5)start({"retrolinux-app","browser"});
+   else if(home==6)start({"retrolinux-settings"});
+   else{power=true;selected=0;dirty=true;}
+  }else if(!list.empty()){
+   auto core=fs::path("/usr/lib/retrolinux/cores")/(systems[system].core+"_libretro.so");
+   if(!fs::exists(core)){status="Núcleo indisponível. Refaça a compilação com os quatro emuladores.";dirty=true;return;}
+   start({"retroarch","--fullscreen","-L",core.string(),list[selected].string()});
+  }
+ }
+ void event(const SDL_Event& e){
+  if(child>0)return;
+  if(e.type==SDL_QUIT){if(windowed)done=true;return;}
+  if(e.type==SDL_WINDOWEVENT){dirty=true;return;}
+  if(e.type==SDL_CONTROLLERDEVICEADDED){connect(e.cdevice.which);return;}
+  if(e.type==SDL_CONTROLLERDEVICEREMOVED){auto it=pads.find(e.cdevice.which);if(it!=pads.end()){SDL_GameControllerClose(it->second);pads.erase(it);}axis=0;dirty=true;return;}
+  if(e.type==SDL_KEYDOWN){switch(e.key.keysym.sym){case SDLK_UP:move(0,-1);break;case SDLK_DOWN:move(0,1);break;case SDLK_LEFT:move(-1,0);break;case SDLK_RIGHT:move(1,0);break;case SDLK_RETURN:activate();break;case SDLK_ESCAPE:back();break;case SDLK_F5:refresh();break;default:break;}return;}
+  if(e.type==SDL_CONTROLLERBUTTONDOWN){switch(e.cbutton.button){case SDL_CONTROLLER_BUTTON_DPAD_UP:move(0,-1);break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:move(0,1);break;case SDL_CONTROLLER_BUTTON_DPAD_LEFT:move(-1,0);break;case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:move(1,0);break;case SDL_CONTROLLER_BUTTON_A:activate();break;case SDL_CONTROLLER_BUTTON_B:back();break;case SDL_CONTROLLER_BUTTON_Y:refresh();break;default:break;}}
+  if(e.type==SDL_CONTROLLERAXISMOTION&&(e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTX||e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTY)){int v=e.caxis.value;int k=(e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTX?1:2)*(v>0?1:-1);if(abs(v)<10000){axis=0;}else if(abs(v)>22000&&axis!=k){axis=k;move(abs(k)==1?(k>0?1:-1):0,abs(k)==2?(k>0?1:-1):0);}}
+  if(e.type==SDL_MOUSEBUTTONDOWN&&e.button.button==SDL_BUTTON_LEFT){int x=e.button.x,y=e.button.y; // SDL logical coordinates
+   if(power){if(y>=410&&y<464&&x>=350&&x<930){selected=x<640?0:1;activate();}return;}
+   if(system<0){for(int i=0;i<4;i++){SDL_Rect q{48+(i%2)*600,145+(i/2)*180,584,160};if(x>=q.x&&x<q.x+q.w&&y>=q.y&&y<q.y+q.h){home=i;activate();return;}}for(int i=0;i<4;i++){SDL_Rect q{48+i*302,535,278,80};if(x>=q.x&&x<q.x+q.w&&y>=q.y&&y<q.y+q.h){home=4+i;activate();return;}}}
+   else if(x>=48&&x<1232&&y>=150&&y<150+8*57){int n=offset+(y-150)/57;if(n<int(list.size())){selected=n;activate();}}
+  }
+ }
+ void draw(){if(child>0||!dirty)return;dirty=false;fill(r,{0,0,1280,720},dark);
+  txt(r,big.p,system<0?"RetroLinux":systems[system].name,48,35,ink);
+  txt(r,small.p,pads.empty()?"Teclado / mouse":"Controle conectado",985,54,dim,250);
+  if(system<0){
+   txt(r,small.p,"Escolha um console",48,103,dim);
+   for(int i=0;i<4;i++){auto& s=systems[i];SDL_Rect q{48+(i%2)*600,145+(i/2)*180,584,160};fill(r,q,home==i?focus:panel);fill(r,{q.x,q.y,7,q.h},s.accent);if(home==i)outline(r,q,s.accent);txt(r,medium.p,s.name,q.x+25,q.y+34,ink);txt(r,small.p,s.sub,q.x+25,q.y+81,dim);}
+   const char* labels[]={"Arquivos","Navegador","Configurações","Desligar"};for(int i=0;i<4;i++){SDL_Rect q{48+i*302,535,278,80};fill(r,q,home==4+i?focus:panel);if(home==4+i)outline(r,q,ink);txt(r,medium.p,labels[i],q.x+20,q.y+24,ink);}
+  }else{
+   txt(r,small.p,std::to_string(list.size())+" jogos encontrados  |  Y / F5: atualizar",48,103,dim);
+   if(list.empty()){txt(r,medium.p,"Nenhum jogo encontrado",48,179,ink);txt(r,small.p,"Copie seus jogos para: "+(root/systems[system].folder).string(),48,226,dim,1180);}
+   for(int i=offset;i<std::min(int(list.size()),offset+8);i++){int y=150+(i-offset)*57;SDL_Rect q{48,y,1184,50};fill(r,q,selected==i?focus:panel);if(selected==i)outline(r,q,systems[system].accent);txt(r,small.p,list[i].filename().string(),70,y+14,ink,1138);}
+  }
+  if(!status.empty())txt(r,small.p,status,48,641,{255,171,133,255},1180);
+  txt(r,small.p,"Direcional / setas: navegar   •   A / Enter: abrir   •   B / Esc: voltar",48,676,dim,1180);
+  if(power){fill(r,{300,253,680,250},panel);outline(r,{300,253,680,250},dim);txt(r,medium.p,"Desligar o RetroLinux?",350,290,ink);txt(r,small.p,"Os aplicativos devem estar fechados.",350,338,dim);fill(r,{350,410,280,54},selected==0?focus:dark);fill(r,{650,410,280,54},selected==1?focus:dark);outline(r,{selected==0?350:650,410,280,54},ink);txt(r,medium.p,"Cancelar",370,421,ink);txt(r,medium.p,"Desligar",670,421,ink);}
+  SDL_RenderPresent(r);
+ }
+};
+int main(int argc,char** argv){
+ bool smoke=false,windowed=false;for(int i=1;i<argc;i++){string a=argv[i];if(a=="--smoke-test"){smoke=windowed=true;}if(a=="--windowed")windowed=true;}
+ const char* h=getenv("HOME");fs::path root=fs::path(h?h:".")/"RetroLinux"/"Jogos";if(const char* p=getenv("RETROLINUX_GAMES"))root=p;
+ if(argc==3&&string(argv[1])=="--scan"){for(auto& s:systems)for(auto& f:games(argv[2],s))std::cout<<s.folder<<"\t"<<f.filename().string()<<"\n";return 0;}
+ if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_GAMECONTROLLER)<0){std::cerr<<SDL_GetError()<<"\n";return 1;}
+ if(TTF_Init()<0){std::cerr<<TTF_GetError()<<"\n";SDL_Quit();return 1;}
+ SDL_Window* w=SDL_CreateWindow("RetroLinux",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,1280,720,windowed?SDL_WINDOW_RESIZABLE:SDL_WINDOW_FULLSCREEN_DESKTOP);
+ if(!w){std::cerr<<SDL_GetError()<<"\n";TTF_Quit();SDL_Quit();return 1;}
+ SDL_Renderer* r=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED);if(!r)r=SDL_CreateRenderer(w,-1,SDL_RENDERER_SOFTWARE);
+ if(!r){std::cerr<<SDL_GetError()<<"\n";SDL_DestroyWindow(w);TTF_Quit();SDL_Quit();return 1;}
+ SDL_RenderSetLogicalSize(r,1280,720);
+ {Menu menu(w,r,root,windowed);if(!menu.big.p||!menu.medium.p||!menu.small.p){std::cerr<<TTF_GetError()<<"\n";return 1;}menu.draw();if(!smoke)while(!menu.done){SDL_Event e;if(SDL_WaitEventTimeout(&e,menu.child>0?100:250)){menu.event(e);while(SDL_PollEvent(&e))menu.event(e);}menu.poll();menu.draw();}}
+ SDL_DestroyRenderer(r);SDL_DestroyWindow(w);TTF_Quit();SDL_Quit();return 0;
+}

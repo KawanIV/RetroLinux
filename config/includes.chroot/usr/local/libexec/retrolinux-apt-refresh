@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+# Calamares mounts the target proc filesystem while executing these jobs.
+target=$(findmnt -rn -t proc -o TARGET | awk '/calamares.*\/proc$/ {sub(/\/proc$/, ""); print}')
+[ -n "$target" ] && [ "$(printf '%s\n' "$target" | wc -l)" = 1 ] && [ -f "$target/etc/debian_version" ] || {
+  echo "Não foi possível identificar o destino do Calamares."; exit 1;
+}
+chroot "$target" apt-get update

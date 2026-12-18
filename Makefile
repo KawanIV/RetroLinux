@@ -1,0 +1,13 @@
+CXX ?= g++
+CXXFLAGS ?= -O2 -Wall -Wextra -std=c++17
+SDL_FLAGS := $(shell pkg-config --cflags --libs sdl2 SDL2_ttf 2>/dev/null)
+all: retrolinux-menu
+retrolinux-menu: src/main.cpp
+	$(CXX) $(CXXFLAGS) $< -o $@ $(SDL_FLAGS)
+test: retrolinux-menu
+	bash tests/test.sh ./retrolinux-menu
+	bash tests/test-live-login.sh
+	python3 -B tests/test-app-wrapper.py
+clean:
+	rm -f retrolinux-menu
+.PHONY: all test clean

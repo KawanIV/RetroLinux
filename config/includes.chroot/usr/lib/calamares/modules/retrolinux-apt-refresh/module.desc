@@ -1,0 +1,6 @@
+---
+type: "job"
+name: "retrolinux-apt-refresh"
+interface: "process"
+command: "/usr/local/libexec/retrolinux-apt-refresh"
+timeout: 1200

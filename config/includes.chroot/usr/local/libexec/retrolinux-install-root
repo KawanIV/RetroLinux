@@ -1,0 +1,14 @@
+#!/bin/bash
+set -euo pipefail
+[[ $(id -u) == 0 && $# == 0 && -e /run/live/medium/live/filesystem.squashfs ]] || exit 1
+exec 9>/run/retrolinux-installer.lock
+flock -n 9 || { echo "O instalador já está em execução."; exit 1; }
+# The Debian live installer temporarily removes the stale live fstab.
+backup=/etc/fstab.retrolinux-installer
+[[ ! -e "$backup" ]] || { echo "Backup de fstab pendente; reinicie a sessão Live."; exit 1; }
+if [[ -f /etc/fstab ]]; then
+  mv /etc/fstab "$backup"
+  trap 'mv "$backup" /etc/fstab' EXIT
+fi
+export QT_AUTO_SCREEN_SCALE_FACTOR=1
+/usr/bin/calamares

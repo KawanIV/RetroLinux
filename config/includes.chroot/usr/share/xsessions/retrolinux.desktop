@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=RetroLinux
+Comment=Interface de jogos
+Exec=/usr/local/bin/retrolinux-session
+Type=Application
+DesktopNames=Openbox

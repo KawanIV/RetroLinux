@@ -1,0 +1,12 @@
+*
+!Dockerfile
+!Makefile
+!build.sh
+!config/
+!config/**
+!scripts/
+!scripts/**
+!src/
+!src/**
+!tests/
+!tests/**

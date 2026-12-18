@@ -1,0 +1,189 @@
+# RetroLinux 0.1 R03 — protótipo para computadores antigos
+
+Distribuição Live baseada no Debian 13 (trixie), arquitetura x86-64/amd64, com uma sessão de jogos em tela cheia. O projeto é um gerador de ISO e não uma ISO previamente compilada. Não contém jogos, BIOS nem ferramentas para conseguir cópias não autorizadas.
+
+## Novidades R03
+
+- Xarchiver, ZIP e Unzip incluídos. Em Arquivos, clique duas vezes em um ZIP ou use **Abrir ZIP...** na barra, depois escolha a opção de extrair no Xarchiver.
+- Arquivos e Navegador recebem uma barra no topo com **Voltar ao menu**. O retorno não encerra o aplicativo: downloads e extrações podem continuar em segundo plano. Reabra o mesmo item para voltar à janela existente.
+- A barra é operada com mouse; controle físico e atalho global de teclado ainda não foram testados nesta revisão.
+- Recursos e correções anteriores, incluindo a instalação opcional e login Live, foram mantidos.
+
+## Correção R02: login Live
+
+A primeira ISO abriu o LightDM, mas não aceitou as credenciais. A revisão adiciona explicitamente o pacote user-setup, que o Debian live-config usa para criar o usuário Live, e libpam-systemd. A criação da conta é verificada na montagem da ISO e, se necessário, o serviço de inicialização cria a conta temporária retro antes de abrir a interface. Essa contingência só roda com boot=live e a mídia Live detectada; o sistema instalado não recebe essa conta automaticamente. Se excepcionalmente for exibida a tela de login, teste retro / live. Não use a mesma senha para a conta instalada.
+
+## O que está implementado
+
+- Menu nativo em C++17/SDL2 (sem desktop completo).
+- Quatro bibliotecas de jogos, varredura recursiva e navegação por teclado, mouse e controles reconhecidos pelo SDL.
+- RetroArch aberto diretamente no jogo; retorno ao menu quando o processo termina.
+- Acesso a arquivos (PCManFM), Firefox ESR e configurações de rede, áudio, tela e emuladores.
+- Acesso opcional ao instalador gráfico Calamares, somente em sessão Live (experimental).
+- LightDM/Openbox por trás do menu: sessão Live do usuário local `retro`, login automático, sem executar navegador como root.
+- Configuração padrão: shaders desligados, resolução interna padrão dos núcleos, áudio PulseAudio, save states e combinação Start + Select para sair.
+
+Os controles e o desempenho real ainda precisam ser testados em máquinas físicas.
+
+| Plataforma | Núcleo | Pasta |
+|---|---|---|
+| NES | FCEUmm | Jogos/NES |
+| Mega Drive | Genesis Plus GX | Jogos/MegaDrive |
+| SNES | Snes9x 2010 | Jogos/SNES |
+| PS1 | PCSX ReARMed | Jogos/PS1 |
+
+Os quatro núcleos são obtidos do servidor oficial Libretro durante a compilação, utilizando cache local e registro SHA-256. O arquivo de hashes registra o conteúdo baixado, não comprova a autenticidade sozinho. O script usa HTTPS, verifica o ZIP e a arquitetura ELF. Os binários nightly podem mudar entre compilações; guarde o cache se quiser repetir as mesmas versões.
+
+## 1. Gerar a ISO no Windows com um clique (recomendado)
+
+**Pré-requisitos:** Docker Desktop instalado e aberto, usando Linux containers, conexão com Internet e espaço livre. Reserve cerca de 25 GB para o armazenamento do Docker durante a compilação e, de preferência, 4–8 GB de RAM para o Docker. O tamanho real pode variar.
+
+1. Extraia o ZIP inteiro.
+2. Abra o Docker Desktop e aguarde ficar disponível.
+3. Clique duas vezes em `GerarISO.cmd`. Também pode executar `.\GerarISO.cmd` no PowerShell dentro da pasta.
+4. Aguarde o resultado; não feche a janela nem interrompa o Docker durante a compilação.
+
+O script constrói um ambiente Debian 13 amd64, instala as ferramentas, baixa os quatro núcleos e perfis de controle, compila o menu, monta a ISO, confere suas entradas BIOS e UEFI e verifica o SHA-256 depois de copiá-la para o Windows. Cada execução salva em `dist/<data-hora>-<id>/`:
+
+- RetroLinux-0.1-R03-amd64.iso
+- RetroLinux-0.1-R03-amd64.iso.sha256
+- build.log
+- docker-build.log
+- boot-report.txt
+
+O script não grava pendrive nem altera outros containers. Usa um container temporário com `--privileged` porque live-build precisa montar o chroot. **Execute apenas com o Docker Desktop local e se confiar no código e nas fontes.** Não monta pastas ou unidades do Windows nem o socket Docker; a imagem é copiada ao final. O .cmd permite executar o script PowerShell apenas nesse processo, sem alterar a política global. Uma imagem de compilação própria fica no cache para acelerar novas execuções. Em caso de erro, o script salva logs se o container foi criado; a janela também permanece aberta. Se o Docker bloquear operações privilegiadas, use a alternativa Debian abaixo.
+
+A automatização Docker e o instalador são experimentais, pois ainda não foram executados de ponta a ponta neste ambiente.
+
+## 2. Desenvolvimento no Windows via WSL ou VM
+
+O editor pode ser VS Code no Windows. Para compilar, use Debian 13 amd64 no WSL2 ou uma máquina virtual Debian (a opção mais confiável para gerar a ISO). Não é necessário trocar o Windows do seu computador.
+
+No PowerShell:
+```powershell
+wsl --install -d Debian
+wsl -l -v
+```
+Após a instalação e reinicialização se solicitada, abra o terminal Debian. Confirme `cat /etc/os-release` (deve indicar Debian 13/trixie) e `uname -m` (x86_64). Se a distribuição instalada for outra versão ou as montagens falharem, use a VM Debian 13.
+
+Extraia o ZIP com o Explorador do Windows. Copie a pasta para a área Linux, por exemplo, supondo que foi extraída em Downloads:
+```bash
+cp -a /mnt/c/Users/SEU_USUARIO/Downloads/RetroLinux ~/RetroLinux
+cd ~/RetroLinux
+chmod +x build.sh scripts/*.sh tests/*.sh
+sudo bash scripts/install-build-deps.sh
+```
+Ajuste SEU_USUARIO e o caminho de acordo com seu Windows. Não compile a ISO dentro de /mnt/c; a árvore de compilação precisa de permissões e symlinks Linux.
+
+Para editar os arquivos no VS Code, abra essa pasta usando a extensão WSL (no terminal: `code .`, caso o VS Code esteja configurado). Para testar apenas o menu:
+
+```bash
+make
+make test
+./retrolinux-menu --windowed
+```
+A interface gráfica precisa de WSLg ou de uma sessão X11. `make test` funciona sem monitor. O modo windowed permite sair com Esc e bloqueia o desligamento do computador. Não instala nada no Windows. Para navegar com um joystick via WSL, pode ser necessária a passagem USB; faça o teste definitivo numa VM ou no equipamento real.
+
+## 3. Gerar a imagem sem Docker
+
+Recomendação para a VM: Debian 13 amd64, 4 núcleos, 4–8 GB de RAM e 25 GB de disco livre. Rede durante a compilação é obrigatória. Não são requisitos para os PCs de destino.
+
+No diretório do projeto, execute:
+```bash
+sudo bash scripts/install-build-deps.sh
+sudo bash build.sh
+```
+
+Saídas esperadas:
+- dist/RetroLinux-0.1-R03-amd64.iso
+- dist/RetroLinux-0.1-R03-amd64.iso.sha256
+- dist/build.log
+
+O build usa live-build, cria uma área isolada .build e não grava nenhuma unidade física. Se o WSL não permitir montagens ou chroot, execute os mesmos comandos em uma VM Debian. O tempo e o tamanho final variam conforme downloads, drivers e hardware.
+
+Para reconstruir, após salvar os logs que desejar:
+```bash
+sudo bash scripts/clean-build.sh
+sudo bash build.sh
+```
+
+## 4. Teste antes de usar em PC antigo
+
+1. Crie uma VM Linux 64-bit com 2 GB de RAM e anexe a ISO à unidade óptica virtual. Teste BIOS legado e UEFI (sem Secure Boot inicialmente).
+2. Confirme a inicialização automática do menu, abertura e fechamento de Arquivos, Navegador e Configurações.
+3. Selecione o disco/pendrive correto no Rufus no Windows, escolha a ISO e grave em modo DD se solicitado. **A gravação apaga os dados da unidade selecionada.** Não selecione o disco do sistema.
+4. Inicialize o computador antigo pelo pendrive. Hardware x86 de 32 bits não é suportado nesta versão.
+5. Teste controle USB, áudio, vídeo, Wi-Fi e um jogo próprio de cada plataforma. Teste o PS1 por último, pois é mais exigente.
+
+A ISO é Live: inicializa o menu de jogos diretamente. Ela não altera o disco interno por padrão. O gerenciador de arquivos pode acessar discos e permitir gravações voluntárias.
+
+### Instalação opcional (experimental)
+
+No menu principal, abra **Configurações > Instalar RetroLinux no computador**. Essa opção aparece apenas na sessão Live. Há um aviso prévio e uma etapa de revisão/confirmação no Calamares, baseado no perfil oficial do Debian.
+
+- Para instalar, conecte a máquina à Internet (são necessários repositórios Debian para o bootloader).
+- Teste **primeiro em uma VM com disco virtual descartável**; o instalador ainda não passou por teste ponta a ponta.
+- No instalador, confira o disco de destino, o particionamento e as operações listadas. Não prossiga se houver dados que precise conservar. Faça backup. Instalação em paralelo com outro sistema não foi validada.
+- Crie uma conta e senha para manutenção. A opção de login automático está pré-selecionada e pode ser desmarcada.
+- Após a instalação concluída com sucesso, desligue, retire o pendrive e inicie pelo disco instalado.
+- Jogos, BIOS e saves adicionados ao armazenamento Live não são transferidos automaticamente para o disco instalado; copie-os posteriormente.
+
+Não há instalação automática, seleção automática de disco ou comandos de formatação no launcher. O Calamares faz somente as operações que o usuário escolher e confirmar.
+
+## 5. Jogos e persistência
+
+O menu procura jogos em `~/RetroLinux/Jogos` por padrão:
+
+```
+RetroLinux/
+  Jogos/
+    NES/          .nes .fds .zip
+    MegaDrive/    .md .gen .smd .bin .zip
+    SNES/         .sfc .smc .zip
+    PS1/          .cue .chd .pbp .m3u .iso
+  BIOS/
+  Saves/
+  States/
+  Downloads/
+```
+
+Coloque jogos legalmente obtidos nas respectivas pastas e pressione Y no controle (ou F5) para atualizar. PS1: copie .cue e todos os .bin associados juntos; o menu não lista .bin isolado para evitar duplicatas. Para múltiplos discos, .m3u pode ser usado, mas os discos individuais também podem aparecer. BIOS fornecida pelo usuário deve entrar em BIOS/; consulte a documentação do núcleo quanto aos nomes e regiões. NES/FDS também pode requerer BIOS.
+
+Por padrão, a sessão Live armazena alterações somente temporariamente. Para salvar os arquivos, configure uma partição ext4 de persistência com rótulo `persistence`, contendo na raiz o arquivo `persistence.conf` com a linha:
+
+```
+/home
+```
+
+Isso mantém os arquivos e as configurações do usuário; configurações do sistema (por exemplo, algumas redes Wi-Fi) podem não persistir. Crie essa partição usando um disco virtual separado durante o teste. A ISO está configurada com o parâmetro de boot persistence. Se não houver uma partição válida, os dados serão perdidos ao desligar. Uma segunda unidade USB para os jogos e backup também é recomendada. Não redimensione ou formate o disco interno sem backup. A instalação opcional pelo Calamares é alternativa à persistência Live; o instalador ainda precisa ser validado.
+
+## 6. Controles
+
+- Direcional/setas: navegar.
+- A/Enter: abrir.
+- B/Esc: voltar.
+- Y/F5: atualizar.
+- Start+Select no jogo: encerrar RetroArch e voltar ao menu (dependendo do mapeamento do controle).
+- F1 no jogo: abrir menu rápido RetroArch; Esc: sair.
+- Navegador, gerenciador de arquivos e configurações gráficas são operados com teclado/mouse.
+
+Controles genéricos não reconhecidos pelo SDL podem exigir mapeamento adicional; os perfis RetroArch vêm da coleção oficial udev.
+
+## 7. Limites e manutenção
+
+- Primeira versão experimental: não foi testada a inicialização de uma ISO completa, a instalação no HD/SSD, a geração completa via Docker nem a execução de jogos em hardware real.
+- Meta inicial: PC x86-64 com 2 GB de RAM para jogos e browser básico, preferencialmente 4 GB para navegador moderno. O consumo, espaço da ISO e tempo de boot ainda não foram medidos.
+- O login é automático. Não se trata de um sistema para guardar dados sensíveis, nem de uma distribuição endurecida. Mantenha o navegador e os pacotes atualizados reconstruindo a ISO periodicamente. Não use o sistema se estiver desatualizado.
+- O menu não instala programas adicionais. Para uso Live, atualizações de núcleos e do sistema são feitas recriando a imagem. Uma instalação em disco tem conta administrativa e pode atualizar os pacotes Debian pelos repositórios oficiais.
+- Os núcleos e programas de terceiros têm suas próprias licenças; confira os respectivos termos, especialmente se pretende redistribuir a ISO. Os scripts não incluem as ROMs ou BIOS comerciais.
+
+## 8. Referências técnicas
+
+- Debian Live Manual: https://live-team.pages.debian.net/live-manual/html/live-manual/
+- live-build trixie: https://manpages.debian.org/trixie/live-build/lb_config.1.en.html
+- RetroArch: https://docs.libretro.com/
+- Núcleos Libretro amd64: https://buildbot.libretro.com/nightly/linux/x86_64/latest/
+- Autoconfig: https://github.com/libretro/retroarch-joypad-autoconfig
+
+- Calamares no Debian 13: https://packages.debian.org/trixie/calamares-settings-debian
+- Docker: https://docs.docker.com/engine/containers/run/

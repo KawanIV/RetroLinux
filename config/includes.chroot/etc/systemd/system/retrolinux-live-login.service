@@ -1,0 +1,14 @@
+[Unit]
+Description=Login automatico somente no RetroLinux Live
+ConditionKernelCommandLine=boot=live
+Wants=live-config.service
+After=live-config.service
+Before=lightdm.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/retrolinux-live-login
+RemainAfterExit=yes
+
+[Install]
+WantedBy=graphical.target

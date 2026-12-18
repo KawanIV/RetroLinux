@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+project=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+cd "$project"
+if [[ $(id -u) != 0 ]]; then echo "Execute: sudo ./build.sh"; exit 1; fi
+. /etc/os-release
+[[ "$ID" == debian && "$VERSION_CODENAME" == trixie && $(dpkg --print-architecture) == amd64 ]] || { echo "Use Debian 13 amd64 para compilar."; exit 1; }
+for command in lb g++ pkg-config xorriso curl unzip python3; do command -v "$command" >/dev/null || { echo "Falta $command. Rode scripts/install-build-deps.sh."; exit 1; }; done
+# live-build demanda montagens reais. Nunca opere dentro da unidade C: montada.
+case "$project" in /mnt/[a-z]/*) echo "Copie o projeto primeiro para o filesystem Linux (~/RetroLinux)."; exit 1;; esac
+probe=$(mktemp -d)
+if ! mount -t tmpfs -o size=1m tmpfs "$probe"; then rmdir "$probe"; echo "Este ambiente não permite montagem. Use uma VM Debian."; exit 1; fi
+umount "$probe"; rmdir "$probe"
+make
+make test
+work="$project/.build"
+if [[ -e "$work" ]]; then
+  echo "Já existe uma área de compilação: $work. Use scripts/clean-build.sh antes de recompilar."
+  exit 1
+fi
+mkdir -p "$work/config" "$project/dist"
+cd "$work"
+lb config --mode debian --distribution trixie --architecture amd64 \
+  --binary-image iso-hybrid --bootloaders "syslinux grub-efi" \
+  --archive-areas "main contrib non-free non-free-firmware" \
+  --apt-recommends false --apt-indices false --debian-installer none \
+  --bootappend-live "boot=live components username=retro hostname=retrolinux locales=pt_BR.UTF-8 keyboard-layouts=br persistence quiet loglevel=3 systemd.show_status=false live-config.nocomponents=sudo" \
+  --iso-application "RetroLinux" --iso-publisher "RetroLinux Project" --iso-volume "RETROLINUX"
+cp -a "$project/config/." config/
+chmod +x config/hooks/live/*.hook.chroot config/includes.chroot/usr/local/bin/* config/includes.chroot/usr/local/libexec/*
+install -D -m 755 "$project/retrolinux-menu" config/includes.chroot/usr/local/bin/retrolinux-menu
+bash "$project/scripts/fetch-cores.sh" config/includes.chroot/usr/lib/retrolinux/cores
+bash "$project/scripts/fetch-autoconfig.sh" config/includes.chroot/usr/share/libretro/autoconfig
+lb build 2>&1 | tee "$project/dist/build.log"
+shopt -s nullglob
+isos=("$work"/*.iso)
+(( ${#isos[@]} == 1 )) || { echo "Não foi encontrada exatamente uma ISO."; exit 1; }
+cp "${isos[0]}" "$project/dist/RetroLinux-0.1-R03-amd64.iso"
+# Check that both requested boot entries are actually present.
+xorriso -indev "$project/dist/RetroLinux-0.1-R03-amd64.iso" -report_el_torito plain 2>&1 | tee "$project/dist/boot-report.txt"
+grep -Eq 'El Torito boot img.*BIOS' "$project/dist/boot-report.txt"
+grep -Eq 'El Torito boot img.*UEFI' "$project/dist/boot-report.txt"
+(cd "$project/dist" && sha256sum RetroLinux-0.1-R03-amd64.iso > RetroLinux-0.1-R03-amd64.iso.sha256)
+echo "ISO gerada em $project/dist/"

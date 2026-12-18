@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+chmod 755 /usr/local/bin/retrolinux-install /usr/local/libexec/retrolinux-*
+# Fail the ISO assembly if user creation support is absent.
+dpkg-query -W -f='${db:Status-Status}' user-setup | grep -qx installed
+test -x /usr/lib/user-setup/user-setup-apply
+systemctl enable live-config.service retrolinux-live-login.service
+settings=/etc/calamares/settings.conf
+test -f "$settings"
+test -f /etc/calamares/modules/users.conf
+test -f /etc/calamares/modules/displaymanager.conf
+# Use an interactive confirmation at the point of no return.
+sed -i 's/^prompt-install: false$/prompt-install: true/' "$settings"
+# Use the network repositories instead of expecting packages in the Live ISO.
+sed -i '/^  - sources-media$/d; /^  - sources-media-unmount$/d; /^  - sources-final$/d; /^  - bootloader-config$/i\  - sources-final\n  - retrolinux-apt-refresh' "$settings"
+grep -q '^  - retrolinux-apt-refresh$' "$settings"
+grep -q '^prompt-install: true$' "$settings"
+# A real account with a password is created by Calamares; autologin is preselected.
+sed -i '/^doAutologin:/d; /^displayAutologin:/d' /etc/calamares/modules/users.conf
+printf '\ndisplayAutologin: true\ndoAutologin: true\n' >> /etc/calamares/modules/users.conf
+# Make failures from Debian's bootloader package helper visible to Calamares.
+sed -i '1a set -e' /usr/share/calamares/helpers/calamares-bootloader-config

@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+chmod 755 /usr/local/bin/retrolinux-menu /usr/local/bin/retrolinux-session /usr/local/bin/retrolinux-settings
+systemctl enable lightdm.service NetworkManager.service
+# Confira se o launcher e os quatro núcleos podem ser carregados na imagem.
+ldd /usr/local/bin/retrolinux-menu | tee /tmp/retrolinux-ldd
+! grep -q 'not found' /tmp/retrolinux-ldd || { cat /tmp/retrolinux-ldd; exit 1; }
+for core in /usr/lib/retrolinux/cores/*_libretro.so; do
+ ldd "$core" > /tmp/retrolinux-ldd
+ ! grep -q 'not found' /tmp/retrolinux-ldd || { cat /tmp/retrolinux-ldd; exit 1; }
+done
+rm -f /tmp/retrolinux-ldd
+# Se a distribuição empacotar autoconfig em outro local, normalize o caminho.
+if [ ! -d /usr/share/libretro/autoconfig ]; then
+ candidate=$(find /usr/share -type d -name autoconfig -print -quit)
+ if [ -n "$candidate" ]; then mkdir -p /usr/share/libretro; ln -s "$candidate" /usr/share/libretro/autoconfig; fi
+fi

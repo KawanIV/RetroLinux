@@ -1,0 +1,5 @@
+.build/
+dist/
+retrolinux-menu
+*.iso
+*.iso.sha256
