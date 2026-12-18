@@ -1,0 +1,32 @@
+#!/bin/sh
+# Read-only diagnostics, no root privileges or background daemon.
+umask 077
+report() {
+  export LC_ALL=C
+  printf 'RetroLinux R07.1 — Hardware e drivers\n\n'
+  printf 'Kernel e arquitetura\n'
+  uname -srmo
+  printf '\nProcessador (primeiro núcleo)\n'
+  awk '/^(vendor_id|model name|microcode)[[:space:]]*:/ { k=$1; if(k=="model") k="model name"; if(!seen[k]++) print }' /proc/cpuinfo
+  printf '\nDispositivos PCI e drivers em uso\n'
+  timeout 8s lspci -nnk 2>&1 || true
+  printf '\nDispositivos e drivers USB\n'
+  timeout 8s lsusb 2>&1 || true
+  timeout 8s lsusb -t 2>&1 || true
+  printf '\nRenderização OpenGL (Mesa)\n'
+  timeout 10s glxinfo -B 2>&1 || printf 'OpenGL indisponível ou tempo limite.\n'
+  printf '\nRede (sem SSIDs e credenciais)\n'
+  timeout 5s nmcli -t -f DEVICE,TYPE,STATE device status 2>&1 || true
+  printf '\nBluetooth / bloqueio de rádio\n'
+  timeout 5s rfkill list 2>&1 || true
+  printf '\nMódulos carregados\n'
+  lsmod 2>&1 || true
+}
+if [ "${1:-}" = "--text" ]; then
+  report
+  exit 0
+fi
+tmp=$(mktemp) || exit 1
+trap 'rm -f "$tmp"' EXIT HUP INT TERM
+report > "$tmp"
+zenity --text-info --title="Hardware e drivers — RetroLinux" --width=800 --height=620 --filename="$tmp"

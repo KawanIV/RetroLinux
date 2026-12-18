@@ -1,6 +1,19 @@
 #!/bin/sh
 set -eu
 chmod 755 /usr/local/bin/retrolinux-app
-for cmd in xarchiver zip unzip xprop xdg-mime; do command -v "$cmd" >/dev/null; done
+for cmd in xarchiver zip unzip unrar 7z xprop xdg-mime; do command -v "$cmd" >/dev/null; done
 test -f /usr/share/applications/xarchiver.desktop
 /usr/bin/python3 -B -c 'import gi; gi.require_version("Gtk", "3.0"); gi.require_version("GdkX11", "3.0"); gi.require_version("Wnck", "3.0"); from gi.repository import Gtk, GdkX11, Wnck'
+# Verify the actual installed 7-Zip RAR codec, not just package presence.
+LC_ALL=C 7z i > /tmp/retrolinux-7z-formats
+grep -Eq '[[:space:]]Rar[[:space:]]' /tmp/retrolinux-7z-formats
+grep -Eq '[[:space:]]Rar5[[:space:]]' /tmp/retrolinux-7z-formats
+rm -f /tmp/retrolinux-7z-formats
+test -s /usr/lib/7zip/Codecs/Rar.so
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+printf 'RetroLinux archive smoke test\n' > "$tmp/input.txt"
+(cd "$tmp" && 7z a -bd -bso0 test.7z input.txt)
+mkdir "$tmp/out"
+7z x -bd -bso0 -o"$tmp/out" "$tmp/test.7z"
+cmp "$tmp/input.txt" "$tmp/out/input.txt"

@@ -1,6 +1,14 @@
 [Default Applications]
 application/zip=xarchiver.desktop;
 application/x-zip-compressed=xarchiver.desktop;
+application/vnd.rar=xarchiver.desktop;
+application/x-rar=xarchiver.desktop;
+application/x-rar-compressed=xarchiver.desktop;
+application/x-7z-compressed=xarchiver.desktop;
 [Added Associations]
 application/zip=xarchiver.desktop;
 application/x-zip-compressed=xarchiver.desktop;
+application/vnd.rar=xarchiver.desktop;
+application/x-rar=xarchiver.desktop;
+application/x-rar-compressed=xarchiver.desktop;
+application/x-7z-compressed=xarchiver.desktop;

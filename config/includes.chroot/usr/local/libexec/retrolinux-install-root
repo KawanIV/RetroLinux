@@ -1,6 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 [[ $(id -u) == 0 && $# == 0 && -e /run/live/medium/live/filesystem.squashfs ]] || exit 1
+# Check the source image before any partitioning operation.
+command -v unsquashfs >/dev/null && unsquashfs -s /run/live/medium/live/filesystem.squashfs >/dev/null || {
+  echo "Calamares: unsquashfs ou imagem Live indisponível."
+  exit 1
+}
 exec 9>/run/retrolinux-installer.lock
 flock -n 9 || { echo "O instalador já está em execução."; exit 1; }
 # Ensure the password database survives live-build cleanup and is usable.

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Verify extraction rather than relying on unsquashfs -version exit status.
+set -eu
+for cmd in mksquashfs unsquashfs cmp; do
+    command -v "$cmd" >/dev/null || { echo "SquashFS: comando ausente: $cmd" >&2; exit 1; }
+done
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/source"
+printf 'RetroLinux SquashFS validation\n' > "$tmp/source/probe.txt"
+mksquashfs "$tmp/source" "$tmp/probe.sqfs" -noappend -processors 1 -no-progress
+unsquashfs -processors 1 -cat "$tmp/probe.sqfs" probe.txt > "$tmp/unpacked.txt"
+cmp "$tmp/source/probe.txt" "$tmp/unpacked.txt"
+echo 'OK: compactacao e extracao SquashFS verificadas.'

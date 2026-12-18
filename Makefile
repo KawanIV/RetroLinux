@@ -11,6 +11,9 @@ test: retrolinux-menu
 	python3 -B tests/test-emulators.py
 	python3 -B tests/test-achievements.py
 	bash tests/test-session-start.sh
+	bash tests/test-live-image.sh
+	bash tests/test-squashfs.sh
+	python3 -B tests/test-r07.py
 clean:
 	rm -f retrolinux-menu
 .PHONY: all test clean

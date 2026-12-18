@@ -1,6 +1,20 @@
-# RetroLinux 0.1 R06 — protótipo para computadores antigos
+# RetroLinux 0.1 R07.1 — protótipo para computadores antigos
 
 Distribuição Live baseada no Debian 13 (trixie), arquitetura x86-64/amd64, com uma sessão de jogos em tela cheia. O projeto é um gerador de ISO e não uma ISO previamente compilada. Não contém jogos, BIOS nem ferramentas para conseguir cópias não autorizadas.
+
+## Hotfix R07.1
+
+O log da R07 confirmou que o pacote squashfs-tools estava instalado, mas o hook de instalação abortou imediatamente após uma consulta de versão do unsquashfs. A consulta foi substituída por uma compactação e extração real de um arquivo temporário, com comparação do conteúdo. O mesmo teste é executado antes de baixar os pacotes no Docker e dentro do chroot. Permissões dos arquivos systemd também foram normalizadas para remover os avisos vistos no log do Windows. Nenhuma alteração de funcionalidade adicional foi feita.
+
+## Novidades R07
+
+- Corrigido o erro do Calamares na etapa unpackfs: squashfs-tools agora é instalado também no sistema Live, não apenas nas ferramentas externas de construção. A compilação confere executáveis, verifica o filesystem.squashfs após empacotamento e a interface verifica a leitura da imagem antes do particionamento. Inclui também ferramentas de ext4, Btrfs e rsync.
+- Arquivos: a opção **Abrir compactado...** permite selecionar ZIP, RAR e 7z; duplo clique abre no Xarchiver. Incluídos unrar, 7zip e o codec RAR não livre do Debian (somente extração RAR, não criação). O build testa o formato 7z e verifica os decodificadores. Extraia as ROMs RAR/7z para a pasta do console antes de jogar.
+- Configurações > Bluetooth abre Blueman para parear controles. BlueZ usa drivers nativos do kernel quando há adaptador compatível. Não há applet gráfico adicional lançado pelo menu de boot.
+- Microcódigo Intel e AMD incluído e initramfs regenerado para hardware genérico. Firmwares adicionais Broadcom, Intel PRO/Wireless antigo, Marvell, MediaTek/Ralink, TI e Broadcom Ethernet.
+- Configurações > Hardware e drivers apresenta dispositivos PCI/USB, drivers em uso, módulos, microcódigo, informações OpenGL e bloqueio de rádio. Coletado somente sob demanda.
+- Não foram adicionados drivers proprietários de GPU. Os firmwares extras aumentam a imagem, mas não ficam todos em uso; o sistema carrega os dispositivos detectados.
+- A R07 permanece experimental. Veja TESTE-R07.md. O tema alternativo ficou para uma revisão posterior.
 
 ## Novidades R06
 
@@ -71,11 +85,12 @@ Os oito núcleos são obtidos do servidor oficial Libretro durante a compilaçã
 
 O script constrói um ambiente Debian 13 amd64, instala as ferramentas, baixa os oito núcleos e perfis de controle, compila o menu, monta a ISO, confere suas entradas BIOS e UEFI e verifica o SHA-256 depois de copiá-la para o Windows. Cada execução salva em `dist/<data-hora>-<id>/`:
 
-- RetroLinux-0.1-R06-amd64.iso
-- RetroLinux-0.1-R06-amd64.iso.sha256
+- RetroLinux-0.1-R07.1-amd64.iso
+- RetroLinux-0.1-R07.1-amd64.iso.sha256
 - build.log
 - docker-build.log
 - boot-report.txt
+- live-check.txt
 
 O script não grava pendrive nem altera outros containers. Usa um container temporário com `--privileged` porque live-build precisa montar o chroot. **Execute apenas com o Docker Desktop local e se confiar no código e nas fontes.** Não monta pastas ou unidades do Windows nem o socket Docker; a imagem é copiada ao final. O .cmd permite executar o script PowerShell apenas nesse processo, sem alterar a política global. Uma imagem de compilação própria fica no cache para acelerar novas execuções. Em caso de erro, o script salva logs se o container foi criado; a janela também permanece aberta. Se o Docker bloquear operações privilegiadas, use a alternativa Debian abaixo.
 
@@ -121,8 +136,8 @@ sudo bash build.sh
 ```
 
 Saídas esperadas:
-- dist/RetroLinux-0.1-R06-amd64.iso
-- dist/RetroLinux-0.1-R06-amd64.iso.sha256
+- dist/RetroLinux-0.1-R07.1-amd64.iso
+- dist/RetroLinux-0.1-R07.1-amd64.iso.sha256
 - dist/build.log
 
 O build usa live-build, cria uma área isolada .build e não grava nenhuma unidade física. Se o WSL não permitir montagens ou chroot, execute os mesmos comandos em uma VM Debian. O tempo e o tamanho final variam conforme downloads, drivers e hardware.

@@ -5,7 +5,7 @@ cd "$project"
 if [[ $(id -u) != 0 ]]; then echo "Execute: sudo ./build.sh"; exit 1; fi
 . /etc/os-release
 [[ "$ID" == debian && "$VERSION_CODENAME" == trixie && $(dpkg --print-architecture) == amd64 ]] || { echo "Use Debian 13 amd64 para compilar."; exit 1; }
-for command in lb g++ pkg-config xorriso curl unzip python3; do command -v "$command" >/dev/null || { echo "Falta $command. Rode scripts/install-build-deps.sh."; exit 1; }; done
+for command in lb g++ pkg-config xorriso mksquashfs unsquashfs curl unzip python3; do command -v "$command" >/dev/null || { echo "Falta $command. Rode scripts/install-build-deps.sh."; exit 1; }; done
 # live-build demanda montagens reais. Nunca opere dentro da unidade C: montada.
 case "$project" in /mnt/[a-z]/*) echo "Copie o projeto primeiro para o filesystem Linux (~/RetroLinux)."; exit 1;; esac
 probe=$(mktemp -d)
@@ -32,13 +32,15 @@ install -D -m 755 "$project/retrolinux-menu" config/includes.chroot/usr/local/bi
 bash "$project/scripts/fetch-cores.sh" config/includes.chroot/usr/lib/retrolinux/cores
 bash "$project/scripts/fetch-autoconfig.sh" config/includes.chroot/usr/share/libretro/autoconfig
 lb build 2>&1 | tee "$project/dist/build.log"
+# Validate the actual compressed tree used in the binary image, after all cleanup hooks.
+bash "$project/scripts/verify-live-image.sh" "$work/binary/live/filesystem.squashfs" 2>&1 | tee "$project/dist/live-check.txt"
 shopt -s nullglob
 isos=("$work"/*.iso)
 (( ${#isos[@]} == 1 )) || { echo "Não foi encontrada exatamente uma ISO."; exit 1; }
-cp "${isos[0]}" "$project/dist/RetroLinux-0.1-R06-amd64.iso"
+cp "${isos[0]}" "$project/dist/RetroLinux-0.1-R07.1-amd64.iso"
 # Check that both requested boot entries are actually present.
-xorriso -indev "$project/dist/RetroLinux-0.1-R06-amd64.iso" -report_el_torito plain 2>&1 | tee "$project/dist/boot-report.txt"
+xorriso -indev "$project/dist/RetroLinux-0.1-R07.1-amd64.iso" -report_el_torito plain 2>&1 | tee "$project/dist/boot-report.txt"
 grep -Eq 'El Torito boot img.*BIOS' "$project/dist/boot-report.txt"
 grep -Eq 'El Torito boot img.*UEFI' "$project/dist/boot-report.txt"
-(cd "$project/dist" && sha256sum RetroLinux-0.1-R06-amd64.iso > RetroLinux-0.1-R06-amd64.iso.sha256)
+(cd "$project/dist" && sha256sum RetroLinux-0.1-R07.1-amd64.iso > RetroLinux-0.1-R07.1-amd64.iso.sha256)
 echo "ISO gerada em $project/dist/"

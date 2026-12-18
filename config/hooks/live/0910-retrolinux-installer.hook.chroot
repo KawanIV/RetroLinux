@@ -5,6 +5,14 @@ chmod 755 /usr/local/bin/retrolinux-install /usr/local/libexec/retrolinux-*
 dpkg-query -W -f='${db:Status-Status}' user-setup | grep -qx installed
 test -x /usr/lib/user-setup/user-setup-apply
 systemctl enable live-config.service retrolinux-live-login.service
+# Required inside the running Live OS, not only in the external build container.
+for cmd in unsquashfs rsync mkfs.ext4 mkfs.btrfs mkfs.vfat mkswap parted; do
+    command -v "$cmd" >/dev/null || { echo "Calamares: comando ausente: $cmd"; exit 1; }
+done
+# A version-only invocation can return nonzero even with a working binary.
+# Round-trip an actual filesystem, so set -e rejects only real failures.
+/usr/local/libexec/retrolinux-check-squashfs
+echo "Calamares: verificando dicionário de senhas..."
 # live-build uses --apt-recommends false; explicitly build the password dictionary.
 update-cracklib
 for suffix in hwm pwd pwi; do

@@ -79,16 +79,20 @@ def run(mode, path):
         status.set_xalign(0)
         box.pack_start(status, True, True, 6)
         if mode == "files":
-            def open_zip(*_):
+            def open_archive(*_):
                 chooser = Gtk.FileChooserDialog(
-                    title="Abrir arquivo ZIP", transient_for=window,
+                    title="Abrir arquivo compactado", transient_for=window,
                     action=Gtk.FileChooserAction.OPEN)
                 chooser.add_buttons("Cancelar", Gtk.ResponseType.CANCEL,
                                     "Abrir", Gtk.ResponseType.OK)
                 archive_filter = Gtk.FileFilter()
-                archive_filter.set_name("Arquivos ZIP")
-                archive_filter.add_pattern("*.zip")
-                archive_filter.add_pattern("*.ZIP")
+                archive_filter.set_name("Arquivos ZIP, RAR e 7z")
+                for extension in ("zip", "ZIP", "rar", "RAR", "7z", "7Z"):
+                    archive_filter.add_pattern("*." + extension)
+                for mime in ("application/zip", "application/x-zip-compressed",
+                             "application/vnd.rar", "application/x-rar",
+                             "application/x-rar-compressed", "application/x-7z-compressed"):
+                    archive_filter.add_mime_type(mime)
                 chooser.add_filter(archive_filter)
                 chooser.set_current_folder(path)
                 response = chooser.run()
@@ -98,9 +102,9 @@ def run(mode, path):
                     try:
                         subprocess.Popen(["xarchiver", filename], start_new_session=True)
                     except OSError as exc:
-                        status.set_text("Não foi possível abrir o ZIP: " + str(exc))
-            archive_button = Gtk.Button(label="Abrir ZIP...")
-            archive_button.connect("clicked", open_zip)
+                        status.set_text("Não foi possível abrir o arquivo: " + str(exc))
+            archive_button = Gtk.Button(label="Abrir compactado...")
+            archive_button.connect("clicked", open_archive)
             box.pack_end(archive_button, False, False, 0)
         window.connect("delete-event", lambda *_: (leave(), True)[1])
         style = Gtk.CssProvider()

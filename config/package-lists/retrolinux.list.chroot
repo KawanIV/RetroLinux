@@ -1,4 +1,7 @@
 linux-image-amd64
+initramfs-tools
+intel-microcode
+amd64-microcode
 live-boot
 live-config
 live-config-systemd
@@ -53,9 +56,29 @@ firmware-iwlwifi
 firmware-intel-graphics
 firmware-atheros
 firmware-misc-nonfree
+# Additional legacy and current networking chipsets.
+firmware-brcm80211
+firmware-ipw2x00
+firmware-libertas
+firmware-mediatek
+firmware-ti-connectivity
+firmware-bnx2
+firmware-bnx2x
+# Bluetooth pairing and on-demand hardware diagnostics.
+bluez
+blueman
+rfkill
+pciutils
+usbutils
+mesa-utils
 # Optional-to-use graphical installer, present only on Live media.
 calamares
 calamares-settings-debian
+# Calamares recommends squashfs-tools; live-build disables recommendations.
+squashfs-tools
+rsync
+e2fsprogs
+btrfs-progs
 cracklib-runtime
 wamerican
 libpwquality-common
@@ -71,6 +94,9 @@ parted
 xarchiver
 zip
 unzip
+unrar
+7zip
+7zip-rar
 python3
 python3-gi
 gir1.2-gtk-3.0

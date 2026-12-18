@@ -49,3 +49,16 @@ Não testados: montagem ISO, boot BIOS/UEFI, login automático, sessão gráfica
 - Verificação de dependências de desenvolvimento SDL2 indisponíveis neste ambiente; não executada compilação C++ nem renderização dummy da R06. Esses testes serão executados no build Docker antes da montagem da ISO.
 - O build verifica dicionário de senhas e bindings GTK/Wnck; a instalação real e o login/uso real de conquistas dependem de teste em VirtualBox com rede.
 - A melhoria de tempos ainda não foi medida, pois não houve boot real nesta revisão.
+
+## R07: instalador, arquivos e hardware
+
+- 13 testes Python aprovados, incluindo dependências explícitas, MIME/seleção RAR e 7z e diagnóstico. Testes simulados de login, sessão e verificação da imagem aprovados.
+- Verificador da árvore SquashFS comprovou em mock que uma imagem sem unsquashfs é recusada. No build real, confere o arquivo compactado após a limpeza do live-build.
+- Hook do chroot testa presença do unsquashfs e ferramentas de arquivos/sistemas de arquivos, decodificador RAR e extração de arquivo 7z. Outro hook regenera initramfs e registra microcódigo.
+- A compilação da ISO, extração real de RAR/7z, pareamento Bluetooth, aceleração gráfica e instalação em VM ou PC ainda não foram executados neste ambiente. Ferramentas e dispositivos reais serão validados quando o usuário gerar e testar a ISO.
+
+## R07.1: correção do build observado no log do usuário
+
+- A versão do unsquashfs foi impressa e o hook 0910 abortou imediatamente em R07. A invocação de versão isolada foi eliminada.
+- Novo teste simulado passou mesmo com unsquashfs -version retornando 1 e rejeitou conteúdo extraído incorreto.
+- No Docker, o teste com SquashFS real roda antes do live-build e novamente no chroot. Este ambiente não tem as ferramentas reais; geração da ISO permanece pendente.

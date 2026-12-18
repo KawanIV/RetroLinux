@@ -1,6 +1,11 @@
 #!/bin/sh
 set -eu
 [ "$(id -un)" = retro ] && [ -e /run/live/medium/live/filesystem.squashfs ] || exit 1
+# Fail before Calamares can modify the selected disk.
+if ! command -v unsquashfs >/dev/null || ! unsquashfs -s /run/live/medium/live/filesystem.squashfs >/dev/null 2>&1; then
+  zenity --error --title="Instalação RetroLinux" --text="Não foi possível ler a imagem Live com unsquashfs. Utilize uma ISO R07.1 válida." || true
+  exit 1
+fi
 xhost +SI:localuser:root >/dev/null
 trap 'xhost -SI:localuser:root >/dev/null 2>&1 || true' EXIT
 # Only the exact root-owned launcher is authorized by PolicyKit.
