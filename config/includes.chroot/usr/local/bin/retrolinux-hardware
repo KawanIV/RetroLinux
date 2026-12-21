@@ -3,7 +3,7 @@
 umask 077
 report() {
   export LC_ALL=C
-  printf 'RetroLinux R08 — Hardware e drivers\n\n'
+  printf 'RetroLinux R08.1 — Hardware e drivers\n\n'
   printf 'Kernel e arquitetura\n'
   uname -srmo
   printf '\nProcessador (primeiro núcleo)\n'

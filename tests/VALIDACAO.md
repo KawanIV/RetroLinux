@@ -71,3 +71,8 @@ Não testados: montagem ISO, boot BIOS/UEFI, login automático, sessão gráfica
 - O índice oficial Libretro x86-64 contém os quatro novos núcleos: mupen64plus_next, parallel_n64, yabause e mednafen_saturn. Binários e dependências serão verificados no build, sem alegar execução de jogos.
 - O menu C++ e seu teste headless não puderam ser executados neste ambiente, pois faltam os headers SDL2/SDL2_ttf. O build Docker executa make test antes de montar a ISO.
 - Não foram executados o build integral, a reinicialização real nem os jogos nesta revisão.
+
+## R08.1: metadados dos núcleos
+- A configuração R08 não definia libretro_info_path; a configuração padrão do Debian indica /usr/share/libretro/info/. A descrição do FCEUmm no pacote Debian declara suporte a savestates.
+- Testes automatizados verificam correção de perfil antigo, preservação das preferências, caminho explícito na execução do RetroArch e rejeição de imagem sem metadados.
+- A causa no código é compatível com a mensagem do usuário, mas ainda não foi confirmado o resultado do hotfix no RetroArch real.

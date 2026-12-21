@@ -35,6 +35,7 @@ test ! -e "$tmp/home/mime-called"
 for console in NES MegaDrive SNES PS1 MasterSystem N64 Saturn; do
   test -d "$tmp/home/RetroLinux/Jogos/$console"
 done
+grep -qx 'libretro_info_path = "/usr/share/libretro/info/"' "$tmp/home/.config/retroarch/retroarch.cfg"
 grep -qx 'savestate_auto_save = "false"' "$tmp/home/.config/retroarch/retroarch.cfg"
 grep -qx 'savestate_auto_load = "false"' "$tmp/home/.config/retroarch/retroarch.cfg"
 grep -q 'Abrindo menu' "$tmp/home/.local/state/retrolinux/session.log"

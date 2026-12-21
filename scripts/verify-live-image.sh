@@ -4,6 +4,11 @@ set -euo pipefail
 image=${1:?Caminho de filesystem.squashfs obrigatório}
 [[ -s "$image" ]]
 files=(usr/bin/unsquashfs usr/bin/7z usr/lib/7zip/Codecs/Rar.so usr/bin/blueman-manager)
+project=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cores=$(python3 "$project/config/includes.chroot/usr/local/bin/retrolinux-emulators" --list-cores)
+while IFS= read -r core; do
+    files+=("usr/share/libretro/info/${core}_libretro.info" "usr/lib/retrolinux/cores/${core}_libretro.so")
+done <<< "$cores"
 listing=$(unsquashfs -l "$image" "${files[@]}")
 printf '%s\n' "$listing"
 for file in "${files[@]}"; do
@@ -12,4 +17,4 @@ for file in "${files[@]}"; do
         exit 1
     }
 done
-echo 'OK: ferramentas do instalador, arquivos compactados e Bluetooth na imagem Live.'
+echo 'OK: ferramentas do instalador, arquivos compactados, Bluetooth e metadados dos núcleos na imagem Live.'

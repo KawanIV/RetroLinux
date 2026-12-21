@@ -45,7 +45,11 @@ class EmulatorTest(unittest.TestCase):
             cfg = directory / "emulators.json"
             alternatives = {s: em.allowed(s)[1] for s in em.SYSTEMS}
             em.save_choices(cfg, alternatives)
-            with patch.object(em, "config_path", return_value=cfg), patch.object(
+            ra_cfg = directory / "retroarch.cfg"
+            ra_cfg.write_text('savestate_auto_save = "true"\nsavestate_auto_load = "true"\n')
+            for core in alternatives.values():
+                (directory / (core + "_libretro.info")).touch()
+            with patch.object(em, "INFO_DIR", directory), patch.object(em, "retroarch_config", return_value=ra_cfg), patch.object(em, "config_path", return_value=cfg), patch.object(
                 em, "core_path", side_effect=lambda c: directory / (c + "_libretro.so")
             ), patch.object(em.os, "execvp") as execute:
                 for system, core in alternatives.items():
@@ -53,10 +57,28 @@ class EmulatorTest(unittest.TestCase):
                     file.touch()
                     em.launch(system, "/teste/jogo com espaço.rom")
                     execute.assert_called_with("retroarch", [
-                        "retroarch", "--fullscreen", "-L", str(file), "/teste/jogo com espaço.rom"])
+                        "retroarch", "--config", str(ra_cfg), "--fullscreen", "-L", str(file), "/teste/jogo com espaço.rom"])
+                self.assertIn(f'libretro_info_path = "{directory}/"', ra_cfg.read_text())
+                self.assertIn('savestate_auto_save = "true"', ra_cfg.read_text())
                 file.unlink()
                 with self.assertRaises(RuntimeError):
                     em.launch("Saturn", "/teste/jogo.cue")
+                file.touch()
+                (directory / (core + "_libretro.info")).unlink()
+                with self.assertRaisesRegex(RuntimeError, "Metadados ausentes"):
+                    em.launch("Saturn", "/teste/jogo.cue")
+
+    def test_repair_existing_profile(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = Path(d) / "retroarch.cfg"
+            prefix = 'cheevos_password = "test-not-real"\nsavestate_auto_save = "true"\nsavestate_auto_load = "true"\n'
+            cfg.write_text(prefix + 'libretro_info_path = "default"\nlibretro_info_path = "/old"\n')
+            em.ensure_core_info_path(cfg)
+            self.assertEqual(cfg.read_text(), prefix + 'libretro_info_path = "/usr/share/libretro/info/"\n')
+            self.assertEqual(cfg.stat().st_mode & 0o777, 0o600)
+            with patch.object(em.os, "replace") as replace:
+                em.ensure_core_info_path(cfg)
+                replace.assert_not_called()
 
 
 if __name__ == "__main__":

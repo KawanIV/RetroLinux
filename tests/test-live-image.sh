@@ -19,3 +19,8 @@ if RL_MISSING=usr/bin/unsquashfs PATH="$tmp/bin:$PATH" bash scripts/verify-live-
 fi
 grep -q 'ausente na imagem Live: usr/bin/unsquashfs' "$tmp/log"
 echo 'OK: verificador rejeita imagem sem o descompactador do instalador (mock).'
+if RL_MISSING=usr/share/libretro/info/fceumm_libretro.info PATH="$tmp/bin:$PATH" bash scripts/verify-live-image.sh "$tmp/image" >"$tmp/log" 2>&1; then
+    echo "ERRO: aceitou imagem sem descrição do FCEUmm"; exit 1
+fi
+grep -q 'ausente na imagem Live: usr/share/libretro/info/fceumm_libretro.info' "$tmp/log"
+echo 'OK: verificador rejeita imagem sem metadados do FCEUmm.'

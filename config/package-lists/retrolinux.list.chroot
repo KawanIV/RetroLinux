@@ -35,6 +35,7 @@ libsdl2-ttf-2.0-0
 fonts-dejavu-core
 fonts-liberation
 retroarch
+libretro-core-info
 retroarch-assets
 pcmanfm
 gvfs

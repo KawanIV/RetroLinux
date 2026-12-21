@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import tempfile
@@ -18,6 +19,7 @@ SYSTEMS = {
     "Saturn": ("Sega Saturn", (("yabause", "Yabause (software)"), ("mednafen_saturn", "Beetle Saturn (mais preciso)"))),
 }
 CORE_DIR = Path("/usr/lib/retrolinux/cores")
+INFO_DIR = Path("/usr/share/libretro/info")
 
 
 def config_path():
@@ -64,12 +66,54 @@ def save_choices(path, choices):
         tmp.unlink(missing_ok=True)
 
 
+def retroarch_config():
+    return Path.home() / ".config/retroarch/retroarch.cfg"
+
+
+def ensure_core_info_path(cfg):
+    # R08 created a custom config without Debian's libretro_info_path.
+    # Repair existing profiles as well as new ones; preserve credentials and
+    # user preferences, particularly the two automatic savestate settings.
+    text = cfg.read_text(encoding="utf-8")
+    pattern = re.compile(r'^\s*libretro_info_path\s*=')
+    expected = f'libretro_info_path = "{INFO_DIR}/"'
+    lines = text.splitlines()
+    if [line for line in lines if pattern.match(line)] == [expected]:
+        return
+    content = "\n".join(line for line in lines if not pattern.match(line))
+    content = (content + "\n" if content else "") + expected + "\n"
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=cfg.parent,
+                                     delete=False) as fp:
+        tmp = Path(fp.name)
+        try:
+            fp.write(content)
+            fp.flush()
+            os.fsync(fp.fileno())
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(tmp, cfg)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def launch_menu():
+    cfg = retroarch_config()
+    ensure_core_info_path(cfg)
+    os.execvp("retroarch", ["retroarch", "--config", str(cfg), "--menu"])
+
+
 def launch(system, game):
     core = read_choices(config_path())[system]
     path = core_path(core)
     if not path.is_file():
         raise RuntimeError(f"Núcleo indisponível: {core}. Escolha outro em Configurações > Emuladores.")
-    os.execvp("retroarch", ["retroarch", "--fullscreen", "-L", str(path), game])
+    if not (INFO_DIR / (core + "_libretro.info")).is_file():
+        raise RuntimeError(f"Metadados ausentes: {core}. A imagem precisa de libretro-core-info.")
+    cfg = retroarch_config()
+    ensure_core_info_path(cfg)
+    os.execvp("retroarch", ["retroarch", "--config", str(cfg), "--fullscreen", "-L", str(path), game])
 
 
 def show():
@@ -122,11 +166,14 @@ def main():
     parser = argparse.ArgumentParser()
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--list-cores", action="store_true")
+    group.add_argument("--menu", action="store_true")
     group.add_argument("--launch", nargs=2, metavar=("CONSOLE", "JOGO"))
     args = parser.parse_args()
     if args.list_cores:
         for core in dict.fromkeys(core for system in SYSTEMS for core in allowed(system)):
             print(core)
+    elif args.menu:
+        launch_menu()
     elif args.launch:
         system, game = args.launch
         if system not in SYSTEMS:

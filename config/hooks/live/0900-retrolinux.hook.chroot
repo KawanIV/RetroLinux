@@ -9,9 +9,13 @@ systemctl enable lightdm.service NetworkManager.service
 ldd /usr/local/bin/retrolinux-menu | tee /tmp/retrolinux-ldd
 ! grep -q 'not found' /tmp/retrolinux-ldd || { cat /tmp/retrolinux-ldd; exit 1; }
 for core in /usr/lib/retrolinux/cores/*_libretro.so; do
+ info="/usr/share/libretro/info/$(basename "$core" .so).info"
+ [ -s "$info" ] || { echo "Metadados do núcleo ausentes: $info" >&2; exit 1; }
  ldd "$core" > /tmp/retrolinux-ldd
  ! grep -q 'not found' /tmp/retrolinux-ldd || { cat /tmp/retrolinux-ldd; exit 1; }
 done
+# FCEUmm must advertise savestate support, not just provide an info file.
+grep -Eq '^savestate[[:space:]]*=[[:space:]]*"true"' /usr/share/libretro/info/fceumm_libretro.info
 rm -f /tmp/retrolinux-ldd
 # Se a distribuição empacotar autoconfig em outro local, normalize o caminho.
 if [ ! -d /usr/share/libretro/autoconfig ]; then

@@ -1,6 +1,12 @@
-# RetroLinux 0.1 R08 — protótipo para computadores antigos
+# RetroLinux 0.1 R08.1 — protótipo para computadores antigos
 
 Distribuição Live baseada no Debian 13 (trixie), arquitetura x86-64/amd64, com uma sessão de jogos em tela cheia. O projeto é um gerador de ISO e não uma ISO previamente compilada. Não contém jogos, BIOS nem ferramentas para conseguir cópias não autorizadas.
+
+## Correção R08.1
+
+O usuário recebeu a mensagem de que o núcleo NES não suporta save states. A investigação encontrou uma provável causa: a configuração criada pelo RetroLinux não incluía o diretório de metadados dos núcleos (`libretro_info_path`). O FCEUmm fornece suporte a estados, indicado também pelo arquivo .info do Debian. A R08.1 configura explicitamente o diretório, corrige perfis existentes ao abrir RetroArch, garante que a mesma configuração seja carregada pelo launcher e inclui o pacote libretro-core-info explicitamente. O build confere os metadados e binários dos 12 núcleos na imagem. A configuração de retomada permanece opcional e o modo Hardcore não é alterado. A retomada real precisa ser confirmada em VM; não foi reproduzida aqui.
+
+Teste sem recompilar (R08): em Configurações > Controles e RetroArch, nas configurações de Diretórios, configure o diretório de informações dos núcleos para /usr/share/libretro/info e salve a configuração atual. Saia do RetroArch, confirme Retomar jogos ativado e teste Esc duas vezes e reabertura do mesmo jogo, sem reiniciar o Live.
 
 ## Novidades R08
 
@@ -99,8 +105,8 @@ Os doze núcleos são obtidos do servidor oficial Libretro durante a compilaçã
 
 O script constrói um ambiente Debian 13 amd64, instala as ferramentas, baixa os doze núcleos e perfis de controle, compila o menu, monta a ISO, confere suas entradas BIOS e UEFI e verifica o SHA-256 depois de copiá-la para o Windows. Cada execução salva em `dist/<data-hora>-<id>/`:
 
-- RetroLinux-0.1-R08-amd64.iso
-- RetroLinux-0.1-R08-amd64.iso.sha256
+- RetroLinux-0.1-R08.1-amd64.iso
+- RetroLinux-0.1-R08.1-amd64.iso.sha256
 - build.log
 - docker-build.log
 - boot-report.txt
@@ -150,8 +156,8 @@ sudo bash build.sh
 ```
 
 Saídas esperadas:
-- dist/RetroLinux-0.1-R08-amd64.iso
-- dist/RetroLinux-0.1-R08-amd64.iso.sha256
+- dist/RetroLinux-0.1-R08.1-amd64.iso
+- dist/RetroLinux-0.1-R08.1-amd64.iso.sha256
 - dist/build.log
 
 O build usa live-build, cria uma área isolada .build e não grava nenhuma unidade física. Se o WSL não permitir montagens ou chroot, execute os mesmos comandos em uma VM Debian. O tempo e o tamanho final variam conforme downloads, drivers e hardware.

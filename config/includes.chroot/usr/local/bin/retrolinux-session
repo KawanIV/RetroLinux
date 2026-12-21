@@ -21,6 +21,7 @@ cfg="$HOME/.config/retroarch/retroarch.cfg"
 if [ ! -e "$cfg" ]; then
 cat > "$cfg" <<CONFIG
 libretro_directory = "/usr/lib/retrolinux/cores"
+libretro_info_path = "/usr/share/libretro/info/"
 system_directory = "$base/BIOS"
 savefile_directory = "$base/Saves"
 savestate_directory = "$base/States"

@@ -13,7 +13,7 @@ while :; do
  "Emuladores") retrolinux-emulators ;;
  "RetroAchievements") retrolinux-achievements ;;
  "Retomar jogos") retrolinux-resume ;;
- "Controles e RetroArch") retroarch --menu ;;
+ "Controles e RetroArch") retrolinux-emulators --menu ;;
  "Diagnóstico") retrolinux-diagnostics ;;
  "Hardware e drivers") retrolinux-hardware ;;
  "Instalar RetroLinux no computador")
