@@ -60,25 +60,17 @@ wm=$!
 trap 'kill "$wm" 2>/dev/null || true' EXIT
 lxpolkit &
 (timeout 8s pulseaudio --start || true) &
-# The software renderer avoids relying on virtual 3D acceleration in VirtualBox.
-render_driver=""
-if [ "$(systemd-detect-virt 2>/dev/null || true)" = oracle ]; then
-  render_driver=software
-fi
+# The launcher uses a CPU-only offscreen canvas and native window surface.
+# No SDL renderer environment variables are passed to games or other children.
 failed=0
 while :; do
-  printf 'Abrindo menu (renderer=%s).\n' "${render_driver:-automatico}"
-  if [ -n "$render_driver" ]; then
-    SDL_RENDER_DRIVER="$render_driver" /usr/local/bin/retrolinux-menu && rc=0 || rc=$?
-  else
-    /usr/local/bin/retrolinux-menu && rc=0 || rc=$?
-  fi
+  printf 'Abrindo menu (renderer=software direto).\n'
+  /usr/local/bin/retrolinux-menu && rc=0 || rc=$?
   printf 'Menu encerrado: código %s\n' "$rc"
   if [ "$rc" -eq 0 ]; then
     failed=0
   else
     failed=$((failed + 1))
-    render_driver=software
     if [ "$failed" -eq 3 ]; then
       # A visible diagnostic instead of a silent black screen if SDL fails.
       timeout 30s zenity --error --title="RetroLinux" --text="Não foi possível abrir o menu. Consulte ~/.local/state/retrolinux/session.log. O sistema tentará novamente." || true

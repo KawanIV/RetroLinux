@@ -4,7 +4,7 @@ umask 077
 tmp=$(mktemp) || exit 1
 trap 'rm -f "$tmp"' EXIT HUP INT TERM
 {
-  printf 'RetroLinux R08.2 — diagnóstico\n\n'
+  printf 'RetroLinux R08.3 — diagnóstico\n\n'
   printf 'Tempo de inicialização\n'
   timeout 5s systemd-analyze time 2>&1 || true
   printf '\nFases do menu (últimas 24 linhas)\n'

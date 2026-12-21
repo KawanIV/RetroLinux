@@ -82,3 +82,9 @@ Não testados: montagem ISO, boot BIOS/UEFI, login automático, sessão gráfica
 - Testes Python verificam sucesso, tempo limite, ferramenta ausente e emissão parcial antes das consultas.
 - O menu registra as fases de inicialização. A redução do tempo de boot não foi medida; a instrumentação não altera a sequência de boot.
 - Teste gráfico do menu e da nova janela pendente no ambiente Windows/VirtualBox.
+
+## R08.3: renderização direta do menu
+- Usuário mediu 51,651 s entre criação da janela e criação do renderer em R08.2.
+- Desativada a aceleração do framebuffer via hint local ao SDL do launcher. Renderer de software agora associado ao canvas de RAM, não à janela. Apresentação via superfície nativa.
+- O teste de sessão verifica ausência de variável SDL_RENDER_DRIVER imposta pelo launcher e o registro da seleção software direto. Smoke test C++ acrescenta verificação de proporção, mouse e quadro após redimensionamento.
+- Testes Python e shell executados. Compilação e smoke test C++ pendentes por ausência de cabeçalhos SDL2/SDL2_ttf; desempenho deve ser medido em VM após geração da ISO.
