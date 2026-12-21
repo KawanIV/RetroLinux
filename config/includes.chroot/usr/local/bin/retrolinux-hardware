@@ -1,32 +1,114 @@
-#!/bin/sh
-# Read-only diagnostics, no root privileges or background daemon.
-umask 077
-report() {
-  export LC_ALL=C
-  printf 'RetroLinux R08.1 — Hardware e drivers\n\n'
-  printf 'Kernel e arquitetura\n'
-  uname -srmo
-  printf '\nProcessador (primeiro núcleo)\n'
-  awk '/^(vendor_id|model name|microcode)[[:space:]]*:/ { k=$1; if(k=="model") k="model name"; if(!seen[k]++) print }' /proc/cpuinfo
-  printf '\nDispositivos PCI e drivers em uso\n'
-  timeout 8s lspci -nnk 2>&1 || true
-  printf '\nDispositivos e drivers USB\n'
-  timeout 8s lsusb 2>&1 || true
-  timeout 8s lsusb -t 2>&1 || true
-  printf '\nRenderização OpenGL (Mesa)\n'
-  timeout 10s glxinfo -B 2>&1 || printf 'OpenGL indisponível ou tempo limite.\n'
-  printf '\nRede (sem SSIDs e credenciais)\n'
-  timeout 5s nmcli -t -f DEVICE,TYPE,STATE device status 2>&1 || true
-  printf '\nBluetooth / bloqueio de rádio\n'
-  timeout 5s rfkill list 2>&1 || true
-  printf '\nMódulos carregados\n'
-  lsmod 2>&1 || true
-}
-if [ "${1:-}" = "--text" ]; then
-  report
-  exit 0
-fi
-tmp=$(mktemp) || exit 1
-trap 'rm -f "$tmp"' EXIT HUP INT TERM
-report > "$tmp"
-zenity --text-info --title="Hardware e drivers — RetroLinux" --width=800 --height=620 --filename="$tmp"
+#!/usr/bin/python3
+"""Read-only hardware report; GUI remains responsive during hardware probes."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import threading
+
+PROBES = (
+    ("Kernel e arquitetura", ("uname", "-srmo"), 3),
+    ("Dispositivos PCI e drivers em uso", ("lspci", "-nnk"), 5),
+    ("Dispositivos USB", ("lsusb",), 5),
+    ("Árvore e drivers USB", ("lsusb", "-t"), 5),
+    ("Rede (sem SSIDs e credenciais)", ("nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device", "status"), 4),
+    ("Bluetooth / bloqueio de rádio", ("rfkill", "list"), 4),
+    ("Módulos carregados", ("lsmod",), 3),
+    ("Renderização OpenGL (Mesa)", ("glxinfo", "-B"), 8),
+)
+
+
+def probe(args, seconds):
+    try:
+        run = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, errors="replace", timeout=seconds,
+                             env={**os.environ, "LC_ALL": "C"})
+        output = run.stdout.strip()
+        if run.returncode:
+            output += f"\nConsulta indisponível (código {run.returncode})."
+        return output or "Sem dados."
+    except subprocess.TimeoutExpired as exc:
+        partial = exc.stdout or b""
+        if isinstance(partial, bytes):
+            partial = partial.decode("utf-8", errors="replace")
+        return partial + f"\nTempo limite de {seconds}s; continuando."
+    except OSError:
+        return "Ferramenta indisponível."
+
+
+def cpu_info():
+    try:
+        seen = {}
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            key, sep, value = line.partition(":")
+            key = key.strip()
+            if sep and key in ("vendor_id", "model name", "microcode"):
+                seen.setdefault(key, value.strip())
+        return "\n".join(f"{k}: {v}" for k, v in seen.items()) or "Sem informações."
+    except OSError:
+        return "Informações indisponíveis."
+
+
+def report():
+    yield "RetroLinux R08.2 — Hardware e drivers\n\n"
+    yield "Processador\n" + cpu_info() + "\n\n"
+    for title, args, seconds in PROBES:
+        yield title + "\n"
+        yield probe(args, seconds) + "\n\n"
+
+
+def show():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk, GLib
+    window = Gtk.Window(title="Hardware e drivers — RetroLinux")
+    window.set_default_size(800, 620)
+    window.set_position(Gtk.WindowPosition.CENTER)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=16)
+    window.add(box)
+    status = Gtk.Label(label="Coletando informações…", xalign=0)
+    box.pack_start(status, False, False, 0)
+    scroll = Gtk.ScrolledWindow()
+    view = Gtk.TextView(editable=False, cursor_visible=False, monospace=True)
+    view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+    buffer = view.get_buffer()
+    scroll.add(view)
+    box.pack_start(scroll, True, True, 0)
+    close = Gtk.Button(label="Voltar")
+    box.pack_start(close, False, False, 0)
+    stopped = threading.Event()
+
+    def append(chunk):
+        if not stopped.is_set():
+            buffer.insert(buffer.get_end_iter(), chunk)
+        return False
+
+    def finish():
+        if not stopped.is_set():
+            status.set_text("Diagnóstico concluído.")
+        return False
+
+    def worker():
+        for chunk in report():
+            if stopped.is_set():
+                break
+            GLib.idle_add(append, chunk)
+        GLib.idle_add(finish)
+
+    def quit_window(*_):
+        stopped.set()
+        Gtk.main_quit()
+
+    window.connect("destroy", quit_window)
+    close.connect("clicked", lambda *_: window.destroy())
+    window.show_all()
+    threading.Thread(target=worker, daemon=True).start()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--text"]:
+        for chunk in report():
+            print(chunk, end="", flush=True)
+    else:
+        show()

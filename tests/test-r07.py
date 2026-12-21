@@ -24,7 +24,7 @@ class R07(unittest.TestCase):
         install = (CONFIG / "usr/local/bin/retrolinux-install").read_text()
         self.assertLess(install.index("unsquashfs -s"), install.index("pkexec /usr"))
         hardware = (CONFIG / "usr/local/bin/retrolinux-hardware").read_text()
-        for cmd in ("lspci -nnk", "lsusb -t", "glxinfo -B", "lsmod", "rfkill list"):
+        for cmd in ('("lspci", "-nnk")', '("lsusb", "-t")', '("glxinfo", "-B")', '("lsmod",)', '("rfkill", "list")'):
             self.assertIn(cmd, hardware)
         self.assertNotIn("sudo", hardware)
         settings = (CONFIG / "usr/local/bin/retrolinux-settings").read_text()

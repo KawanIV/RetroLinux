@@ -10,7 +10,7 @@ $created = $false
 $completed = $false
 $outputDir = $null
 $transcript = $false
-$image = 'retrolinux-iso-builder:0.1-r08.1'
+$image = 'retrolinux-iso-builder:0.1-r08.2'
 
 function Invoke-Docker {
     param([string[]]$DockerArguments)
@@ -63,7 +63,7 @@ try {
 
     Write-Host '[4/4] Copiando ISO e conferindo SHA-256...'
     Invoke-Docker -DockerArguments @('cp',"${container}:/opt/retrolinux/dist/.",$outputDir)
-    $iso = Join-Path $outputDir 'RetroLinux-0.1-R08.1-amd64.iso'
+    $iso = Join-Path $outputDir 'RetroLinux-0.1-R08.2-amd64.iso'
     $checksum = "$iso.sha256"
     if (-not (Test-Path -LiteralPath $iso -PathType Leaf) -or -not (Test-Path -LiteralPath $checksum -PathType Leaf)) {
         throw 'A compilacao nao retornou a ISO e seu checksum.'

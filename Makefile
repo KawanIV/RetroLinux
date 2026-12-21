@@ -15,6 +15,7 @@ test: retrolinux-menu
 	bash tests/test-live-image.sh
 	bash tests/test-squashfs.sh
 	python3 -B tests/test-r07.py
+	python3 -B tests/test-hardware.py
 clean:
 	rm -f retrolinux-menu
 .PHONY: all test clean

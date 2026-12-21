@@ -143,15 +143,21 @@ int main(int argc,char** argv){
  bool smoke=false,windowed=false;for(int i=1;i<argc;i++){string a=argv[i];if(a=="--smoke-test"){smoke=windowed=true;}if(a=="--windowed")windowed=true;}
  const char* h=getenv("HOME");fs::path root=fs::path(h?h:".")/"RetroLinux"/"Jogos";if(const char* p=getenv("RETROLINUX_GAMES"))root=p;
  if(argc==3&&string(argv[1])=="--scan"){for(auto& s:systems)for(auto& f:games(argv[2],s))std::cout<<s.folder<<"\t"<<f.filename().string()<<"\n";return 0;}
+ auto phase=[&](const char* label){if(!smoke)std::cerr<<"Fase menu: "<<label<<" | "<<std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count()<<" ms"<<std::endl;};
+ phase("início SDL");
  if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_GAMECONTROLLER)<0){std::cerr<<SDL_GetError()<<"\n";return 1;}
+ phase("SDL pronto");
  if(TTF_Init()<0){std::cerr<<TTF_GetError()<<"\n";SDL_Quit();return 1;}
+ phase("TTF pronto");
  SDL_Window* w=SDL_CreateWindow("RetroLinux",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,1280,720,windowed?SDL_WINDOW_RESIZABLE:SDL_WINDOW_FULLSCREEN_DESKTOP);
  if(!w){std::cerr<<SDL_GetError()<<"\n";TTF_Quit();SDL_Quit();return 1;}
+ phase("janela criada");
  const char* driver=getenv("SDL_RENDER_DRIVER");
  SDL_Renderer* r=SDL_CreateRenderer(w,-1,driver&&string(driver)=="software"?SDL_RENDERER_SOFTWARE:SDL_RENDERER_ACCELERATED);if(!r)r=SDL_CreateRenderer(w,-1,SDL_RENDERER_SOFTWARE);
  if(!r){std::cerr<<SDL_GetError()<<"\n";SDL_DestroyWindow(w);TTF_Quit();SDL_Quit();return 1;}
+ phase("renderer criado");
  SDL_RenderSetLogicalSize(r,1280,720);
- {Menu menu(w,r,root,windowed);if(!menu.big.p||!menu.medium.p||!menu.small.p){std::cerr<<TTF_GetError()<<"\n";return 1;}menu.draw();
+ {Menu menu(w,r,root,windowed);if(!menu.big.p||!menu.medium.p||!menu.small.p){std::cerr<<TTF_GetError()<<"\n";return 1;}phase("fontes e controles prontos");menu.draw();phase("primeiro quadro desenhado");
  if(smoke){
   // Exercise every console and both energy operations without executing systemctl.
   for(int i=0;i<consoleCount;i++){menu.home=i;menu.activate();if(menu.system!=i)return 1;menu.back();}

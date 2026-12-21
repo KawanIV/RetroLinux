@@ -4,11 +4,11 @@ umask 077
 tmp=$(mktemp) || exit 1
 trap 'rm -f "$tmp"' EXIT HUP INT TERM
 {
-  printf 'RetroLinux R08.1 — diagnóstico\n\n'
+  printf 'RetroLinux R08.2 — diagnóstico\n\n'
   printf 'Tempo de inicialização\n'
   timeout 5s systemd-analyze time 2>&1 || true
-  printf '\nFases do menu (últimas 12 linhas)\n'
-  grep -E '^(Uptime na sessão:|Abrindo menu|Menu desenhado:|Menu encerrado:)' "$HOME/.local/state/retrolinux/session.log" 2>/dev/null | tail -n 12
+  printf '\nFases do menu (últimas 24 linhas)\n'
+  grep -E '^(Uptime na sessão:|Abrindo menu|Fase menu:|Menu desenhado:|Menu encerrado:)' "$HOME/.local/state/retrolinux/session.log" 2>/dev/null | tail -n 24
   printf '\nMemória do sistema (MiB)\n'
   free -m
   printf '\nServiços mais demorados\n'

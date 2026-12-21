@@ -76,3 +76,9 @@ Não testados: montagem ISO, boot BIOS/UEFI, login automático, sessão gráfica
 - A configuração R08 não definia libretro_info_path; a configuração padrão do Debian indica /usr/share/libretro/info/. A descrição do FCEUmm no pacote Debian declara suporte a savestates.
 - Testes automatizados verificam correção de perfil antigo, preservação das preferências, caminho explícito na execução do RetroArch e rejeição de imagem sem metadados.
 - A causa no código é compatível com a mensagem do usuário, mas ainda não foi confirmado o resultado do hotfix no RetroArch real.
+
+## R08.2: acesso a Hardware e drivers
+- A R08.1 aguardava todas as consultas antes de abrir o Zenity. A R08.2 usa uma janela GTK com coleta em thread, resultados parciais e limites por comando.
+- Testes Python verificam sucesso, tempo limite, ferramenta ausente e emissão parcial antes das consultas.
+- O menu registra as fases de inicialização. A redução do tempo de boot não foi medida; a instrumentação não altera a sequência de boot.
+- Teste gráfico do menu e da nova janela pendente no ambiente Windows/VirtualBox.
