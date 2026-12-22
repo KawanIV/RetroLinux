@@ -16,3 +16,10 @@ for initrd in /boot/initrd.img-*; do
     echo "Microcódigo em $initrd:"
     lsinitramfs "$initrd" | grep -E 'kernel/x86/microcode/(GenuineIntel|AuthenticAMD)\.bin' || echo "AVISO: microcódigo não confirmado pelo lsinitramfs"
 done
+
+# Preserve Bluetooth and D-Bus activation; avoid eager mechanism start if supported.
+if grep -qs '^SystemdService=blueman-mechanism.service$' /usr/share/dbus-1/system-services/org.blueman.Mechanism.service; then
+    systemctl disable blueman-mechanism.service || true
+    echo "Blueman: mecanismo sob demanda via D-Bus."
+fi
+systemctl enable retrolinux-zram.service

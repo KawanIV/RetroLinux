@@ -155,6 +155,7 @@ def launch_tracked(system, game):
         detailed=(diag.root()/".detalhado").exists()
         if detailed:cfg_args=cfg_args[:1]+["--verbose"]+cfg_args[1:]
         proc=subprocess.Popen(cfg_args,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+        capture.start(proc)
         def collect():
             counts={};video_seen=False
             for raw in iter(lambda:proc.stderr.readline(8192),b""):

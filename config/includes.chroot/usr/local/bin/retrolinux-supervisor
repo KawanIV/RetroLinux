@@ -64,17 +64,17 @@ def sample(pid,previous,elapsed):
     if temps: mem["max_thermal_c"]=max(temps)
     diag.log("desempenho","amostra",**mem)
     seen=set()
-    tracked=set(descendants(pid))
+    tracked=set(descendants(pid));tracked.add(os.getpid())
     # Desktop helpers and browser may be detached from the launcher.
     for item in Path("/proc").iterdir():
         if not item.name.isdigit():continue
-        if read(item/"comm").strip() in ("openbox","pulseaudio","pipewire","firefox-esr","pcmanfm","retroarch","xarchiver"):
+        if read(item/"comm").strip() in ("openbox","pulseaudio","pipewire","firefox-esr","pcmanfm","retroarch","xarchiver","Xorg","X","Xwayland"):
             tracked.add(int(item.name))
     for p in tracked:
         status=read(f"/proc/{p}/status")
         fields=dict(line.split(":",1) for line in status.splitlines() if ":" in line)
         name=fields.get("Name","?").strip()
-        if p!=pid and name not in ("retroarch","firefox-esr","firefox","pcmanfm","calamares","python3","zenity","openbox","pulseaudio","pipewire","xarchiver"): continue
+        if p not in (pid,os.getpid()) and name not in ("retroarch","firefox-esr","firefox","pcmanfm","calamares","python3","zenity","openbox","pulseaudio","pipewire","xarchiver","Xorg","X","Xwayland"): continue
         try:
             parts=read(f"/proc/{p}/stat").rsplit(")",1)[1].split()
             ticks=int(parts[11])+int(parts[12]); ident=(p,parts[19])
@@ -108,13 +108,14 @@ def may_recover(mode, silence, descendant_count):
     threshold=180 if mode=="boot" else 45
     return mode in ("idle","boot") and silence>=threshold+30 and descendant_count==1
 def run(menu):
-    failures=0; safe=False
-    threading.Thread(target=system_info,daemon=True).start()
+    failures=0; safe=False; info_started=False
     threading.Thread(target=kernel_follow,daemon=True).start()
     while not STOP:
         rd,wr=os.pipe2(os.O_NONBLOCK|os.O_CLOEXEC)
         env=os.environ.copy(); env["RETROLINUX_DIAG_FD"]=str(wr)
-        if safe: env["RETROLINUX_FORCE_CLASSIC"]="1"
+        if safe:
+            env["RETROLINUX_FORCE_CLASSIC"]="1"
+            env["RETROLINUX_WINDOW_MODE"]="legacy"
         else: env.pop("RETROLINUX_FORCE_CLASSIC",None)
         if failures<3: print("Abrindo menu (renderer=software direto).",flush=True)
         try:
@@ -139,6 +140,8 @@ def run(menu):
                     if not parts: continue
                     if parts[0]=="beat" and len(parts) in (3,4):
                         last=time.monotonic();mode=parts[1];last_action=parts[2]
+                        if not info_started:
+                            info_started=True;threading.Thread(target=system_info,daemon=True).start()
                         if mode=="child" and len(parts)==4 and parts[3].isdigit():
                             cp=int(parts[3]);ident=identity(cp)
                             child_identity=(cp,ident) if ident else None
@@ -161,6 +164,8 @@ def run(menu):
                             diag.log("interface","operacao",action=key,ms=ms)
                     if len(buf)>16384: buf=b""
             now=time.monotonic()
+            if not info_started and now-start>=60:
+                info_started=True;threading.Thread(target=system_info,daemon=True).start()
             interval=2 if (diag.root()/".detalhado").exists() else 10
             if now-last_sample>=interval:
                 sample(proc.pid,prev,now-last_sample)

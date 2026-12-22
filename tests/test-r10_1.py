@@ -59,7 +59,7 @@ class R101(unittest.TestCase):
             old=cfg.read_text()
             c=Capture(cfg,"default","/games/fixture.nes")
             args=["retroarch","--config",str(cfg),"-L","core","/games/fixture.nes"]
-            self.assertIn("--appendconfig",c.prepare(args))
+            self.assertEqual(args,c.prepare(args))
             self.assertEqual(cfg.read_text(),old)
             shot=Path(c.tmp.name)/"shot.png";shot.write_bytes(PNG)
             state=Path(t)/"fixture.state.auto";state.write_bytes(b"state")
@@ -68,6 +68,23 @@ class R101(unittest.TestCase):
             self.assertEqual(cfg.read_text(),old)
             self.assertEqual(state.read_bytes(),b"state")
             self.assertEqual(profiles.settings(cfg)["savestate_auto_load"],"true")
+    def test_capture_rejects_stale_state_and_hardcore(self):
+        with tempfile.TemporaryDirectory() as t,patch.dict(os.environ,{"HOME":t}):
+            cfg=Path(t)/"retroarch.cfg"
+            cfg.write_text('savestate_auto_save = "true"\n')
+            c=Capture(cfg,"default","/games/game.nes")
+            args=["retroarch"];self.assertEqual(c.prepare(args),args)
+            state=Path(t)/"game.state.auto";state.write_bytes(b"old")
+            os.utime(state,(c.started-60,c.started-60))
+            (Path(c.tmp.name)/"capture.png").write_bytes(PNG)
+            self.assertEqual(c.finish(state,""),"")
+            state.write_bytes(b"new")
+            native=Path(str(state)+".png");native.write_bytes(PNG)
+            self.assertEqual(c.finish(state,native),native)
+            c.close()
+            cfg.write_text('savestate_auto_save = "true"\ncheevos_enable = "true"\ncheevos_hardcore_mode_enable = "true"\n')
+            c=Capture(cfg,"default","/games/game.nes");self.assertEqual(c.prepare(args),args)
+            self.assertIsNone(c.tmp)
     def test_logs_rotation_export_and_redaction(self):
         with tempfile.TemporaryDirectory() as t,patch.dict(os.environ,{"HOME":t}),patch.object(log,"LIMIT",300),patch.object(log,"MIN_FREE",0):
             for i in range(15):

@@ -3,7 +3,7 @@
 set -euo pipefail
 image=${1:?Caminho de filesystem.squashfs obrigatório}
 [[ -s "$image" ]]
-files=(usr/bin/unsquashfs usr/bin/7z usr/lib/7zip/Codecs/Rar.so usr/bin/blueman-manager usr/local/bin/retrolinux-theme usr/local/bin/retrolinux-profiles usr/local/bin/retrolinux_profiles.py usr/local/bin/retrolinux-art usr/local/bin/retrolinux-install-menu usr/local/bin/retrolinux-supervisor usr/local/bin/retrolinux_log.py usr/local/bin/retrolinux_capture.py usr/local/bin/retrolinux-diagnostics)
+files=(usr/bin/unsquashfs usr/bin/7z usr/lib/7zip/Codecs/Rar.so usr/bin/blueman-manager usr/local/bin/retrolinux-theme usr/local/bin/retrolinux-profiles usr/local/bin/retrolinux_profiles.py usr/local/bin/retrolinux-art usr/local/bin/retrolinux-install-menu usr/local/bin/retrolinux-supervisor usr/local/bin/retrolinux_log.py usr/local/bin/retrolinux_capture.py usr/local/bin/retrolinux-capture-x11 usr/local/bin/retrolinux-diagnostics)
 project=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cores=$(python3 -B "$project/config/includes.chroot/usr/local/bin/retrolinux-emulators" --list-cores)
 while IFS= read -r core; do

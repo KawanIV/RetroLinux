@@ -1,0 +1,10 @@
+[Unit]
+Description=RetroLinux compressed swap (opt-in)
+ConditionKernelCommandLine=retrolinux.zram=1
+After=systemd-modules-load.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/retrolinux-zram
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target

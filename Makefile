@@ -1,5 +1,5 @@
 CXX ?= g++
-CXXFLAGS ?= -O2 -Wall -Wextra -std=c++17
+CXXFLAGS ?= -O2 -Wall -Wextra -std=c++17 -pthread
 SDL_FLAGS := $(shell pkg-config --cflags --libs sdl2 SDL2_ttf SDL2_image 2>/dev/null)
 all: retrolinux-menu
 retrolinux-menu: src/main.cpp src/dashboard.hpp src/telemetry.hpp

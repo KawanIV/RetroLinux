@@ -1,7 +1,8 @@
 # RetroLinux: compilacao automatizada no Docker Desktop para Windows.
 [CmdletBinding()]
 param(
-    [switch]$KeepContainer
+    [switch]$KeepContainer,
+    [ValidateSet("zstd","xz","lz4")][string]$Compression = "zstd"
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -52,7 +53,7 @@ try {
     Write-Host '[2/4] Criando container temporario de compilacao...'
     # --privileged e necessario para live-build montar o chroot.
     # Nenhuma pasta do Windows, socket Docker ou disco do host e montado.
-    Invoke-Docker -DockerArguments @('create','--name',$container,'--platform','linux/amd64','--privileged','--init',$image)
+    Invoke-Docker -DockerArguments @('create','--name',$container,'--platform','linux/amd64','--privileged','--init','-e',"RETROLINUX_COMPRESSION=$Compression",$image)
     $created = $true
     Write-Host '[3/4] Gerando ISO. Este passo pode demorar bastante...'
     Invoke-Docker -DockerArguments @('start','--attach',$container)
@@ -63,7 +64,7 @@ try {
 
     Write-Host '[4/4] Copiando ISO e conferindo SHA-256...'
     Invoke-Docker -DockerArguments @('cp',"${container}:/opt/retrolinux/dist/.",$outputDir)
-    $iso = Join-Path $outputDir 'RetroLinux-0.1-R10.1-amd64.iso'
+    $iso = Join-Path $outputDir 'RetroLinux-0.1-R10.2-amd64.iso'
     $checksum = "$iso.sha256"
     if (-not (Test-Path -LiteralPath $iso -PathType Leaf) -or -not (Test-Path -LiteralPath $checksum -PathType Leaf)) {
         throw 'A compilacao nao retornou a ISO e seu checksum.'

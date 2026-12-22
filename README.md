@@ -1,8 +1,21 @@
-# RetroLinux 0.1 R10.1 — protótipo para computadores antigos
+# RetroLinux 0.1 R10.2 — protótipo para computadores antigos
 
 Distribuição Live baseada no Debian 13 (trixie), arquitetura x86-64/amd64, com uma sessão de jogos em tela cheia. O projeto é um gerador de ISO e não uma ISO previamente compilada. Não contém jogos, BIOS nem ferramentas para conseguir cópias não autorizadas.
 
-## R10.1 — estabilidade e diagnóstico persistente
+## R10.2 — desempenho e captura
+
+- Janela principal sem bordas na resolução da tela, evitando a negociação fullscreen do X11. Se falhar, tenta fullscreen anterior; supervisor usa modo anterior junto com Clássico na recuperação. Para teste manual: `RETROLINUX_WINDOW_MODE=legacy retrolinux-menu`.
+- Biblioteca indexada em worker único e cache em memória; F5/Y atualiza explicitamente, retornar do navegador/arquivos invalida o índice. Busca normaliza os nomes uma vez. Sem I/O pesado de indexação no thread de renderização.
+- Imagens decodificadas em worker único, com limite de dimensão e cache LRU de 24 MiB (12 MiB em máquinas até 1,5 GiB). Texturas de texto em cache limitado a 4 MiB/128 entradas. Menu sem redesenho enquanto o jogo está aberto; espera de 200 ms pelo encerramento.
+- Painel principal: alternância automática a cada seis segundos, pré-decodificação da próxima imagem, atualização de artes recebidas em segundo plano a cada dois segundos, pontinhos continuam interativos. Sem animação pesada e sem alterar o layout.
+- Capturas: miniatura nativa primeiro; se ausente, helper X11 independente captura a janela do RetroArch em foco ao pressionar Esc, sem modificar atalhos. Só associa com novo estado até seis segundos da captura. Não grava teclas, não captura outras janelas, não funciona em Hardcore quando retomada estiver desativada. Saída só por controle ainda depende da miniatura nativa. A captura X11 é próxima do estado, não necessariamente o quadro exato. Pode depender do driver gráfico.
+- Diagnóstico inclui Xorg e supervisor; coleta inicial de systemd/journal após primeiro heartbeat (ou 60 s se não responder). Evita consulta duplicada no startup. BlueZ e todos os drivers mantidos; Blueman passa a sob demanda apenas se sua ativação D-Bus for identificada na imagem. Não desabilita live-config ou ldconfig.
+- ISO usa SquashFS zstd por padrão. Alternativas: `GerarISO.cmd -Compression xz` ou `GerarISO.cmd -Compression lz4`. Linux: `RETROLINUX_COMPRESSION=xz sudo -E ./build.sh`. Zstd normalmente favorece descompressão; tamanho final e boot dependem do hardware. Nenhuma instrução CPU específica (compilação -O2).
+- ZRAM experimental, **desativado por padrão**. Acrescente `retrolinux.zram=1` à linha de boot para testar; usa LZ4, metade da RAM até 512 MiB (sem substituir swap existente).
+- Renderer CPU-only permanece padrão. Aceleração do menu fica para avaliação isolada para não reintroduzir o gargalo anterior; a aceleração dos jogos não foi alterada.
+- Não há mudança visual de tema, novos consoles, retirada de drivers ou redução de controles de segurança. Veja TESTE-R10.2.md.
+
+## R10.1 — estabilidade e diagnóstico persistente (histórico)
 
 - Mantém a interface e os sete consoles da R10. Nenhum serviço de emulação novo, nenhuma alteração no mecanismo de autosave/auto-load.
 - Capturas: primeiro procura o PNG nativo junto ao estado realmente salvo. Para a saída em dois Esc com retomada ativa, usa um hotkey de screenshot temporário do próprio RetroArch no primeiro Esc, sem captura contínua, associando o PNG apenas se houver um novo estado a até 4 segundos da captura. A imagem é próxima do estado, não necessariamente o quadro exato. Configuração temporária restaurada ao encerrar. A saída exclusivamente por controle ainda depende da miniatura nativa. Hardcore não usa esse fallback.
@@ -14,7 +27,7 @@ Distribuição Live baseada no Debian 13 (trixie), arquitetura x86-64/amd64, com
 - Configurações > Diagnóstico: atualizar, ativar coleta detalhada, escolher destino externo montado e exportar diagnóstico completo ZIP. No modo instalado e Live com persistência, logs locais sobrevivem ao reboot; no Live comum selecione mídia externa **antes** da falha. Em reinício sem persistência, remonte a mesma mídia e selecione o destino novamente para incluir seus registros anteriores. Perda abrupta de energia pode perder eventos ainda não sincronizados; disco físico com defeito pode impedir gravação.
 - Testes Python e shell (incluindo supervisor simulado) executados no ambiente de preparação; C++ checado sintaticamente com declarações substitutas, sem compilação/renderização real SDL. Captura, download real e overhead do monitor precisam de validação na ISO compilada.
 
-## R10 — Horizonte, biblioteca e perfis
+## R10 — Horizonte, biblioteca e perfis (histórico)
 
 - Tela A: seis atalhos empilhados (Jogos, Emuladores, Conquistas, Perfis, Arquivos e Navegador) e painel do último jogo do perfil ativo. Cada atalho abre uma tela independente; o painel percorre as imagens locais a cada cinco segundos. Clique no jogo para abrir novamente e nos pontos para mudar a imagem.
 - Tela B: configurações em blocos de tamanhos variados; inclui todos os ajustes da R09, biblioteca e artes, energia e instalação em modo Live. Tema Clássico restaurável.
@@ -146,8 +159,8 @@ Os doze núcleos são obtidos do servidor oficial Libretro durante a compilaçã
 
 O script constrói um ambiente Debian 13 amd64, instala as ferramentas, baixa os doze núcleos e perfis de controle, compila o menu, monta a ISO, confere suas entradas BIOS e UEFI e verifica o SHA-256 depois de copiá-la para o Windows. Cada execução salva em `dist/<data-hora>-<id>/`:
 
-- RetroLinux-0.1-R10.1-amd64.iso
-- RetroLinux-0.1-R10.1-amd64.iso.sha256
+- RetroLinux-0.1-R10.2-amd64.iso
+- RetroLinux-0.1-R10.2-amd64.iso.sha256
 - build.log
 - docker-build.log
 - boot-report.txt
@@ -197,8 +210,8 @@ sudo bash build.sh
 ```
 
 Saídas esperadas:
-- dist/RetroLinux-0.1-R10.1-amd64.iso
-- dist/RetroLinux-0.1-R10.1-amd64.iso.sha256
+- dist/RetroLinux-0.1-R10.2-amd64.iso
+- dist/RetroLinux-0.1-R10.2-amd64.iso.sha256
 - dist/build.log
 
 O build usa live-build, cria uma área isolada .build e não grava nenhuma unidade física. Se o WSL não permitir montagens ou chroot, execute os mesmos comandos em uma VM Debian. O tempo e o tamanho final variam conforme downloads, drivers e hardware.

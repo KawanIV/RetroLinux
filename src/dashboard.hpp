@@ -1,9 +1,9 @@
 // Included inside Menu. All drawing stays on the existing software canvas.
-struct Entry{int console;fs::path file;string key;};
+struct Entry{int console;fs::path file;string key;string normalized{};};
 struct Record{long long last=0,seconds=0,count=0;string shot,state;};
 struct Profile{string id,name;};
 struct Tile{SDL_Rect rect;string label,command;};
-struct Picture{SDL_Texture* texture=nullptr;int w=0,h=0;};
+struct Picture{SDL_Texture* texture=nullptr;int w=0,h=0;uint64_t used=0;};
 int screen=0,dashIndex=0,libOrigin=0,libFilter=-1,libMode=0,libSort=0,libOffset=0,toolbar=-1,slide=0;
 bool profileOverlay=false,favoritesOnly=false,searching=false,comboUsed=false,comboStart=false,comboSelect=false;
 string query,activeProfile="default",lastGame;
@@ -12,6 +12,16 @@ std::vector<Profile> profiles;
 std::map<string,Record> history;
 std::set<string> favorites;
 std::map<string,Picture> pictures;
+std::future<std::vector<Entry>> scanTask;
+bool libraryStale=true,scanAgain=false;
+using SurfacePtr=std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)>;
+std::future<SurfacePtr> pictureTask;
+string picturePending;
+uint64_t pictureClock=0,pictureGeneration=0,pendingGeneration=0;
+size_t pictureBytes=0;
+bool lowMemory()const{static const bool low=[](){long pages=sysconf(_SC_PHYS_PAGES),size=sysconf(_SC_PAGESIZE);return pages>0&&size>0&&uint64_t(pages)*size<=uint64_t(1536)*1024*1024;}();return low;}
+std::vector<fs::path> heroSlides;
+std::chrono::steady_clock::time_point heroCheck{};
 std::chrono::steady_clock::time_point slideTime=std::chrono::steady_clock::now();
 fs::path configBase()const{return themeFile.parent_path();}
 fs::path profileBase()const{return configBase()/"profiles"/activeProfile;}
@@ -54,23 +64,34 @@ void loadProfile(){
   std::getline(in,shot,'\t');std::getline(in,state);
   try{history[k]={std::stoll(last),std::stoll(secs),std::stoll(count),decode(shot),decode(state)};}catch(const std::exception&){}
  }
- slide=0;slideTime=std::chrono::steady_clock::now();
+ slide=0;heroSlides.clear();heroCheck={};slideTime=std::chrono::steady_clock::now();
 }
 string profileName()const{for(auto&p:profiles)if(p.id==activeProfile)return p.name;return "Jogador";}
 string gameKey(int c,const fs::path& f)const{return encode(systems[c].folder+":"+fs::absolute(f).string());}
 void scanLibrary(){
- telemetry::Span span("biblioteca_indexar",true);
- library.clear();for(int c=0;c<consoleCount;c++)for(auto& f:games(root,systems[c]))library.push_back({c,f,gameKey(c,f)});
+ if(scanTask.valid()){scanAgain=true;return;}
+ libraryStale=false;auto path=root;
+ try{scanTask=std::async(std::launch::async,[path]{
+  telemetry::Span span("biblioteca_indexar");std::vector<Entry> result;
+  for(int c=0;c<consoleCount;c++)for(auto& f:games(path,systems[c]))
+   result.push_back({c,f,encode(systems[c].folder+":"+fs::absolute(f).string()),lower(f.stem().string())});
+  return result;
+ });}catch(const std::exception&){libraryStale=true;}
 }
-Record record(const Entry& e)const{auto it=history.find(e.key);return it==history.end()?Record{}:it->second;}
+void pollLibrary(){
+ if(!scanTask.valid()||scanTask.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
+ try{library=scanTask.get();if(screen==3)filterLibrary(true);}catch(const std::exception&){libraryStale=true;status="Não foi possível atualizar a biblioteca.";dirty=true;}
+ if(scanAgain){scanAgain=false;scanLibrary();}
+}
+const Record& record(const Entry& e)const{static const Record empty{};auto it=history.find(e.key);return it==history.end()?empty:it->second;}
 void filterLibrary(bool retain=false){
  telemetry::Span span("biblioteca_filtrar",true);
  string old=retain&&!visible.empty()&&dashIndex>=0&&dashIndex<int(visible.size())?visible[dashIndex].key:"";
- visible.clear();for(auto& e:library)if((libFilter<0||e.console==libFilter)&&(!favoritesOnly||favorites.count(e.key))&&lower(e.file.stem().string()).find(lower(query))!=string::npos)visible.push_back(e);
+ auto needle=lower(query);visible.clear();for(auto& e:library)if((libFilter<0||e.console==libFilter)&&(!favoritesOnly||favorites.count(e.key))&&(e.normalized.empty()?lower(e.file.stem().string()):e.normalized).find(needle)!=string::npos)visible.push_back(e);
  std::stable_sort(visible.begin(),visible.end(),[&](auto&a,auto&b){
   if(libSort==1&&record(a).last!=record(b).last)return record(a).last>record(b).last;
   if(libSort==2&&record(a).seconds!=record(b).seconds)return record(a).seconds>record(b).seconds;
-  return lower(a.file.stem().string())<lower(b.file.stem().string());
+  return (a.normalized.empty()?lower(a.file.stem().string()):a.normalized)<(b.normalized.empty()?lower(b.file.stem().string()):b.normalized);
  });
  dashIndex=0;for(int i=0;i<int(visible.size());i++)if(visible[i].key==old)dashIndex=i;
  libOffset=0;libEnsure();dirty=true;
@@ -83,7 +104,7 @@ void libEnsure(){
  libOffset=std::max(0,libOffset);
 }
 void openLibrary(int filter,int origin){
- screen=3;libOrigin=origin;libFilter=filter;libMode=0;libSort=0;favoritesOnly=false;query.clear();toolbar=-1;searching=false;scanLibrary();filterLibrary();
+ screen=3;libOrigin=origin;libFilter=filter;libMode=0;libSort=0;favoritesOnly=false;query.clear();toolbar=-1;searching=false;if(libraryStale)scanLibrary();filterLibrary();
 }
 bool lastEntry(Entry& out)const{
  auto key=decode(lastGame);auto sep=key.find(':');if(sep==string::npos)return false;
@@ -102,14 +123,29 @@ std::vector<fs::path> slides(const Entry&e)const{
  if(!rec.shot.empty()&&fs::is_regular_file(rec.shot,ec))out.emplace_back(rec.shot);
  for(auto kind:{"Capas","Artes","Titulos"}){auto p=art(e,kind);if(!p.empty())out.push_back(p);}return out;
 }
-void clearPictures(){for(auto& kv:pictures)if(kv.second.texture)SDL_DestroyTexture(kv.second.texture);pictures.clear();}
+void clearPictures(){for(auto& kv:pictures)if(kv.second.texture)SDL_DestroyTexture(kv.second.texture);pictures.clear();pictureBytes=0;++pictureGeneration;}
+void pollPicture(){
+ if(!pictureTask.valid()||pictureTask.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
+ SurfacePtr surface(nullptr,SDL_FreeSurface);
+ try{surface=pictureTask.get();}catch(const std::exception&){}
+ if(pendingGeneration!=pictureGeneration){dirty=true;return;}
+ Picture p;p.used=++pictureClock;
+ if(surface){p.w=surface->w;p.h=surface->h;p.texture=SDL_CreateTextureFromSurface(r,surface.get());}
+ size_t bytes=p.texture?size_t(p.w)*p.h*4:0;
+ while(!pictures.empty()&&(pictures.size()>=32||pictureBytes+bytes>(lowMemory()?12u:24u)*1024u*1024u)){
+  auto old=std::min_element(pictures.begin(),pictures.end(),[](auto&a,auto&b){return a.second.used<b.second.used;});
+  if(old->second.texture){pictureBytes-=size_t(old->second.w)*old->second.h*4;SDL_DestroyTexture(old->second.texture);}pictures.erase(old);
+ }
+ pictures[picturePending]=p;pictureBytes+=bytes;dirty=true;
+}
 bool drawPicture(const fs::path& file,SDL_Rect area){
  if(file.empty())return false;
  string k=file.string();
  if(!pictures.count(k)){
-  telemetry::Span span("imagem_decodificar");
-  if(pictures.size()>=16)clearPictures();
-  Picture p;std::error_code ec;auto bytes=fs::file_size(file,ec);
+  if(!pictureTask.valid()){
+   picturePending=k;pendingGeneration=pictureGeneration;
+   try{pictureTask=std::async(std::launch::async,[file,low=lowMemory()]()->SurfacePtr{
+    telemetry::Span span("imagem_decodificar");std::error_code ec;auto bytes=fs::file_size(file,ec);
   bool safe=false;
   if(!ec&&bytes<=8u*1024u*1024u){
    if(lower(file.extension().string())==".bmp")safe=boundedBmp(file);
@@ -121,23 +157,38 @@ bool drawPicture(const fs::path& file,SDL_Rect area){
     }
    }
   }
-  if(safe)if(auto* im=IMG_Load(file.c_str())){
-   // Downscale once before caching, not a full-resolution texture per artwork.
-   int width=im->w,height=im->h;if(width>960||height>540){double ratio=std::min(960.0/width,540.0/height);width=std::max(1,int(width*ratio));height=std::max(1,int(height*ratio));}
-   SDL_Surface* reduced=SDL_CreateRGBSurfaceWithFormat(0,width,height,32,SDL_PIXELFORMAT_ARGB8888);
-   if(reduced){SDL_BlitScaled(im,nullptr,reduced,nullptr);p.texture=SDL_CreateTextureFromSurface(r,reduced);p.w=width;p.h=height;SDL_FreeSurface(reduced);}
-   SDL_FreeSurface(im);
+
+    if(safe)if(auto* im=IMG_Load(file.c_str())){
+     int width=im->w,height=im->h;double maxW=low?640:960,maxH=low?360:540;if(width>maxW||height>maxH){double ratio=std::min(maxW/width,maxH/height);width=std::max(1,int(width*ratio));height=std::max(1,int(height*ratio));}
+     SurfacePtr reduced(SDL_CreateRGBSurfaceWithFormat(0,width,height,32,SDL_PIXELFORMAT_ARGB8888),SDL_FreeSurface);
+     if(reduced&&SDL_BlitScaled(im,nullptr,reduced.get(),nullptr)!=0)reduced.reset();
+     SDL_FreeSurface(im);return reduced;
+    }
+    return SurfacePtr(nullptr,SDL_FreeSurface);
+   });}catch(const std::exception&){pictures[k]=Picture{};}
   }
-  pictures[k]=p;
+  return false;
  }
- auto&p=pictures[k];if(!p.texture)return false;
+ auto&p=pictures[k];p.used=++pictureClock;if(!p.texture)return false;
+ if(area.w<=0||area.h<=0)return true;
  double scale=std::min(double(area.w)/p.w,double(area.h)/p.h);int ww=int(p.w*scale),hh=int(p.h*scale);
  SDL_Rect dst{area.x+(area.w-ww)/2,area.y+(area.h-hh)/2,ww,hh};return SDL_RenderCopy(r,p.texture,nullptr,&dst)==0;
 }
 void tickDashboard(){
  if(!modern()||screen!=0||child>0||power)return;
- if(std::chrono::steady_clock::now()-slideTime>=std::chrono::seconds(5)){
-  Entry e;if(lastEntry(e)){auto s=slides(e);if(s.size()>1){slide=(slide+1)%int(s.size());dirty=true;}else if(s.size()==1&&!pictures.count(s[0].string())){dirty=true;}}slideTime=std::chrono::steady_clock::now();
+ auto now=std::chrono::steady_clock::now();
+ // Detect images downloaded after returning from a game, even if none existed initially.
+ if(now-heroCheck>=std::chrono::seconds(2)){
+  heroCheck=now;Entry e;auto imgs=lastEntry(e)?slides(e):std::vector<fs::path>{};
+  if(imgs!=heroSlides){heroSlides=std::move(imgs);slide=0;slideTime=now;dirty=true;}
+ }
+ if(heroSlides.size()>1){
+  int next=(slide+1)%int(heroSlides.size());
+  // Predecode next image without drawing; only switch when decoding is complete.
+  if(pictures.count(heroSlides[slide].string()))drawPicture(heroSlides[next],{0,0,0,0});
+  if(now-slideTime>=std::chrono::seconds(6)&&pictures.count(heroSlides[next].string())){
+   slide=next;slideTime=now;dirty=true;
+  }
  }
 }
 SDL_Rect mainTile(int i)const{return {48,140+i*84,278,76};}
@@ -211,7 +262,7 @@ void dashFavorite(){
 }
 void dashRefresh(){
  telemetry::Span span("biblioteca_atualizar",true);
- clearPictures();loadProfile();if(screen==3){scanLibrary();filterLibrary(true);}dirty=true;
+ clearPictures();loadProfile();if(screen==3){if(libraryStale)scanLibrary();filterLibrary(true);}dirty=true;
 }
 void showProfiles(){if(theme=="classic")profileOverlay=true;if(searching){SDL_StopTextInput();searching=false;}loadProfile();screen=5;dashIndex=0;dirty=true;}
 void openPower(){if(searching){SDL_StopTextInput();searching=false;}power=true;selected=0;dirty=true;}
@@ -313,7 +364,7 @@ void dashDraw(){
   auto q=heroRect();fill(r,q,hzPanel);
   Entry e;
   if(lastEntry(e)){
-   auto imgs=slides(e);if(!imgs.empty()){slide%=int(imgs.size());drawPicture(imgs[slide],{q.x+12,q.y+12,q.w-24,q.h-105});}
+   auto imgs=slides(e);if(imgs!=heroSlides){heroSlides=imgs;slide=0;slideTime=std::chrono::steady_clock::now();}if(!imgs.empty()){slide%=int(imgs.size());if(!drawPicture(imgs[slide],{q.x+12,q.y+12,q.w-24,q.h-105}))mediaGlyph(r,q.x+345,q.y+90,200,e.console,systems[e.console].accent);}
    else mediaGlyph(r,q.x+345,q.y+90,200,e.console,systems[e.console].accent);
    fill(r,{q.x,q.y+q.h-93,q.w,93},{17,32,33,255});
    txt(r,small.p,"Último jogo  •  "+systems[e.console].name,q.x+22,q.y+q.h-80,hzMuted,q.w-44);
@@ -338,7 +389,7 @@ void dashDraw(){
   const char* sortNames[]={"Nome","Recentes","Mais jogados"};
   string labels[]={query.empty()?"Buscar":query+(searching?" |":""),libFilter<0?"Todos os consoles":systems[libFilter].name,sortNames[libSort],favoritesOnly?"Favoritos":"Todos os jogos"};
   for(int i=0;i<4;i++)tile(toolbarTile(i),labels[i],toolbar==i);
-  if(visible.empty())txt(r,medium.p,"Nenhum jogo encontrado. Confira a pasta Jogos ou os filtros.",48,240,hzText,1180);
+  if(visible.empty())txt(r,medium.p,scanTask.valid()?"Indexando jogos...":"Nenhum jogo encontrado. Confira a pasta Jogos ou os filtros.",48,240,hzText,1180);
   else if(!libMode){
    for(int i=libOffset;i<std::min(libOffset+7,int(visible.size()));i++){
     auto q=libraryRow(i-libOffset);auto&e=visible[i];bool cur=i==dashIndex&&toolbar<0;

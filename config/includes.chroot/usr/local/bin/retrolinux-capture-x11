@@ -1,0 +1,103 @@
+#!/usr/bin/python3
+"""Observe only Escape while the launched RetroArch window has focus.
+No synthetic input, no global screenshot, no keyboard log. Capture on demand."""
+import ctypes as C
+import os
+import sys
+import time
+from pathlib import Path
+import retrolinux_log as diag
+
+def main():
+    pid=int(sys.argv[1]);folder=Path(sys.argv[2])
+    import gi
+    gi.require_version("Gtk","3.0")
+    gi.require_version("Gdk","3.0")
+    gi.require_version("GdkX11","3.0")
+    gi.require_version("Wnck","3.0")
+    from gi.repository import Gtk,Gdk,GdkX11,Wnck,GLib
+    Gtk.init_check()
+    display=Gdk.Display.get_default()
+    if display is None:return
+    x=C.CDLL("libX11.so.6")
+    x.XOpenDisplay.argtypes=[C.c_char_p];x.XOpenDisplay.restype=C.c_void_p
+    x.XKeysymToKeycode.argtypes=[C.c_void_p,C.c_ulong];x.XKeysymToKeycode.restype=C.c_ubyte
+    x.XQueryKeymap.argtypes=[C.c_void_p,C.c_void_p];x.XQueryKeymap.restype=C.c_int
+    x.XCloseDisplay.argtypes=[C.c_void_p]
+    x.XGetInputFocus.argtypes=[C.c_void_p,C.POINTER(C.c_ulong),C.POINTER(C.c_int)]
+    x.XInternAtom.argtypes=[C.c_void_p,C.c_char_p,C.c_int];x.XInternAtom.restype=C.c_ulong
+    x.XGetWindowProperty.argtypes=[C.c_void_p,C.c_ulong,C.c_ulong,C.c_long,C.c_long,C.c_int,C.c_ulong,C.POINTER(C.c_ulong),C.POINTER(C.c_int),C.POINTER(C.c_ulong),C.POINTER(C.c_ulong),C.POINTER(C.c_void_p)]
+    x.XFree.argtypes=[C.c_void_p]
+    connection=x.XOpenDisplay(None)
+    if not connection:return
+    screen=Wnck.Screen.get_default()
+    key=x.XKeysymToKeycode(connection,0xff1b)
+    if not screen or not key:x.XCloseDisplay(connection);return
+    context=GLib.MainContext.default()
+    atom=x.XInternAtom(connection,b"_NET_WM_PID",0)
+    # Xlib's default error handler exits on a stale window. The helper is
+    # isolated, but keeping it alive permits a second attempt.
+    handler_type=C.CFUNCTYPE(C.c_int,C.c_void_p,C.c_void_p)
+    ignore_error=handler_type(lambda _d,_e:0)
+    x.XSetErrorHandler.argtypes=[handler_type];x.XSetErrorHandler(ignore_error)
+    def focused_xid():
+        # Fallback for unmanaged fullscreen windows not listed by Wnck.
+        xid=C.c_ulong();revert=C.c_int()
+        x.XGetInputFocus(connection,C.byref(xid),C.byref(revert))
+        if xid.value<=1:return 0
+        typ=C.c_ulong();fmt=C.c_int();count=C.c_ulong();after=C.c_ulong();data=C.c_void_p()
+        rc=x.XGetWindowProperty(connection,xid.value,atom,0,1,0,6,C.byref(typ),C.byref(fmt),C.byref(count),C.byref(after),C.byref(data))
+        try:
+            if rc==0 and typ.value==6 and fmt.value==32 and count.value==1 and data.value:
+                if C.cast(data,C.POINTER(C.c_ulong))[0]==pid:return xid.value
+        finally:
+            if data.value:x.XFree(data)
+        return 0
+    keys=(C.c_ubyte*32)();held=False;captures=0;last=0
+    diag.log("emuladores","captura_x11_pronta")
+    try:
+        while Path(f"/proc/{pid}").exists():
+            # Poll only the bit for Escape; never store or log other keys.
+            x.XQueryKeymap(connection,keys)
+            pressed=bool(keys[key//8]&(1<<(key%8)))
+            now=time.monotonic()
+            if pressed and not held and now-last>=0.15:
+                last=now
+                try:
+                    while context.pending():context.iteration(False)
+                    screen.force_update();active=screen.get_active_window()
+                    xid=active.get_xid() if active and active.get_pid()==pid else focused_xid()
+                    if xid:
+                        window=GdkX11.X11Window.foreign_new_for_display(display,xid)
+                        if window:
+                            width,height=window.get_width(),window.get_height()
+                            if 0<width<=4096 and 0<height<=2160:
+                                pix=Gdk.pixbuf_get_from_window(window,0,0,width,height)
+                                if pix:
+                                    ratio=min(1,960/width,540/height)
+                                    if ratio<1:
+                                        from gi.repository import GdkPixbuf
+                                        pix=pix.scale_simple(max(1,int(width*ratio)),max(1,int(height*ratio)),GdkPixbuf.InterpType.BILINEAR)
+                                    # Reject a uniform frame (can be returned by some GL drivers
+                                    # for a window whose drawing buffer is not readable).
+                                    data=pix.get_pixels();stride=pix.get_rowstride();channels=pix.get_n_channels()
+                                    samples={bytes(data[y*stride+x*channels:y*stride+x*channels+3])
+                                             for y in range(0,pix.get_height(),max(1,pix.get_height()//32))
+                                             for x in range(0,pix.get_width(),max(1,pix.get_width()//32))}
+                                    if len(samples)<=1:
+                                        diag.log("emuladores","captura_x11_quadro_uniforme")
+                                        held=pressed
+                                        time.sleep(0.035)
+                                        continue
+                                    # Two rotating candidates, never accumulate images.
+                                    dest=folder/f"escape-{captures%2}.png";tmp=dest.with_suffix(".tmp")
+                                    pix.savev(str(tmp),"png",[],[]);os.replace(tmp,dest)
+                                    captures+=1;diag.log("emuladores","captura_x11_quadro",width=width,height=height)
+                    else:diag.log("emuladores","captura_x11_foco_nao_confirmado")
+                except Exception as exc:diag.log("emuladores","captura_x11_falhou",error=type(exc).__name__)
+            held=pressed
+            time.sleep(0.035)
+    finally:x.XCloseDisplay(connection)
+if __name__=="__main__":
+    try:main()
+    except Exception as exc:diag.log("emuladores","captura_x11_indisponivel",True,error=type(exc).__name__)

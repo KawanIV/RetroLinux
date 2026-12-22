@@ -10,7 +10,7 @@ import retrolinux_log as diag
 import retrolinux_profiles as profiles
 
 def summary():
-    lines=["RetroLinux R10.1 — diagnóstico", "Boot: "+diag.BOOT,
+    lines=["RetroLinux R10.2 — diagnóstico", "Boot: "+diag.BOOT,
            "Destino local: ~/RetroLinux/Diagnosticos",
            "Destino externo: "+(str(diag.external()) if diag.external() else "não selecionado / desconectado")]
     if Path("/run/live/medium/live/filesystem.squashfs").exists():
@@ -32,7 +32,7 @@ def show():
     import gi
     gi.require_version("Gtk","3.0")
     from gi.repository import Gtk,GLib
-    d=Gtk.Dialog(title="Diagnóstico — RetroLinux R10.1")
+    d=Gtk.Dialog(title="Diagnóstico — RetroLinux R10.2")
     d.set_default_size(930,650)
     d.add_buttons("Voltar",Gtk.ResponseType.CLOSE)
     box=d.get_content_area();box.set_border_width(12);box.set_spacing(8)
