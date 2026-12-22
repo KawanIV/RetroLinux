@@ -3,7 +3,7 @@
 set -euo pipefail
 image=${1:?Caminho de filesystem.squashfs obrigatório}
 [[ -s "$image" ]]
-files=(usr/bin/unsquashfs usr/bin/7z usr/lib/7zip/Codecs/Rar.so usr/bin/blueman-manager)
+files=(usr/bin/unsquashfs usr/bin/7z usr/lib/7zip/Codecs/Rar.so usr/bin/blueman-manager usr/local/bin/retrolinux-theme)
 project=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cores=$(python3 "$project/config/includes.chroot/usr/local/bin/retrolinux-emulators" --list-cores)
 while IFS= read -r core; do

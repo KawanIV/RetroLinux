@@ -35,6 +35,7 @@ grep -Fq "Abrindo menu (renderer=software direto)" "$tmp/home/.local/state/retro
 test ! -e "$tmp/home/mime-called"
 for console in NES MegaDrive SNES PS1 MasterSystem N64 Saturn; do
   test -d "$tmp/home/RetroLinux/Jogos/$console"
+  test -d "$tmp/home/RetroLinux/Capas/$console"
 done
 grep -qx 'libretro_info_path = "/usr/share/libretro/info/"' "$tmp/home/.config/retroarch/retroarch.cfg"
 grep -qx 'savestate_auto_save = "false"' "$tmp/home/.config/retroarch/retroarch.cfg"

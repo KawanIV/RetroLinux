@@ -1,0 +1,25 @@
+#!/bin/sh
+# Theme preference is local, no changes to the display driver or emulator settings.
+set -eu
+umask 077
+dir="$HOME/.config/retrolinux"
+file="$dir/theme"
+current=horizonte
+if [ -f "$file" ]; then
+  current=$(cat "$file")
+  case "$current" in horizonte|classic) ;; *) current=classic ;; esac
+fi
+h=FALSE; c=FALSE
+if [ "$current" = horizonte ]; then h=TRUE; else c=TRUE; fi
+choice=$(zenity --list --radiolist --title="Tema da interface — RetroLinux" \
+  --text="Escolha o visual do menu. A mudança aparece ao voltar." \
+  --width=520 --height=270 --column="Selecionar" --column="Identificador" \
+  --column="Tema" --hide-column=2 --print-column=2 \
+  "$h" horizonte "Horizonte — cartões horizontais" \
+  "$c" classic "Clássico — grade original") || exit 0
+case "$choice" in horizonte|classic) ;; *) exit 0 ;; esac
+mkdir -p "$dir"
+tmp=$(mktemp "$dir/theme.XXXXXX")
+trap 'rm -f "$tmp"' EXIT HUP INT TERM
+printf '%s\n' "$choice" > "$tmp"
+mv -f "$tmp" "$file"

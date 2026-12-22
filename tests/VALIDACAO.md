@@ -88,3 +88,10 @@ Não testados: montagem ISO, boot BIOS/UEFI, login automático, sessão gráfica
 - Desativada a aceleração do framebuffer via hint local ao SDL do launcher. Renderer de software agora associado ao canvas de RAM, não à janela. Apresentação via superfície nativa.
 - O teste de sessão verifica ausência de variável SDL_RENDER_DRIVER imposta pelo launcher e o registro da seleção software direto. Smoke test C++ acrescenta verificação de proporção, mouse e quadro após redimensionamento.
 - Testes Python e shell executados. Compilação e smoke test C++ pendentes por ausência de cabeçalhos SDL2/SDL2_ttf; desempenho deve ser medido em VM após geração da ISO.
+
+## R09: tema Horizonte e tema Clássico
+- R08.3 confirmada pelo usuário em hardware real.
+- Seleção de tema: testada com Zenity simulado (padrão, seleção persistida, cancelamento e escolha inválida). O menu recarrega a preferência quando retorna das configurações.
+- Smoke test C++ amplia cobertura para os dois temas, rolagem da biblioteca, proporção, redimensionamento, sete consoles e energia. A compilação Docker gera prévias do canvas real.
+- Não há novos pacotes de runtime; capas BMP locais com limites de tamanho e um único objeto de textura em cache.
+- Teste real C++/SDL e verificação visual pendentes neste ambiente.
