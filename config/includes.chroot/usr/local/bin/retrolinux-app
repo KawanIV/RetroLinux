@@ -81,7 +81,7 @@ def run(mode, path):
         button.set_size_request(175, 36)
         button.connect("clicked", leave)
         box.pack_start(button, False, False, 0)
-        status = Gtk.Label(label=label)
+        status = Gtk.Label(label="RetroLinux R11  |  "+label)
         status.set_xalign(0)
         box.pack_start(status, True, True, 6)
         if mode == "files":
@@ -112,9 +112,23 @@ def run(mode, path):
             archive_button = Gtk.Button(label="Abrir compactado...")
             archive_button.connect("clicked", open_archive)
             box.pack_end(archive_button, False, False, 0)
+        if mode=="browser":
+            def close_browser(*_):
+                confirm=Gtk.MessageDialog(transient_for=window,modal=True,message_type=Gtk.MessageType.QUESTION,buttons=Gtk.ButtonsType.OK_CANCEL,text="Fechar navegador para liberar memória?")
+                confirm.format_secondary_text("Downloads em andamento podem ser interrompidos. O navegador poderá pedir confirmação.")
+                ok=confirm.run()==Gtk.ResponseType.OK;confirm.destroy()
+                if ok:
+                    for win in primary_windows():win.close(timestamp())
+            release=Gtk.Button(label="Fechar navegador")
+            release.connect("clicked",close_browser);box.pack_end(release,False,False,0)
+        shortcut=Gtk.Button(label="Jogos" if mode=="files" else "Downloads")
+        def shortcut_open(*_):
+            target=Path.home()/"RetroLinux"/("Jogos" if mode=="files" else "Downloads")
+            subprocess.Popen(["pcmanfm",str(target)] if mode=="files" else ["firefox-esr","--new-tab","about:downloads"],start_new_session=True)
+        shortcut.connect("clicked",shortcut_open);box.pack_end(shortcut,False,False,0)
         window.connect("delete-event", lambda *_: (leave(), True)[1])
         style = Gtk.CssProvider()
-        style.load_from_data(b"window { background: #192333; color: #eef2f9; } label { color: #eef2f9; } button { background: #2f4054; color: #eef2f9; border-color: #60738c; border-radius: 4px; font-weight: bold; }")
+        style.load_from_data(b"window { background: #f1f3ef; color: #263329; } label { color: #263329; } button { background: #397e22; color: #ffffff; border-color: #397e22; border-radius: 0; font-weight: bold; }")
         Gtk.StyleContext.add_provider_for_screen(gdk_screen, style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         window.show_all()
         # Reserve a strip at the top so maximized windows do not cover the button.
@@ -157,7 +171,7 @@ def run(mode, path):
                 display(win)
             display(existing[-1], activate=True)
         else:
-            cmd = ["pcmanfm", path] if mode == "files" else ["firefox-esr"] + ([path] if path.startswith("https://retroachievements.org/user/") else [])
+            cmd = ["pcmanfm", path] if mode == "files" else ["firefox-esr"] + ([path] if path.startswith("https://retroachievements.org/user/") else ["file:///usr/share/retrolinux/inicio.html"])
             proc = subprocess.Popen(cmd, start_new_session=True)
             status.set_text(label + " — abrindo…")
 

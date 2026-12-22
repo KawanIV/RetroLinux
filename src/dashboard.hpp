@@ -48,9 +48,45 @@ bool writeLocal(const fs::path& file,const string& value){
  {std::ofstream f(tmp,std::ios::trunc);if(!f)return false;f<<value;f.close();if(!f){fs::remove(tmp,ec);return false;}}
  chmod(tmp.c_str(),0600);fs::rename(tmp,file,ec);if(ec){fs::remove(tmp,ec);return false;}return true;
 }
+SDL_AudioDeviceID audio=0;bool audioFailed=false;string toast;uint64_t toastUntil=0;
+void playTone(int kind){if(!uiSounds||uiVolume<=0||windowed||child>0)return;
+ if(!audio&&!audioFailed){if(SDL_InitSubSystem(SDL_INIT_AUDIO)!=0){audioFailed=true;return;}SDL_AudioSpec desired{};desired.freq=22050;desired.format=AUDIO_S16SYS;desired.channels=1;desired.samples=512;audio=SDL_OpenAudioDevice(nullptr,0,&desired,nullptr,0);if(!audio){audioFailed=true;return;}SDL_PauseAudioDevice(audio,0);}
+ if(!audio||SDL_GetQueuedAudioSize(audio)>8192)return;
+ int len=kind==0?1100:2200;std::vector<int16_t> samples(len);double phase=0;
+ for(int i=0;i<len;i++){double t=double(i)/len;double freq=kind==0?530:kind==1?440+350*t:660-270*t;phase+=2*3.141592653589793*freq/22050;double env=std::min(1.0,t*16)*(1-t)*(1-t);samples[i]=int16_t(3500*uiVolume/100.0*env*(std::sin(phase)+0.16*std::sin(phase*2)));}
+ SDL_QueueAudio(audio,samples.data(),Uint32(samples.size()*sizeof(int16_t)));
+}
+void notify(const string& message){if(!uiNotify)return;toast=message;toastUntil=millis()+4000;dirty=true;}
+void tickToast(){if(toastUntil&&millis()>=toastUntil){toastUntil=0;toast.clear();dirty=true;}}
+void drawToast(){if(toast.empty()||!toastUntil)return;SDL_Rect q{820,104,412,60};fill(r,q,rlGreen);txt(r,small.p,toast,q.x+18,q.y+19,rlWhite,q.w-36);}
+string uiMode="auto";bool uiBoot=true,uiSlides=true,uiSounds=true,uiNotify=true;int uiSeconds=5,uiVolume=70;
+SDL_Texture* oldFrame=nullptr;uint64_t motionStart=0;int motionDirection=1,motionDuration=0;bool bootMotion=false;fs::path fadeImage;uint64_t fadeStart=0;
+int motionInterval()const{return uiMode=="full"?16:33;}
+bool motionActive()const{return motionDuration>0||fadeStart>0;}
+uint64_t millis()const{return uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());}
+void endMotion(){if(oldFrame)SDL_DestroyTexture(oldFrame);oldFrame=nullptr;motionDuration=0;bootMotion=false;fadeStart=0;fadeImage.clear();}
+void beginMotion(int dir){endMotion();if(uiMode=="max"||windowed)return;oldFrame=SDL_CreateTextureFromSurface(r,canvas);if(!oldFrame)return;motionStart=millis();motionDirection=dir;motionDuration=uiMode=="full"?230:140;}
+void beginBoot(){if(!uiBoot||uiMode=="max"||!modern())return;endMotion();bootMotion=true;motionStart=millis();motionDuration=900;dirty=true;}
+void tickMotion(){if(motionDuration>0){if(millis()-motionStart>=uint64_t(motionDuration))endMotion();dirty=true;}if(fadeStart){if(millis()-fadeStart>=400){fadeStart=0;fadeImage.clear();}dirty=true;}}
+void drawMotion(){if(motionDuration<=0)return;double t=std::min(1.0,double(millis()-motionStart)/motionDuration);
+ if(bootMotion){SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_BLEND);fill(r,{0,0,1280,720},{245,246,242,Uint8(255*(1-t))});SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_NONE);if(t<0.6){brand(490,306,70);txt(r,big.p,"RetroLinux",570,320,hzText);}return;}
+ if(oldFrame){int shift=int(1280*(1-(1-t)*(1-t)));SDL_Rect dest{-motionDirection*shift,0,1280,720};SDL_RenderCopy(r,oldFrame,nullptr,&dest);}
+}
+void loadUI(){auto mode=readLine(configBase()/"ui-mode");uiMode=mode=="full"||mode=="light"||mode=="max"?mode:(lowMemory()||sysconf(_SC_NPROCESSORS_ONLN)<=2?"light":"full");
+ auto path=profileBase()/"ui.conf";std::ifstream f(path);string name,val;uiBoot=uiSlides=uiSounds=uiNotify=true;uiSeconds=6;uiVolume=70;
+ while(f>>name>>val){if(name=="boot")uiBoot=val!="0";if(name=="slides")uiSlides=val!="0";if(name=="sounds")uiSounds=val!="0";if(name=="notifications")uiNotify=val!="0";try{if(name=="interval")uiSeconds=std::clamp(std::stoi(val),3,15);if(name=="volume")uiVolume=std::clamp(std::stoi(val),0,100);}catch(...){}}
+}
+void brand(int x,int y,int n){fill(r,{x,y,n,n},rlGreen);fill(r,{x+n/8,y+n/8,3*n/4,3*n/4},hzBg);for(int i=0;i<n/2;i++){int hh=std::max(1,(n/2-i)/2);line(r,x+n/3+i,y+n/2-hh,x+n/3+i,y+n/2+hh,hzLime);}}
+std::map<string,std::array<int,5>> avatarCache;
+void avatar(const string& id,int x,int y,int size){auto v=avatarCache[id];
+ SDL_Color skins[]={{238,184,130,255},{179,119,79,255},{113,73,47,255},{255,215,173,255},{205,145,102,255},{144,92,58,255}};
+ SDL_Color hues[]={{52,120,30,255},{55,87,154,255},{150,62,74,255},{85,55,120,255},{236,160,48,255},{55,65,72,255}};
+ int k=std::max(1,size/12);auto pix=[&](int a,int b,int w,int h,SDL_Color c){fill(r,{x+a*k,y+b*k,w*k,h*k},c);};
+ pix(2,1,8,7,skins[v[0]]);pix(2,0,8,3,hues[v[1]]);if(v[2]%2)pix(1,2,2,5,hues[v[1]]);pix(4,4,1,1,rlDark);pix(7,4,1,1,rlDark);pix(5,6,2,1,rlDark);pix(1,8,10,4,hues[v[3]]);if(v[4]){pix(3,3,6,1,rlDark);pix(3,4,2,2,rlDark);pix(7,4,2,2,rlDark);}
+}
 void loadProfile(){
  telemetry::Span span("perfil_carregar",true);
- profiles={{"default","Jogador"}};
+ auto defaultName=readLine(configBase()/"profiles/default/name");profiles={{"default",defaultName.empty()?"Jogador":defaultName}};
  std::error_code ec;fs::directory_iterator it(configBase()/"profiles",ec),end;
  for(;!ec&&it!=end;it.increment(ec)){
   auto id=it->path().filename().string();if(id=="default"||!validProfile(id))continue;
@@ -59,7 +95,7 @@ void loadProfile(){
  std::sort(profiles.begin()+1,profiles.end(),[](auto&a,auto&b){return a.name<b.name;});
  activeProfile=readLine(configBase()/"active-profile");
  if(!validProfile(activeProfile)||std::none_of(profiles.begin(),profiles.end(),[&](auto&p){return p.id==activeProfile;}))activeProfile="default";
- favorites.clear();history.clear();lastGame=readLine(profileBase()/"last-game");
+ avatarCache.clear();for(auto& p:profiles){std::array<int,5> v{};std::ifstream f(configBase()/"profiles"/p.id/"avatar");for(auto& a:v){if(!(f>>a))a=0;a=std::clamp(a,0,5);}avatarCache[p.id]=v;}loadUI();favorites.clear();history.clear();lastGame=readLine(profileBase()/"last-game");
  std::ifstream fav(profileBase()/"favorites");string line;while(std::getline(fav,line))if(!line.empty())favorites.insert(line);
  std::ifstream hist(profileBase()/"history.tsv");
  while(std::getline(hist,line)){
@@ -130,7 +166,7 @@ void scanLibrary(){
 }
 void pollLibrary(){
  if(!scanTask.valid()||scanTask.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
- try{library=scanTask.get();if(screen==3)filterLibrary(true);}catch(const std::exception&){libraryStale=true;status="Não foi possível atualizar a biblioteca.";dirty=true;}
+ try{library=scanTask.get();if(screen==3)filterLibrary(true);dirty=true;}catch(const std::exception&){libraryStale=true;status="Não foi possível atualizar a biblioteca.";dirty=true;}
  if(scanAgain){scanAgain=false;scanLibrary();}
 }
 const Record& record(const Entry& e)const{static const Record empty{};auto it=history.find(e.key);return it==history.end()?empty:it->second;}
@@ -154,7 +190,7 @@ void libEnsure(){
  libOffset=std::max(0,libOffset);
 }
 void openLibrary(int filter,int origin){
- screen=3;libOrigin=origin;libFilter=filter;libMode=0;libSort=0;favoritesOnly=false;query.clear();toolbar=-1;searching=false;if(!scanTask.valid()||libraryStale)scanLibrary();filterLibrary();
+ beginMotion(1);screen=3;libOrigin=origin;libFilter=filter;libMode=0;libSort=0;favoritesOnly=false;query.clear();toolbar=-1;searching=false;if(!scanTask.valid()||libraryStale)scanLibrary();filterLibrary();
 }
 bool lastEntry(Entry& out)const{
  auto key=decode(lastGame);auto sep=key.find(':');if(sep==string::npos)return false;
@@ -268,20 +304,20 @@ void tickDashboard(){
   heroCheck=now;Entry e;auto imgs=lastEntry(e)?slides(e):std::vector<fs::path>{};
   if(imgs!=heroSlides){heroSlides=std::move(imgs);slide=0;slideTime=now;dirty=true;}
  }
- if(heroSlides.size()>1){
+ if(uiSlides&&heroSlides.size()>1){
   int next=(slide+1)%int(heroSlides.size());
   // Predecode next image without drawing; only switch when decoding is complete.
   if(pictures.count(heroSlides[slide].string()))drawPicture(heroSlides[next],{0,0,0,0});
-  if(now-slideTime>=std::chrono::seconds(6)&&pictures.count(heroSlides[next].string())){
-   slide=next;slideTime=now;dirty=true;
+  if(now-slideTime>=std::chrono::seconds(uiSeconds)&&pictures.count(heroSlides[next].string())){
+   if(uiMode=="full"&&pictures.count(heroSlides[slide].string())&&pictures[heroSlides[slide].string()].texture){fadeImage=heroSlides[slide];fadeStart=millis();}slide=next;slideTime=now;dirty=true;
   }
  }
 }
-SDL_Rect mainTile(int i)const{return {48,140+i*84,278,76};}
-SDL_Rect heroRect()const{return {340,140,892,496};}
+SDL_Rect mainTile(int i)const{static const SDL_Rect q[]={{48,140,235,194},{48,344,235,194},{997,140,235,194},{997,344,235,194},{293,548,342,88},{645,548,342,88}};return q[i];}
+SDL_Rect heroRect()const{return {293,140,694,398};}
 std::vector<Tile> settingTiles()const{
  std::vector<Tile> t={
- {{48,140,395,115},"Tema da interface","retrolinux-theme"},{{453,140,385,115},"Resolução de tela","arandr"},{{848,140,384,115},"Volume e áudio","pavucontrol"},
+ {{48,140,395,115},"Interface e personalização","retrolinux-personalizar"},{{453,140,385,115},"Resolução de tela","arandr"},{{848,140,384,115},"Volume e áudio","pavucontrol"},
  {{48,265,285,115},"Rede e Wi-Fi","nm-connection-editor"},{{343,265,285,115},"Bluetooth","blueman-manager"},{{638,265,594,115},"Controles e RetroArch","retrolinux-emulators --menu"},
  {{48,390,395,115},"Emuladores","retrolinux-emulators"},{{453,390,385,115},"RetroAchievements","retrolinux-achievements"},{{848,390,384,115},"Retomar jogos","retrolinux-resume"},
  {{48,515,285,115},"Hardware e drivers","retrolinux-hardware"},{{343,515,285,115},"Diagnóstico","retrolinux-diagnostics"},{{638,515,285,55},"Biblioteca e artes","retrolinux-art"},{{638,575,285,55},"Desempenho","retrolinux-performance"},{{933,515,299,55},"Energia","energy"}
@@ -291,14 +327,14 @@ std::vector<Tile> settingTiles()const{
  }else t.back().rect.h=115;
  return t;
 }
-SDL_Rect consoleTile(int i)const{return {48+(i%4)*298,150+(i/4)*230,284,215};}
+SDL_Rect consoleTile(int i)const{return i<4?SDL_Rect{48+i*298,160,284,215}:SDL_Rect{48+(i-4)*396,385,386,215};}
 SDL_Rect libraryRow(int i)const{return {48,215+i*56,650,50};}
 SDL_Rect artTile(int i)const{return {48+(i%5)*239,215+(i/5)*213,228,202};}
 SDL_Rect profileTile(int i)const{return {48+(i%4)*298,155+(i/4)*218,284,204};}
 SDL_Rect toolbarTile(int i)const{static const SDL_Rect t[]={{48,153,358,48},{416,153,258,48},{684,153,284,48},{978,153,254,48}};return t[i];}
-void tile(SDL_Rect q,const string& label,bool current,SDL_Color c=hzPanel){
- fill(r,q,current?hzLime:c);if(current)outline(r,q,hzText);
- txt(r,medium.p,label,q.x+16,q.y+(q.h-30)/2,current?hzBg:hzText,q.w-32);
+void tile(SDL_Rect q,const string& label,bool current,SDL_Color c=rlGreen){
+ if(current&&uiMode=="full"){fill(r,{q.x+3,q.y+3,q.w,q.h},hzEdge);}fill(r,q,current?hzLime:c);if(current)outline(r,q,rlGreen);
+ txt(r,medium.p,label,q.x+16,q.y+(q.h-30)/2,current?rlDark:rlWhite,q.w-32);
 }
 void selectTile(const std::vector<SDL_Rect>& rects,int dx,int dy){
  if(rects.empty())return;
@@ -307,13 +343,14 @@ void selectTile(const std::vector<SDL_Rect>& rects,int dx,int dy){
  for(int i=0;i<int(rects.size());i++){
   auto q=rects[i];int x=q.x+q.w/2-from.x-from.w/2,y=q.y+q.h/2-from.y-from.h/2;
   if((dx&&x*dx<=0)||(dy&&y*dy<=0))continue;
-  long long a=std::abs(dx?x:y),b=std::abs(dx?y:x),cost=a*a+4*b*b;
+  bool aligned=dx?(q.y<from.y+from.h&&from.y<q.y+q.h):(q.x<from.x+from.w&&from.x<q.x+q.w);
+  long long a=std::abs(dx?x:y),b=std::abs(dx?y:x),cost=a*a+4*b*b+(aligned?0:2000000);
   if(cost<score){score=cost;best=i;}
  }dashIndex=best;
 }
 void dashMove(int dx,int dy){
  if(searching)return;
- if(screen==0){if(dx)dashIndex=dx>0?6:0;else if(dashIndex<6)dashIndex=(dashIndex+dy+6)%6;}
+ if(screen==0){std::vector<SDL_Rect> q;for(int i=0;i<6;i++)q.push_back(mainTile(i));q.push_back(heroRect());selectTile(q,dx,dy);}
  else if(screen==1){std::vector<SDL_Rect> q;for(auto&t:settingTiles())q.push_back(t.rect);selectTile(q,dx,dy);}
  else if(screen==2){std::vector<SDL_Rect> q;for(int i=0;i<consoleCount;i++)q.push_back(consoleTile(i));selectTile(q,dx,dy);}
  else if(screen==3){
@@ -327,11 +364,12 @@ void dashMove(int dx,int dy){
 void dashTab(int direction){
  telemetry::Span span("trocar_pagina",true);
  if(searching)return;
- if(screen<=1){screen=direction>0?1:0;dashIndex=0;}
- else if(screen==3){libMode=direction>0?1:0;libOffset=0;libEnsure();}
+ if(screen<=1){int next=direction>0?1:0;if(screen!=next)beginMotion(direction);screen=next;dashIndex=0;}
+ else if(screen==3){int next=direction>0?1:0;if(libMode!=next)beginMotion(direction);libMode=next;libOffset=0;libEnsure();}
  dirty=true;
 }
 void dashBack(){
+ if(screen>0&&!searching)beginMotion(-1);
  if(searching){searching=false;SDL_StopTextInput();}
  else if(screen==3){screen=libOrigin;dashIndex=libOrigin==2?std::max(0,libFilter):0;toolbar=-1;}
  else if(screen){screen=0;dashIndex=0;profileOverlay=false;}
@@ -351,7 +389,7 @@ void dashRefresh(){
  clearPictures();loadProfile();if(screen==3){if(libraryStale)scanLibrary();filterLibrary(true);}dirty=true;
 }
 void showProfiles(){if(theme=="classic")profileOverlay=true;if(searching){SDL_StopTextInput();searching=false;}loadProfile();screen=5;dashIndex=0;dirty=true;}
-void openPower(){if(searching){SDL_StopTextInput();searching=false;}power=true;selected=0;dirty=true;}
+void openPower(){endMotion();if(searching){SDL_StopTextInput();searching=false;}power=true;powerConfirm=false;selected=0;dirty=true;}
 string account()const{
  auto path=activeProfile=="default"?configBase().parent_path()/"retroarch/retroarch.cfg":profileBase()/"retroarch.cfg";
  std::ifstream f(path);string l;
@@ -362,8 +400,8 @@ void dashActivate(){
  status.clear();
  if(screen==0){
   if(dashIndex==0)openLibrary(-1,0);
-  else if(dashIndex==1){screen=2;dashIndex=0;}
-  else if(dashIndex==2){screen=4;dashIndex=0;}
+  else if(dashIndex==1){beginMotion(1);screen=2;dashIndex=0;if(!scanTask.valid())scanLibrary();}
+  else if(dashIndex==2){beginMotion(1);screen=4;dashIndex=0;}
   else if(dashIndex==3)showProfiles();
   else if(dashIndex==4)start({"retrolinux-app","files",root.parent_path().string()});
   else if(dashIndex==5)start({"retrolinux-app","browser"});
@@ -415,7 +453,7 @@ bool dashEvent(const SDL_Event& e){
  }
  if(e.type==SDL_MOUSEBUTTONDOWN&&e.button.button==SDL_BUTTON_LEFT){
   int x=e.button.x,y=e.button.y,wid,hei;SDL_GetWindowSize(w,&wid,&hei);if(!logicalPoint(wid,hei,x,y))return true;
-  if(screen<=1){if(contains({285,28,144,48},x,y)){dashTab(-1);return true;}if(contains({437,28,190,48},x,y)){dashTab(1);return true;}}
+  if(screen<=1){if(contains({310,28,144,48},x,y)){dashTab(-1);return true;}if(contains({462,28,190,48},x,y)){dashTab(1);return true;}}
   if(screen==0){for(int i=0;i<6;i++)if(contains(mainTile(i),x,y)){dashIndex=i;dashActivate();return true;}if(contains(heroRect(),x,y)){Entry e;if(lastEntry(e)){auto a=slides(e);auto q=heroRect();for(int i=0;i<int(a.size());i++){int cx=q.x+q.w-26-(int(a.size())-1-i)*20;if(contains({cx-10,q.y+q.h-36,20,24},x,y)){slide=i;slideTime=std::chrono::steady_clock::now();dirty=true;return true;}}}dashIndex=6;dashActivate();return true;}}
   if(screen==1){auto t=settingTiles();for(int i=0;i<int(t.size());i++)if(contains(t[i].rect,x,y)){dashIndex=i;dashActivate();return true;}}
   if(screen==2){for(int i=0;i<consoleCount;i++)if(contains(consoleTile(i),x,y)){dashIndex=i;dashActivate();return true;}}
@@ -436,30 +474,34 @@ bool dashEvent(const SDL_Event& e){
 }
 void dashDraw(){
  hzBackground(r);
- fill(r,{48,29,12,12},hzLime);fill(r,{62,43,12,12},hzLime);fill(r,{48,57,12,12},hzLime);
- txt(r,medium.p,"RetroLinux",83,36,hzText);
+ brand(48,26,40);
+ txt(r,medium.p,"RetroLinux R11",98,36,hzText);
  if(screen<=1){
-  tile({285,28,144,48},"Início",screen==0);
-  tile({437,28,190,48},"Configurações",screen==1);
+  tile({310,28,144,48},"Início",screen==0);
+  tile({462,28,190,48},"Configurações",screen==1);
  }
- txt(r,small.p,"Perfil: "+profileName(),915,31,hzText,317);
- txt(r,small.p,pads.empty()?"Teclado / mouse":"Controle conectado",915,57,hzMuted,317);
+ avatar(activeProfile,885,25,48);txt(r,small.p,profileName(),945,31,hzText,285);
+ txt(r,small.p,pads.empty()?"Teclado / mouse":"Controle conectado",945,57,hzMuted,280);
  if(screen==0){
   const char* labels[]={"Jogos","Emuladores","Conquistas","Perfis","Arquivos","Navegador"};
   for(int i=0;i<6;i++)tile(mainTile(i),labels[i],dashIndex==i);
   auto q=heroRect();fill(r,q,hzPanel);
   Entry e;
   if(lastEntry(e)){
-   auto imgs=slides(e);if(imgs!=heroSlides){heroSlides=imgs;slide=0;slideTime=std::chrono::steady_clock::now();}if(!imgs.empty()){slide%=int(imgs.size());if(!drawPicture(imgs[slide],{q.x+12,q.y+12,q.w-24,q.h-105}))mediaGlyph(r,q.x+345,q.y+90,200,e.console,systems[e.console].accent);}
-   else mediaGlyph(r,q.x+345,q.y+90,200,e.console,systems[e.console].accent);
-   fill(r,{q.x,q.y+q.h-93,q.w,93},{17,32,33,255});
-   txt(r,small.p,"Último jogo  •  "+systems[e.console].name,q.x+22,q.y+q.h-80,hzMuted,q.w-44);
-   txt(r,big.p,e.file.stem().string(),q.x+22,q.y+q.h-54,hzText,q.w-170);
-   for(int i=0;i<int(imgs.size());i++)circle(r,q.x+q.w-26-(int(imgs.size())-1-i)*20,q.y+q.h-25,i==slide?6:4,i==slide?hzLime:hzMuted);
+   auto imgs=slides(e);if(imgs!=heroSlides){heroSlides=imgs;slide=0;slideTime=std::chrono::steady_clock::now();}if(!imgs.empty()){slide%=int(imgs.size());if(!drawPicture(imgs[slide],{q.x+12,q.y+12,q.w-24,q.h-105}))mediaGlyph(r,q.x+260,q.y+65,160,e.console,systems[e.console].accent);}
+   else mediaGlyph(r,q.x+260,q.y+65,160,e.console,systems[e.console].accent);
+   if(fadeStart&&!fadeImage.empty()){
+    auto p=pictures.find(fadeImage.string());
+    if(p!=pictures.end()&&p->second.texture){auto t=p->second.texture;auto alpha=Uint8(255*(1-std::min(1.0,double(millis()-fadeStart)/400.0)));SDL_SetTextureBlendMode(t,SDL_BLENDMODE_BLEND);SDL_SetTextureAlphaMod(t,alpha);drawPicture(fadeImage,{q.x+12,q.y+12,q.w-24,q.h-105});SDL_SetTextureAlphaMod(t,255);}
+   }
+   fill(r,{q.x,q.y+q.h-93,q.w,93},rlDark);
+   txt(r,small.p,"Último jogo  •  "+systems[e.console].name,q.x+22,q.y+q.h-80,rlWhite,q.w-44);
+   txt(r,big.p,e.file.stem().string(),q.x+22,q.y+q.h-54,rlWhite,q.w-170);
+   for(int i=0;i<int(imgs.size());i++)circle(r,q.x+q.w-26-(int(imgs.size())-1-i)*20,q.y+q.h-25,i==slide?6:4,i==slide?hzLime:rlWhite);
   }else{
-   mediaGlyph(r,q.x+360,q.y+68,170,5,hzLime);
-   txt(r,big.p,"Seu próximo jogo",q.x+45,q.y+280,hzText);
-   txt(r,medium.p,"Abra a biblioteca para começar a jogar.",q.x+45,q.y+336,hzMuted,q.w-90);
+   mediaGlyph(r,q.x+265,q.y+45,140,5,hzLime);
+   txt(r,big.p,"Seu próximo jogo",q.x+45,q.y+235,hzText);
+   txt(r,medium.p,"Abra a biblioteca para começar a jogar.",q.x+45,q.y+288,hzMuted,q.w-90);
   }
   if(dashIndex==6)outline(r,q,hzLime);
  }else if(screen==1){
@@ -467,8 +509,9 @@ void dashDraw(){
   auto t=settingTiles();for(int i=0;i<int(t.size());i++)tile(t[i].rect,t[i].label,dashIndex==i);
  }else if(screen==2){
   txt(r,big.p,"Emuladores",48,108,hzText);
-  for(int i=0;i<consoleCount;i++){auto q=consoleTile(i);fill(r,q,hzPanel);fill(r,{q.x,q.y,q.w,6},systems[i].accent);mediaGlyph(r,q.x+95,q.y+25,94,i,systems[i].accent);
-   txt(r,medium.p,systems[i].name,q.x+15,q.y+130,hzText,q.w-30);txt(r,small.p,systems[i].sub,q.x+15,q.y+171,hzMuted,q.w-30);if(i==dashIndex)outline(r,q,hzLime);}
+  for(int i=0;i<consoleCount;i++){auto q=consoleTile(i);fill(r,q,i==dashIndex?hzLime:rlGreen);mediaGlyph(r,q.x+q.w/2-47,q.y+20,94,i,rlGreen);
+   auto color=i==dashIndex?rlDark:rlWhite;txt(r,medium.p,systems[i].name,q.x+15,q.y+130,color,q.w-30);int count=std::count_if(library.begin(),library.end(),[&](auto&e){return e.console==i;});txt(r,small.p,std::to_string(count)+" jogos",q.x+15,q.y+171,color,q.w-30);if(i==dashIndex)outline(r,q,rlGreen);}
+
  }else if(screen==3){
   txt(r,big.p,libFilter<0?"Todos os jogos":systems[libFilter].name,48,104,hzText,855);
   tile({920,104,145,42},"Lista",libMode==0);tile({1075,104,157,42},"Capas",libMode==1);
@@ -479,7 +522,7 @@ void dashDraw(){
   else if(!libMode){
    for(int i=libOffset;i<std::min(libOffset+7,int(visible.size()));i++){
     auto q=libraryRow(i-libOffset);auto&e=visible[i];bool cur=i==dashIndex&&toolbar<0;
-    fill(r,q,cur?hzLime:hzPanel);txt(r,small.p,(favorites.count(e.key)?"★ ":"")+e.file.stem().string(),q.x+12,q.y+14,cur?hzBg:hzText,q.w-135);txt(r,small.p,systems[e.console].folder,q.x+q.w-110,q.y+14,cur?hzBg:hzMuted,100);
+    fill(r,q,cur?hzLime:hzPanel);txt(r,small.p,(favorites.count(e.key)?"★ ":"")+e.file.stem().string(),q.x+12,q.y+14,hzText,q.w-135);txt(r,small.p,systems[e.console].folder,q.x+q.w-110,q.y+14,hzMuted,100);
    }
    auto&e=visible[dashIndex];auto rec=record(e);fill(r,{714,215,518,416},hzPanel);
    if(!drawPicture(art(e,"Capas"),{734,225,478,222})&&!drawPicture(art(e,"Artes"),{734,225,478,222}))mediaGlyph(r,890,244,156,e.console,systems[e.console].accent);
@@ -508,18 +551,15 @@ void dashDraw(){
   txt(r,big.p,"Perfis",48,108,hzText);int begin=(dashIndex/8)*8;
   for(int i=begin;i<std::min(begin+8,int(profiles.size())+1);i++){
    auto q=profileTile(i-begin);fill(r,q,hzPanel);bool create=i==int(profiles.size());
-   circle(r,q.x+q.w/2,q.y+74,43,create?hzEdge:hzLime);
-   string name=create?"Criar perfil":profiles[i].name;
-   string initials=create?"+":"";
-   if(!create){size_t n=1;unsigned char c=name[0];if(c>=0xf0)n=4;else if(c>=0xe0)n=3;else if(c>=0xc0)n=2;initials=name.substr(0,n);}
-   txt(r,big.p,initials,q.x+q.w/2-13,q.y+50,hzBg,65);
+   string name=create?"Gerenciar perfis":profiles[i].name;
+   if(create)txt(r,big.p,"+",q.x+q.w/2-12,q.y+42,hzText);else avatar(profiles[i].id,q.x+q.w/2-48,q.y+20,96);
    txt(r,medium.p,name,q.x+15,q.y+132,hzText,q.w-30);
-   if(!create&&profiles[i].id==activeProfile)txt(r,small.p,"Perfil ativo",q.x+15,q.y+169,hzLime);
+   if(!create&&profiles[i].id==activeProfile){long long seconds=0;for(auto& record:history)seconds+=record.second.seconds;txt(r,small.p,"Ativo • "+std::to_string(seconds/60)+" min",q.x+15,q.y+169,rlGreen);}
    if(i==dashIndex)outline(r,q,hzLime);
   }
  }
  line(r,48,650,1232,650,hzEdge);
- if(!status.empty())txt(r,small.p,status,48,627,{255,171,133,255},1180);
+ if(!status.empty())txt(r,small.p,status,48,627,{153,54,24,255},1180);
  string hint=screen<=1?"LB / Q   RB / E: trocar página   •   A / Enter: abrir   •   Start + Select / F8: perfis   •   Start / F10: energia":screen==3?"B / Esc: voltar   •   A / Enter: abrir   •   LB / RB: lista / capas   •   X / F: favoritos   •   Y / F5: atualizar":"B / Esc: voltar   •   A / Enter: abrir   •   Start + Select / F8: perfis";
  txt(r,small.p,hint,48,675,hzMuted,1180);
 }

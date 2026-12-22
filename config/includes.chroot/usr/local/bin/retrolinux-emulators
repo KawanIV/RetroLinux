@@ -153,11 +153,30 @@ def launch_tracked(system, game):
              auto_save=profiles.settings(cfg).get("savestate_auto_save")=="true",performance=performance.mode,performance_override=bool(performance.values),
              video=profiles.settings(cfg).get("video_driver","auto"),audio=profiles.settings(cfg).get("audio_driver","auto"))
     guard=game_guard()
+    quick=None;quick_tmp=None;quick_enabled=False;request=None
+    try:
+        from retrolinux_ui import preferences
+        if os.environ.get("DISPLAY") and preferences(pid)["quick"]=="1":
+            import tempfile
+            quick_tmp=tempfile.TemporaryDirectory(prefix="retrolinux-quick-")
+            quick_cfg=Path(quick_tmp.name)/"Quick.cfg";request=Path(quick_tmp.name)/"profile"
+            profiles.atomic(quick_cfg,'stdin_cmd_enable = "true"\nnetwork_cmd_enable = "false"\nconfig_save_on_exit = "false"\npause_nonactive = "false"\n')
+            if "--appendconfig" in cfg_args:
+                idx=cfg_args.index("--appendconfig")+1;cfg_args[idx]+="|"+str(quick_cfg)
+            else:cfg_args=cfg_args[:3]+["--appendconfig",str(quick_cfg)]+cfg_args[3:]
+            quick_enabled=True
+    except (OSError,ValueError):pass
     try:
         # Do not redirect unfiltered RetroArch logs into persistent diagnostics (credentials).
         detailed=(diag.root()/".detalhado").exists()
         if detailed:cfg_args=cfg_args[:1]+["--verbose"]+cfg_args[1:]
-        proc=subprocess.Popen(cfg_args,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+        options={"stdin":subprocess.PIPE} if quick_enabled else {}
+        proc=subprocess.Popen(cfg_args,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,**options)
+        if quick_enabled:
+            try:
+                fd=proc.stdin.fileno()
+                quick=subprocess.Popen(["/usr/local/bin/retrolinux-quick",str(fd),str(proc.pid),str(request)],pass_fds=(fd,),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            except OSError:diag.log("emuladores","menu_rapido_indisponivel",True)
         capture.start(proc)
         def collect():
             counts={};video_seen=False
@@ -201,6 +220,15 @@ def launch_tracked(system, game):
                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 except OSError: diag.log("artes","worker_indisponivel")
     finally:
+        if quick is not None and quick.poll() is None:
+            quick.terminate()
+            try:quick.wait(timeout=2)
+            except subprocess.TimeoutExpired:quick.kill();quick.wait()
+        if quick_tmp is not None:
+            if request and request.is_file() and 'result' in locals() and result.returncode==0:
+                try:profiles.select(profiles.read(request))
+                except (OSError,ValueError):diag.log("emuladores","troca_perfil_falhou",True)
+            quick_tmp.cleanup()
         capture.close();performance.close()
         if guard:guard.close()
     return result.returncode
@@ -210,6 +238,8 @@ def show():
     import gi
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gtk
+    from retrolinux_ui import style
+    style()
     saved = read_choices(config_path())
     dialog = Gtk.Dialog(title="Emuladores — RetroLinux")
     dialog.set_default_size(680, 430)

@@ -112,3 +112,9 @@ Não testados: montagem ISO, boot BIOS/UEFI, login automático, sessão gráfica
 
 ## R10.3
 - 33 testes Python aprovados, teste sintático C++ com declarações substitutas e scripts shell de regressão. Validação real da ISO/SDL, perfil de desempenho e benchmark no equipamento alvo pendente.
+
+## R11 — integração
+- Regressões Python existentes e quatro testes novos executados.
+- Regressões shell de sessão, login, tema, verificador Live (mock), supervisor e SquashFS (mock) executadas.
+- C++: análise sintática com declarações SDL auxiliares; não equivale a compilar e executar com SDL real.
+- ISO não compilada neste ambiente. Build Debian/Docker, smoke-test SDL, GTK, menu rápido e medições em hardware são pendentes.

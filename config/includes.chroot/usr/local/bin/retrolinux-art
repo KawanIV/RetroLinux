@@ -54,7 +54,7 @@ def fetch(url, limit):
         if time.monotonic()>=deadline:return None,"jogo_em_execucao"
         time.sleep(0.5)
     try:
-        with urlopen(Request(url,headers={"User-Agent":"RetroLinux/0.1-R10.3"}),timeout=8) as response:
+        with urlopen(Request(url,headers={"User-Agent":"RetroLinux/0.1-R11"}),timeout=8) as response:
             data=response.read(limit+1)
         return (data,"ok") if len(data)<=limit else (None,"limite")
     except urllib.error.HTTPError as e:
@@ -172,8 +172,8 @@ def _download(system, game, force=False):
         while idx<len(names):
             label="".join("_" if c in '&*/:`<>?\\|' else c for c in names[idx]);idx+=1
             console=quote(SYSTEMS[system],safe=""); image=quote(label+".png",safe="")
-            urls=["https://thumbnails.libretro.com/"+console+"/"+kind+"/"+image,
-                  "https://raw.githubusercontent.com/libretro-thumbnails/"+quote(SYSTEMS[system].replace(" ","_"),safe="")+"/master/"+kind+"/"+image]
+            urls=["https://raw.githubusercontent.com/libretro-thumbnails/"+quote(SYSTEMS[system].replace(" ","_"),safe="")+"/master/"+kind+"/"+image,
+                  "https://thumbnails.libretro.com/"+console+"/"+kind+"/"+image]
             data=None
             for url in urls:
                 data,status=fetch(url,LIMIT)
@@ -215,6 +215,8 @@ def show():
     import gi
     gi.require_version("Gtk","3.0")
     from gi.repository import Gtk, GLib
+    from retrolinux_ui import style
+    style()
     import threading
     import subprocess
     d=Gtk.Dialog(title="Biblioteca e artes — RetroLinux")

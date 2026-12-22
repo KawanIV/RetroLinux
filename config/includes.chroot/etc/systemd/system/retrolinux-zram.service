@@ -1,6 +1,6 @@
 [Unit]
-Description=RetroLinux compressed swap (opt-in)
-ConditionKernelCommandLine=retrolinux.zram=1
+Description=RetroLinux compressed swap (low-memory)
+ConditionKernelCommandLine=!retrolinux.zram=0
 After=systemd-modules-load.service
 [Service]
 Type=oneshot

@@ -63,6 +63,8 @@ def show():
     import gi
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gtk
+    from retrolinux_ui import style
+    style()
 
     path = config_path()
     dialog = Gtk.Dialog(title="Retomar jogos — RetroLinux")

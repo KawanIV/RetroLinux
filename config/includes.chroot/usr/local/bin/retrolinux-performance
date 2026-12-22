@@ -7,6 +7,8 @@ def main():
     import gi
     gi.require_version("Gtk","3.0")
     from gi.repository import Gtk
+    from retrolinux_ui import style
+    style()
     d=Gtk.Dialog(title="Desempenho — RetroLinux")
     d.set_default_size(610,340)
     d.add_buttons("Voltar",Gtk.ResponseType.CANCEL,"Salvar",Gtk.ResponseType.OK)

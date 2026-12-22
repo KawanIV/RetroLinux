@@ -215,3 +215,11 @@ def backup_config(cfg):
     if valid_ra_config(text):
         backup=cfg.with_name(cfg.name+".retrolinux-backup")
         if read(backup)!=text:atomic(backup,text+"\n")
+
+def visitor():
+    pid=read(base()/"visitor")
+    if valid(pid) and pid!="default" and (profile(pid)/"name").is_file():
+        select(pid);return pid
+    pid=create("Visitante")
+    atomic(base()/"visitor",pid+"\n")
+    return pid

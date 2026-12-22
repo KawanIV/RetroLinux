@@ -50,7 +50,7 @@ def cpu_info():
 
 
 def report():
-    yield "RetroLinux R10.3 — Hardware e drivers\n\n"
+    yield "RetroLinux R11 — Hardware e drivers\n\n"
     yield "Processador\n" + cpu_info() + "\n\n"
     for title, args, seconds in PROBES:
         yield title + "\n"
@@ -61,6 +61,8 @@ def show():
     import gi
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gtk, GLib
+    from retrolinux_ui import style
+    style()
     window = Gtk.Window(title="Hardware e drivers — RetroLinux")
     window.set_default_size(800, 620)
     window.set_position(Gtk.WindowPosition.CENTER)

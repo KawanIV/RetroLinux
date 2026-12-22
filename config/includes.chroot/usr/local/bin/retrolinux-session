@@ -69,6 +69,10 @@ if command -v dbus-update-activation-environment >/dev/null; then
 fi
 openbox --sm-disable &
 wm=$!
+# Give the window manager a bounded opportunity to publish its EWMH root property.
+if command -v xprop >/dev/null && [ -n "${DISPLAY:-}" ]; then
+  timeout 2s sh -c 'until xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q "window id"; do sleep 0.1; done' || true
+fi
 trap 'kill "$wm" 2>/dev/null || true' EXIT
 lxpolkit &
 (timeout 8s pulseaudio --start || true) &

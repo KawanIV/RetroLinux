@@ -2,13 +2,15 @@
 set -eu
 # Only create a device when no swap is already active.
 [ "$(wc -l < /proc/swaps)" -eq 1 ] || exit 0
-modprobe zram || exit 0
+modprobe zram || { echo "RetroLinux: módulo zram indisponível"; exit 0; }
 ram=$(awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo)
+case " $(cat /proc/cmdline) " in *" retrolinux.zram=1 "*) ;; *) [ "$ram" -le 2048 ] || exit 0 ;; esac
 size=$((ram / 2))
 [ "$size" -le 512 ] || size=512
 [ "$size" -ge 64 ] || exit 0
-device=$(zramctl --find --size "${size}M" --algorithm lz4) || exit 0
+device=$(zramctl --find --size "${size}M" --algorithm lz4) || { echo "RetroLinux: não foi possível configurar zram"; exit 0; }
 if ! mkswap "$device" || ! swapon --priority 100 "$device"; then
+    echo "RetroLinux: falha ao ativar swap zram"
     zramctl --reset "$device" || true
     exit 0
 fi

@@ -1,29 +1,71 @@
 #!/usr/bin/python3
-import sys
-from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import retrolinux_profiles as p
 import gi
 gi.require_version("Gtk","3.0")
 from gi.repository import Gtk
-d=Gtk.Dialog(title="Novo perfil — RetroLinux")
-d.set_default_size(450,180)
-d.add_buttons("Cancelar",Gtk.ResponseType.CANCEL,"Criar",Gtk.ResponseType.OK)
-box=d.get_content_area()
-box.set_border_width(20)
-box.set_spacing(12)
-box.add(Gtk.Label(label="Nome do jogador"))
-entry=Gtk.Entry()
-entry.set_max_length(32)
-box.add(entry)
-box.add(Gtk.Label(label="Jogos compartilhados; progresso e conquistas separados."))
-d.show_all()
-while d.run()==Gtk.ResponseType.OK:
-    try:
-        p.create(entry.get_text())
-        break
+import retrolinux_profiles as p
+import retrolinux_ui as ui
+import time
+ui.style()
+d=Gtk.Dialog(title="Perfis — RetroLinux")
+d.set_default_size(540,470);d.set_position(Gtk.WindowPosition.CENTER)
+d.add_buttons("Voltar",Gtk.ResponseType.CLOSE)
+box=d.get_content_area();box.set_border_width(18);box.set_spacing(10)
+combo=Gtk.ComboBoxText();box.add(combo)
+name=Gtk.Entry();name.set_max_length(32);name.set_placeholder_text("Nome do jogador");box.add(name)
+avatar=Gtk.DrawingArea();avatar.set_size_request(96,96);box.add(avatar)
+grid=Gtk.Grid(column_spacing=12,row_spacing=6);box.add(grid)
+values=[]
+for i,label in enumerate(("Pele","Cor do cabelo","Corte","Roupa","Óculos")):
+    grid.attach(Gtk.Label(label=label,xalign=0),0,i,1,1)
+    c=Gtk.ComboBoxText()
+    for n in range(6 if i in (0,1,3) else 2):c.append(str(n),str(n+1) if i!=4 else ("Sem" if n==0 else "Com"))
+    c.set_active(0);grid.attach(c,1,i,1,1);values.append(c);c.connect("changed",lambda *_:avatar.queue_draw())
+def draw(_w,cr):
+    v=[max(0,c.get_active()) for c in values];skins=["eeb882","b3774f","71492f","ffd7ad","cd9166","905c3a"];colors=["34781e","37579a","963e4a","553778","eca030","374148"]
+    def pixel(x,y,w,h,c):
+        cr.set_source_rgb(*(int(c[k:k+2],16)/255 for k in (0,2,4)));cr.rectangle(8*x+8,8*y,8*w,8*h);cr.fill()
+    pixel(2,1,8,7,skins[v[0]]);pixel(2,0,8,3,colors[v[1]])
+    if v[2]:pixel(1,2,2,5,colors[v[1]])
+    for x in (4,7):pixel(x,4,1,1,"192d23")
+    pixel(5,6,2,1,"192d23");pixel(1,8,10,4,colors[v[3]])
+    if v[4]:
+        pixel(3,3,6,1,"192d23");pixel(3,4,2,2,"192d23");pixel(7,4,2,2,"192d23")
+avatar.connect("draw",draw)
+def refresh():
+    combo.remove_all()
+    for pid in ["default"]+[x.name for x in sorted((p.base()/"profiles").glob("*")) if x.name!="default" and p.valid(x.name) and (x/"name").is_file()]:
+        combo.append(pid,p.read(p.profile(pid)/"name","Jogador"))
+    combo.set_active_id(p.active())
+def selected(*_):
+    pid=combo.get_active_id()
+    if not pid:return
+    name.set_text(p.read(p.profile(pid)/"name","Jogador"))
+    raw=p.read(p.profile(pid)/"avatar").split()
+    for i,c in enumerate(values):
+        try:c.set_active(max(0,min(5 if i in (0,1,3) else 1,int(raw[i]))))
+        except (ValueError,IndexError):c.set_active(0)
+combo.connect("changed",selected)
+def perform(fn):
+    try:fn()
     except (OSError,ValueError) as e:
-        m=Gtk.MessageDialog(transient_for=d,modal=True,message_type=Gtk.MessageType.ERROR,buttons=Gtk.ButtonsType.OK,text=str(e))
-        m.run()
-        m.destroy()
-d.destroy()
+        m=Gtk.MessageDialog(transient_for=d,message_type=Gtk.MessageType.ERROR,buttons=Gtk.ButtonsType.OK,text=str(e));m.run();m.destroy()
+def save():
+    pid=combo.get_active_id()
+    if not pid:return
+    text=name.get_text().strip()
+    if not text or any(ord(c)<32 for c in text):raise ValueError("Informe um nome válido.")
+    p.atomic(p.profile(pid)/"name",text+"\n");p.atomic(p.profile(pid)/"avatar"," ".join(str(max(0,c.get_active())) for c in values)+"\n")
+    p.select(pid);refresh()
+def remove():
+    pid=combo.get_active_id()
+    if not pid or pid=="default":raise ValueError("O perfil padrão não pode ser removido.")
+    m=Gtk.MessageDialog(transient_for=d,message_type=Gtk.MessageType.QUESTION,buttons=Gtk.ButtonsType.OK_CANCEL,text="Remover perfil da lista? Os saves serão preservados em Perfis.")
+    ok=m.run()==Gtk.ResponseType.OK;m.destroy()
+    if not ok:return
+    dest=p.base()/"archived-profiles";dest.mkdir(mode=0o700,parents=True,exist_ok=True)
+    if p.active()==pid:p.select("default")
+    p.profile(pid).rename(dest/(pid+"-"+str(time.time_ns())));refresh()
+buttons=Gtk.Box(spacing=8);box.add(buttons)
+for label,fn in [("Novo",lambda:(p.create(name.get_text()),refresh())),("Visitante",lambda:(p.visitor(),refresh())),("Salvar / usar",save),("Remover",remove)]:
+    b=Gtk.Button(label=label);buttons.pack_start(b,True,True,0);b.connect("clicked",lambda _,fn=fn:perform(fn))
+refresh();d.show_all();d.run();d.destroy()

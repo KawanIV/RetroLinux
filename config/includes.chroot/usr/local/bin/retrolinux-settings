@@ -1,11 +1,12 @@
 #!/bin/sh
 while :; do
- set -- "Tema da interface" "Rede e Wi-Fi" "Bluetooth" "Volume e áudio" "Resolução de tela" "Emuladores" "RetroAchievements" "Retomar jogos" "Controles e RetroArch" "Diagnóstico" "Hardware e drivers" "Biblioteca e artes" "Desempenho"
+ set -- "Interface e personalização" "Tema da interface" "Rede e Wi-Fi" "Bluetooth" "Volume e áudio" "Resolução de tela" "Emuladores" "RetroAchievements" "Retomar jogos" "Controles e RetroArch" "Diagnóstico" "Hardware e drivers" "Biblioteca e artes" "Desempenho"
  if [ -e /run/live/medium/live/filesystem.squashfs ] && command -v calamares >/dev/null; then
    set -- "$@" "Instalar RetroLinux no computador"
  fi
  op=$(zenity --list --title="Configurações — RetroLinux" --width=540 --height=540 --column="Opção" "$@" 2>/dev/null) || exit 0
  case "$op" in
+ "Interface e personalização") retrolinux-personalizar ;;
  "Tema da interface") retrolinux-theme ;;
  "Rede e Wi-Fi") nm-connection-editor ;;
  "Bluetooth") blueman-manager ;;

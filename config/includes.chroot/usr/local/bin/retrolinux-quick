@@ -1,0 +1,130 @@
+#!/usr/bin/python3
+"""Experimental in-game overlay. Commands travel through a private inherited pipe."""
+import ctypes as C
+import os
+import sys
+from pathlib import Path
+import gi
+gi.require_version("Gtk","3.0")
+from gi.repository import Gtk,Gdk,GLib
+import retrolinux_profiles as p
+import retrolinux_ui as ui
+import retrolinux_log as diag
+fd=int(sys.argv[1]);pid=int(sys.argv[2]);request=Path(sys.argv[3])
+os.set_blocking(fd,False)
+ui.style()
+def send(cmd):
+    try:os.write(fd,(cmd+"\n").encode());return True
+    except OSError:return False
+# Commands are accepted only from this helper. No UDP listener is enabled.
+window=Gtk.Window(title="Menu rápido — RetroLinux")
+window.set_default_size(520,420);window.set_position(Gtk.WindowPosition.CENTER_ALWAYS)
+window.set_keep_above(True);window.set_decorated(False)
+box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8,margin=18);window.add(box)
+box.pack_start(Gtk.Label(label="RetroLinux R11 — Menu rápido"),False,False,0)
+box.pack_start(Gtk.Label(label=p.read(p.profile()/"name","Jogador")),False,False,0)
+buttons=[];current=0;opened=False
+hardcore=p.settings(p.retroarch_config()).get("cheevos_enable")=="true" and p.settings(p.retroarch_config()).get("cheevos_hardcore_mode_enable")=="true"
+def close():
+    global opened
+    if opened:
+        window.hide();opened=False;send("PAUSE_TOGGLE")
+def quit_game():
+    global opened
+    if send("QUIT"):
+        opened=False;window.hide();Gtk.main_quit()
+    else:request.unlink(missing_ok=True)
+def command(cmd):
+    # Resume before screenshot so the RetroArch framebuffer is unobstructed.
+    if cmd=="SCREENSHOT":close();GLib.timeout_add(180,lambda:(send(cmd),False)[1])
+    else:send(cmd)
+def switch():
+    d=Gtk.Dialog(title="Trocar jogador após sair",transient_for=window,modal=True)
+    d.add_buttons("Cancelar",Gtk.ResponseType.CANCEL,"Sair e trocar",Gtk.ResponseType.OK)
+    c=Gtk.ComboBoxText();c.append("default",p.read(p.profile("default")/"name","Jogador"))
+    for x in sorted((p.base()/"profiles").glob("*")):
+        if x.name!="default" and p.valid(x.name) and (x/"name").is_file():c.append(x.name,p.read(x/"name"))
+    c.set_active_id(p.active());d.get_content_area().add(c);d.show_all()
+    if d.run()==Gtk.ResponseType.OK and c.get_active_id():
+        p.atomic(request,c.get_active_id()+"\n");d.destroy();quit_game();return
+    d.destroy()
+def achievements():
+    d=Gtk.MessageDialog(transient_for=window,modal=True,message_type=Gtk.MessageType.INFO,buttons=Gtk.ButtonsType.OK,text="Conquistas do jogo")
+    d.format_secondary_text("A lista detalhada permanece no menu do RetroArch nesta versão. Consulte a conta no menu principal.");d.run();d.destroy()
+def add(label,fn,sensitive=True):
+    b=Gtk.Button(label=label);b.set_sensitive(sensitive);b.connect("clicked",lambda *_:fn());box.pack_start(b,False,False,0);buttons.append(b)
+add("Continuar jogando",close)
+add("Salvar estado (slot atual)",lambda:command("SAVE_STATE"),not hardcore)
+add("Carregar estado (slot atual)",lambda:command("LOAD_STATE"),not hardcore)
+add("Capturar imagem",lambda:command("SCREENSHOT"))
+add("Conquistas",achievements)
+add("Trocar de perfil",switch)
+add("Volume +",lambda:send("VOLUME_UP"));add("Volume −",lambda:send("VOLUME_DOWN"))
+add("Sair do jogo",quit_game)
+box.pack_start(Gtk.Label(label="A / Enter: selecionar   •   B / Esc: voltar"),False,False,0)
+def move(delta):
+    global current
+    for _ in buttons:
+        current=(current+delta)%len(buttons)
+        if buttons[current].get_sensitive():break
+    buttons[current].grab_focus()
+def toggle():
+    global opened,current
+    if opened:close();return
+    if not send("PAUSE_TOGGLE"):return
+    opened=True;window.show_all();window.present();current=0;buttons[0].grab_focus()
+    diag.log("emuladores","menu_rapido_aberto")
+def keyboard(_w,e):
+    if e.keyval==Gdk.KEY_Escape:close();return True
+    if e.keyval==Gdk.KEY_Up:move(-1);return True
+    if e.keyval==Gdk.KEY_Down:move(1);return True
+    return False
+window.connect("key-press-event",keyboard);window.connect("delete-event",lambda *_:(close(),True)[1])
+# XQueryKeymap observes F9 without grabbing the keyboard from RetroArch.
+x=C.CDLL("libX11.so.6");x.XOpenDisplay.restype=C.c_void_p;x.XOpenDisplay.argtypes=[C.c_char_p]
+display=x.XOpenDisplay(None);x.XKeysymToKeycode.argtypes=[C.c_void_p,C.c_ulong];x.XKeysymToKeycode.restype=C.c_ubyte
+x.XQueryKeymap.argtypes=[C.c_void_p,C.c_void_p];x.XCloseDisplay.argtypes=[C.c_void_p]
+key=x.XKeysymToKeycode(display,0xffc6) if display else 0;oldkey=False
+# SDL game controller mapping avoids assuming physical button numbers.
+sdl=C.CDLL("libSDL2-2.0.so.0");sdl.SDL_Init.argtypes=[C.c_uint];sdl.SDL_SetHint.argtypes=[C.c_char_p,C.c_char_p]
+sdl.SDL_SetHint(b"SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS",b"1")
+sdl.SDL_GameControllerOpen.restype=C.c_void_p
+sdl.SDL_GameControllerGetButton.argtypes=[C.c_void_p,C.c_int];sdl.SDL_GameControllerGetButton.restype=C.c_ubyte
+sdl.SDL_GameControllerClose.argtypes=[C.c_void_p]
+pads=[]
+if sdl.SDL_Init(0x2000)==0:
+    for i in range(sdl.SDL_NumJoysticks()):
+        if sdl.SDL_IsGameController(i):
+            c=sdl.SDL_GameControllerOpen(i)
+            if c:pads.append(c)
+previous=set()
+def poll():
+    global oldkey,previous
+    try:os.kill(pid,0)
+    except OSError:Gtk.main_quit();return False
+    if display and key:
+        keys=(C.c_ubyte*32)();x.XQueryKeymap(display,keys);down=bool(keys[key//8]&(1<<(key%8)))
+        if down and not oldkey:toggle()
+        oldkey=down
+    sdl.SDL_GameControllerUpdate()
+    state=set()
+    for i,c in enumerate(pads):
+        pressed={b for b in (0,1,4,6,11,12) if sdl.SDL_GameControllerGetButton(c,b)}
+        if 4 in pressed and 6 in pressed:state.add((i,99))
+        for b in (0,1,11,12):
+            if b in pressed:state.add((i,b))
+    for _,b in state-previous:
+        if b==99:toggle()
+        elif opened:
+            if b==0:buttons[current].clicked()
+            elif b==1:close()
+            elif b==11:move(-1)
+            elif b==12:move(1)
+    previous=state;return True
+GLib.timeout_add(60,poll)
+try:Gtk.main()
+finally:
+    if opened:send("PAUSE_TOGGLE")
+    for c in pads:sdl.SDL_GameControllerClose(c)
+    sdl.SDL_Quit()
+    if display:x.XCloseDisplay(display)

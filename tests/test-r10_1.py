@@ -32,7 +32,7 @@ class R101(unittest.TestCase):
             urls=[]
             def fetch(url,limit):
                 urls.append(url)
-                if "raw.githubusercontent.com/libretro-thumbnails/" in url:return PNG,"ok"
+                if "thumbnails.libretro.com/" in url:return PNG,"ok"
                 return None,"http_404"
             with patch.object(art,"fetch",side_effect=fetch):
                 self.assertEqual(art.download("NES",game,force=True),3)

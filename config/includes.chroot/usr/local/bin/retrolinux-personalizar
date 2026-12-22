@@ -1,0 +1,42 @@
+#!/usr/bin/python3
+import gi
+gi.require_version("Gtk","3.0")
+from gi.repository import Gtk
+import retrolinux_ui as ui
+import retrolinux_profiles as p
+ui.style()
+d=Gtk.Dialog(title="Interface e personalização — RetroLinux R11")
+d.set_default_size(560,440);d.set_position(Gtk.WindowPosition.CENTER)
+d.add_buttons("Padrão",1,"Cancelar",Gtk.ResponseType.CANCEL,"Salvar",Gtk.ResponseType.OK)
+grid=Gtk.Grid(column_spacing=20,row_spacing=12,margin=20);d.get_content_area().add(grid)
+def combo(row,label,options,current):
+    grid.attach(Gtk.Label(label=label,xalign=0),0,row,1,1)
+    c=Gtk.ComboBoxText()
+    for k,v in options:c.append(k,v)
+    c.set_active_id(current);grid.attach(c,1,row,1,1);return c
+theme=combo(0,"Tema",[("horizonte","RetroLinux R11"),("classic","Clássico")],p.read(p.base()/"theme","horizonte"))
+mode=combo(1,"Modo da interface",[("auto","Automático"),("full","Completo (até 60 FPS)"),("light","Leve (até 30 FPS)"),("max","Desempenho máximo")],p.read(p.base()/"ui-mode","auto"))
+prefs=ui.preferences()
+checks={}
+for row,k,label in [(2,"boot","Animação de inicialização"),(3,"slides","Slideshow automático"),(5,"sounds","Sons da interface"),(7,"notifications","Notificações"),(8,"quick","Menu rápido experimental (F9 / Start + Select)")]:
+    c=Gtk.CheckButton(label=label);c.set_active(prefs[k]=="1");grid.attach(c,0,row,2,1);checks[k]=c
+interval=Gtk.SpinButton.new_with_range(3,15,1);interval.set_value(int(prefs["interval"]))
+grid.attach(Gtk.Label(label="Segundos por imagem",xalign=0),0,4,1,1);grid.attach(interval,1,4,1,1)
+vol=Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,0,100,5);vol.set_value(int(prefs["volume"]));vol.set_hexpand(True)
+grid.attach(Gtk.Label(label="Volume da interface",xalign=0),0,6,1,1);grid.attach(vol,1,6,1,1)
+d.show_all()
+while True:
+    result=d.run()
+    if result==1:
+        theme.set_active_id("horizonte");mode.set_active_id("auto")
+        for k,c in checks.items():c.set_active(ui.DEFAULTS[k]=="1")
+        interval.set_value(6);vol.set_value(70);continue
+    if result==Gtk.ResponseType.OK:
+        try:
+            p.atomic(p.base()/"theme",(theme.get_active_id() or "horizonte")+"\n")
+            p.atomic(p.base()/"ui-mode",(mode.get_active_id() or "auto")+"\n")
+            ui.save({**{k:str(int(c.get_active())) for k,c in checks.items()},"interval":str(interval.get_value_as_int()),"volume":str(int(vol.get_value()))})
+        except OSError as exc:
+            m=Gtk.MessageDialog(transient_for=d,message_type=Gtk.MessageType.ERROR,buttons=Gtk.ButtonsType.OK,text=str(exc));m.run();m.destroy();continue
+    break
+d.destroy()

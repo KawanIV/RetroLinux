@@ -113,6 +113,8 @@ def run(menu):
     while not STOP:
         rd,wr=os.pipe2(os.O_NONBLOCK|os.O_CLOEXEC)
         env=os.environ.copy(); env["RETROLINUX_DIAG_FD"]=str(wr)
+        if failures and not safe:
+            env["RETROLINUX_WINDOW_MODE"]="legacy" if failures%2 else "borderless"
         if safe:
             env["RETROLINUX_FORCE_CLASSIC"]="1"
             env["RETROLINUX_WINDOW_MODE"]="legacy"
@@ -178,6 +180,13 @@ def run(menu):
             threshold=180 if mode=="boot" else 45
             if now-last>=threshold and not warned:
                 warned=True;diag.log("falhas","menu_sem_resposta",True,seconds=round(now-last),mode=mode,action=last_action)
+            # Recover earlier only for an observed startup stall; no game exists yet.
+            if mode=="boot" and now-start>=45 and len(descendants(proc.pid))==1:
+                diag.log("falhas","boot_timeout_r11",True,seconds=round(now-start),action=last_action)
+                proc.terminate()
+                try:proc.wait(timeout=4)
+                except subprocess.TimeoutExpired:proc.kill()
+                recovered=True;break
             # Never kill a menu with a child (including an emulator or installer).
             if now-last>=threshold+30 and may_recover(mode,now-last,len(descendants(proc.pid))):
                 diag.log("falhas","reiniciar_menu",True,mode=mode,action=last_action)
