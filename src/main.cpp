@@ -1,5 +1,6 @@
 #include <SDL.h>
 #include "telemetry.hpp"
+#include "avatars.hpp"
 #include <SDL_ttf.h>
 #include <SDL_image.h>
 #include <set>
@@ -72,7 +73,7 @@ std::vector<fs::path> games(const fs::path& root,const System& sys){
 }
 void fill(SDL_Renderer* r, SDL_Rect p,SDL_Color c){SDL_SetRenderDrawColor(r,c.r,c.g,c.b,c.a);SDL_RenderFillRect(r,&p);}
 void outline(SDL_Renderer* r, SDL_Rect p,SDL_Color c){SDL_SetRenderDrawColor(r,c.r,c.g,c.b,c.a);for(int i=0;i<3;i++){SDL_RenderDrawRect(r,&p);p.x++;p.y++;p.w-=2;p.h-=2;}}
-struct Font{TTF_Font* p; explicit Font(int sz):p(TTF_OpenFont("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",sz)){}~Font(){if(p)TTF_CloseFont(p);}};
+struct Font{TTF_Font* p; explicit Font(int sz,bool bold=false,bool italic=false):p(nullptr){const char* f=italic?"/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf":bold?"/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf":"/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf";p=TTF_OpenFont(f,sz);if(!p)p=TTF_OpenFont(bold?"/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf":"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",sz);}~Font(){if(p)TTF_CloseFont(p);}};
 struct TextImage{SDL_Texture* t;int w,h;uint64_t used;};
 using TextKey=std::tuple<TTF_Font*,string,uint32_t>;
 std::map<TextKey,TextImage> texts;
@@ -96,9 +97,9 @@ void txt(SDL_Renderer* r,TTF_Font* f,const string& s,int x,int y,SDL_Color c,int
  auto& im=it->second;im.used=++textClock;SDL_Rect dst{x,y,std::min(im.w,maxw),im.h},src{0,0,dst.w,dst.h};SDL_RenderCopy(r,im.t,&src,&dst);
 }
 // Horizonte: original console-inspired dashboard, no commercial dashboard assets.
-const SDL_Color hzBg{245,246,242,255}, hzPanel{225,232,222,255}, hzMuted{76,91,79,255},
-                hzLime{132,199,29,255}, hzText{35,45,39,255}, hzEdge{193,204,193,255}, rlGreen{53,120,18,255}, rlWhite{255,255,255,255}, rlDark{25,45,35,255};
-SDL_Color shade(SDL_Color c,int n){return {Uint8(int(c.r)*n/100),Uint8(int(c.g)*n/100),Uint8(int(c.b)*n/100),255};}
+const SDL_Color hzBg{245,246,250,255}, hzPanel{225,228,235,255}, hzMuted{82,88,96,255},
+                hzLime{132,204,0,255}, hzText{28,32,35,255}, hzEdge{190,195,204,255}, rlGreen{56,121,0,255}, rlWhite{255,255,255,255}, rlDark{25,45,35,255};
+SDL_Color shade(SDL_Color c,int n){return {Uint8(std::clamp(int(c.r)*n/100,0,255)),Uint8(std::clamp(int(c.g)*n/100,0,255)),Uint8(std::clamp(int(c.b)*n/100,0,255)),255};}
 void line(SDL_Renderer* r,int x1,int y1,int x2,int y2,SDL_Color c){
  SDL_SetRenderDrawColor(r,c.r,c.g,c.b,c.a);SDL_RenderDrawLine(r,x1,y1,x2,y2);
 }
@@ -107,11 +108,11 @@ void circle(SDL_Renderer* r,int x,int y,int rad,SDL_Color c){
  for(int cy=-rad;cy<=rad;cy++){int cx=0;while((cx+1)*(cx+1)+cy*cy<=rad*rad)++cx;SDL_RenderDrawLine(r,x-cx,y+cy,x+cx,y+cy);}
 }
 void hzBackground(SDL_Renderer* r){
- fill(r,{0,0,1280,720},hzBg);
- for(int i=0;i<18;i++)fill(r,{0,i*40,1280,40},{Uint8(250-i/2),Uint8(251-i/2),Uint8(248-i/3),255});
- fill(r,{0,0,1280,5},hzLime);
- line(r,48,99,1232,99,hzEdge);
+ for(int y=0;y<720;y+=12){double t=double(y)/720;fill(r,{0,y,1280,12},{Uint8(227+21*t),Uint8(229+20*t),Uint8(235+17*t),255});}
+ fill(r,{0,653,1280,67},{224,227,235,255});
 }
+#include "visuals.hpp"
+#include "sounds.hpp"
 SDL_Rect hzCard(int slot){return slot==0?SDL_Rect{48,205,278,245}:slot==1?SDL_Rect{346,172,588,311}:SDL_Rect{954,205,278,245};}
 SDL_Rect hzGameRow(int i){return {48,164+i*59,716,51};}
 // Deliberately stylised, original media glyphs: cartridge, disc or controller.
@@ -158,11 +159,11 @@ string readTheme(const fs::path& path){
  std::ifstream in(path);string value;in>>value;return value=="horizonte"?"horizonte":"classic";
 }
 struct Menu{
- SDL_Window* w; SDL_Renderer* r; SDL_Surface* canvas; SDL_Renderer* gpu=nullptr;SDL_Texture* gpuFrame=nullptr; bool frameOk=false; int frameFailures=0; bool fatalFrame=false; Font big{38}, medium{24}, small{17};
+ SDL_Window* w; SDL_Renderer* r; SDL_Surface* canvas; SDL_Renderer* gpu=nullptr;SDL_Texture* gpuFrame=nullptr; bool frameOk=false; int frameFailures=0; bool fatalFrame=false; Font big{38,true}, medium{24}, small{18}, nav{22}, logoFont{23,true,true}, labelFont{26}, compactFont{21}, titleFont{31,true};
  fs::path root,themeFile; string theme; int lastConsole=0; int home=0,system=-1,selected=0,offset=0; bool dirty=true,done=false,windowed=false,power=false; bool powerConfirm=false;
  string status; fs::path coverKey; SDL_Texture* cover=nullptr; int coverW=0,coverH=0; std::vector<fs::path> list; std::map<SDL_JoystickID,SDL_GameController*> pads; pid_t child=-1; int axis=0;
  Menu(SDL_Window* win,SDL_Renderer* ren,SDL_Surface* surface,fs::path p,bool winmode,fs::path preference):w(win),r(ren),canvas(surface),root(std::move(p)),themeFile(std::move(preference)),theme(readTheme(themeFile)),windowed(winmode){loadProfile();for(int i=0;i<SDL_NumJoysticks();i++)connect(i);}
- ~Menu(){if(audio)SDL_CloseAudioDevice(audio);endMotion();closePads();clearCover();clearPictures();clearTexts();}
+ ~Menu(){if(audio)SDL_CloseAudioDevice(audio);endMotion();closePads();clearCover();clearPictures();clearAvatarTextures();clearTexts();}
  #include "dashboard.hpp"
  void clearCover(){if(cover)SDL_DestroyTexture(cover);cover=nullptr;coverKey.clear();}
  bool drawCover(const fs::path& rom,SDL_Rect area){
@@ -287,9 +288,9 @@ struct Menu{
   if(power){
    SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_BLEND);fill(r,{0,0,1280,720},{10,20,14,155});SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_NONE);
    fill(r,{365,177,550,430},hzBg);fill(r,{365,177,550,82},hzPanel);
-   txt(r,medium.p,powerConfirm?"Confirmar operação":"Energia",400,204,hzText);
+   icon(r,"power",397,195,42,rlGreen,hzPanel);txt(r,medium.p,powerConfirm?"Confirmar operação":"Energia",456,204,hzText);
    const char* labels[]={"Voltar","Reiniciar","Desligar"};
-   for(int i=0;i<3;i++){auto q=powerRect(i);fill(r,q,selected==i?rlGreen:hzPanel);txt(r,medium.p,labels[i],q.x+22,q.y+17,selected==i?rlWhite:hzText);}
+   for(int i=0;i<3;i++){auto q=powerRect(i);fill(r,q,selected==i?rlGreen:hzPanel);icon(r,i==0?"back":i==1?"refresh":"power",q.x+18,q.y+12,40,selected==i?rlWhite:hzText,selected==i?rlGreen:hzPanel);txt(r,medium.p,labels[i],q.x+78,q.y+17,selected==i?rlWhite:hzText);}
    txt(r,small.p,powerConfirm?"A / Enter: confirmar   •   B / Esc: cancelar":"A / Enter: selecionar   •   B / Esc: voltar",400,560,hzMuted,490);
   }
   drawMotion();drawToast();
@@ -397,15 +398,20 @@ int main(int argc,char** argv){
   SDL_SetWindowSize(w,800,600);menu.dirty=true;menu.draw();if(!menu.frameOk)return 1;
   if(!previews.empty()){
    std::error_code err;fs::create_directories(previews,err);if(err)return 1;
-   for(const char* style:{"horizonte","classic"}){
-    menu.theme=style;menu.home=0;menu.system=-1;menu.screen=0;menu.dirty=true;menu.draw();if(!menu.frameOk)return 1;
-    if(SDL_SaveBMP(canvas,(previews/(string(style)+".bmp")).c_str())!=0)return 1;
-   }
-   menu.theme="horizonte";menu.screen=1;menu.dirty=true;menu.draw();if(!menu.frameOk||SDL_SaveBMP(canvas,(previews/"configuracoes.bmp").c_str())!=0)return 1;
-   menu.screen=3;menu.library={{0,root/"NES"/"Jogo de exemplo 01.nes","demo1"},{2,root/"SNES"/"Jogo de exemplo 02.sfc","demo2"}};
-   menu.libFilter=-1;menu.filterLibrary();menu.dirty=true;menu.draw();
-   if(!menu.frameOk||SDL_SaveBMP(canvas,(previews/"biblioteca.bmp").c_str())!=0)return 1;
-   menu.dashTab(1);menu.draw();if(!menu.frameOk||SDL_SaveBMP(canvas,(previews/"capas.bmp").c_str())!=0)return 1;
+   menu.previewData=true;menu.theme="horizonte";menu.scanLibrary();if(menu.scanTask.valid()){menu.scanTask.wait();menu.pollLibrary();}
+   auto save=[&](const char* name,int screen,int index=0){
+    menu.screen=screen;menu.dashIndex=index;menu.endMotion();
+    for(int i=0;i<24;i++){menu.dirty=true;menu.draw();if(!menu.frameOk)return false;if(!menu.pictureTask.valid())break;menu.pictureTask.wait();menu.pollPicture();}
+    return SDL_SaveBMP(canvas,(previews/(string(name)+".bmp")).c_str())==0;
+   };
+   if(!save("01-inicio",0)||!save("02-configuracoes",1)||!save("03-emuladores",2))return 1;
+   menu.libFilter=-1;menu.libMode=0;menu.libSort=1;menu.filterLibrary();
+   if(!save("04-biblioteca-lista",3))return 1;
+   menu.libMode=1;menu.libSort=0;menu.filterLibrary();if(!save("05-biblioteca-capas",3))return 1;
+   if(!save("06-perfis",5)||!save("07-conquistas",4))return 1;
+   menu.power=true;menu.selected=0;if(!save("08-energia",0))return 1;menu.power=false;
+   menu.theme="classic";menu.system=-1;menu.home=0;if(!save("09-classico",0))return 1;
+   menu.previewData=false;menu.clearPictures();menu.libMode=0;menu.libSort=0;
   }
   menu.theme="horizonte";menu.screen=0;menu.dashIndex=0;
   // Verify slideshow advances only after the next image is decoded, then cycles.
@@ -417,7 +423,7 @@ int main(int argc,char** argv){
   menu.tickDashboard();if(menu.slide!=0)return 1;
   menu.clearPictures();menu.heroSlides.clear();
   menu.dashMove(0,1);if(menu.dashIndex!=1)return 1;
-  menu.dashMove(1,0);if(menu.dashIndex!=6&&menu.dashIndex!=3)return 1;
+  menu.dashMove(1,0);if(menu.dashIndex!=4)return 1;
   menu.dashTab(1);if(menu.screen!=1)return 1;
   menu.draw();if(!menu.frameOk)return 1;
   menu.dashTab(-1);menu.dashIndex=1;menu.dashActivate();if(menu.screen!=2)return 1;

@@ -242,6 +242,8 @@ def show():
     style()
     saved = read_choices(config_path())
     dialog = Gtk.Dialog(title="Emuladores — RetroLinux")
+    from retrolinux_ui import decorate_dialog
+    decorate_dialog(dialog,"Emuladores")
     dialog.set_default_size(680, 430)
     dialog.set_position(Gtk.WindowPosition.CENTER)
     dialog.add_buttons("Cancelar", Gtk.ResponseType.CANCEL,
@@ -253,6 +255,7 @@ def show():
         label = Gtk.Label(label=heading, xalign=0)
         grid.attach(label, col, 0, 1, 1)
     combos = {}
+    missing = False
     for row, (system, (name, options)) in enumerate(SYSTEMS.items(), start=1):
         grid.attach(Gtk.Label(label=name, xalign=0), 0, row, 1, 1)
         combo = Gtk.ComboBoxText()
@@ -260,11 +263,20 @@ def show():
         for core, label in options:
             if core_path(core).is_file():
                 combo.append(core, label)
-        combo.set_active_id(saved[system])
+        if len(combo.get_model()) == 0:
+            combo.append("missing", "Núcleo não instalado")
+            combo.set_active(0)
+            combo.set_sensitive(False)
+            missing = True
+        else:
+            combo.set_active_id(saved[system])
         if combo.get_active_id() is None:
             combo.set_active(0)
         combos[system] = combo
         grid.attach(combo, 1, row, 1, 1)
+    if missing:
+        dialog.set_response_sensitive(Gtk.ResponseType.OK, False)
+        grid.attach(Gtk.Label(label="Há núcleos indisponíveis neste ambiente.", xalign=0), 0, len(SYSTEMS)+1, 2, 1)
     dialog.show_all()
     while dialog.run() == Gtk.ResponseType.OK:
         choices = {s: combo.get_active_id() for s, combo in combos.items()}

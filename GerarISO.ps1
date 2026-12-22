@@ -66,7 +66,7 @@ try {
 
     Write-Host '[4/4] Copiando ISO e conferindo SHA-256...'
     Invoke-Docker -DockerArguments @('cp',"${container}:/opt/retrolinux/dist/.",$outputDir)
-    $iso = Join-Path $outputDir 'RetroLinux-0.1-R11-amd64.iso'
+    $iso = Join-Path $outputDir 'RetroLinux-0.1-R11.1-amd64.iso'
     $checksum = "$iso.sha256"
     if (-not (Test-Path -LiteralPath $iso -PathType Leaf) -or -not (Test-Path -LiteralPath $checksum -PathType Leaf)) {
         throw 'A compilacao nao retornou a ISO e seu checksum.'

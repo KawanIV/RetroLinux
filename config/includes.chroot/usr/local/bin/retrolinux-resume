@@ -68,6 +68,8 @@ def show():
 
     path = config_path()
     dialog = Gtk.Dialog(title="Retomar jogos — RetroLinux")
+    from retrolinux_ui import decorate_dialog
+    decorate_dialog(dialog,"Retomar jogos")
     dialog.set_default_size(540, 260)
     dialog.set_position(Gtk.WindowPosition.CENTER)
     dialog.add_buttons("Cancelar", Gtk.ResponseType.CANCEL, "Salvar", Gtk.ResponseType.OK)

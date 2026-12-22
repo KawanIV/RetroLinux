@@ -82,6 +82,8 @@ def main():
     old = read_settings(text)
 
     dialog = Gtk.Dialog(title="RetroAchievements — RetroLinux")
+    from retrolinux_ui import decorate_dialog
+    decorate_dialog(dialog,"RetroAchievements")
     dialog.set_default_size(560, 345)
     dialog.set_position(Gtk.WindowPosition.CENTER)
     dialog.add_buttons("Desconectar", 1, "Cancelar", Gtk.ResponseType.CANCEL,

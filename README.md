@@ -1,6 +1,17 @@
-# RetroLinux 0.1 R11 — protótipo para computadores antigos
+# RetroLinux 0.1 R11.1 — protótipo para computadores antigos
 
 Distribuição Live baseada no Debian 13 (trixie), arquitetura x86-64/amd64, com uma sessão de jogos em tela cheia. O projeto é um gerador de ISO e não uma ISO previamente compilada. Não contém jogos, BIOS nem ferramentas para conseguir cópias não autorizadas.
+
+## R11.1 — acabamento visual
+
+- Layout de início, configurações, consoles, biblioteca, perfis e energia revisados conforme as capturas aprovadas. Canvas de 1280 × 720, renderização SDL por software, sem navegador embutido nem compositor novo.
+- Identidade original: mosaico verde, fundo claro, logo geométrica, ícones próprios e avatares pixelados. Tema Clássico preservado.
+- Diálogos GTK próprios e barras de aplicativos com a paleta da interface; o Firefox, PCManFM e o instalador mantêm suas interfaces nativas.
+- Seis sons originais sintetizados: navegação, seleção, retorno, troca de página, inicialização e notificação. Preferências por perfil, incluindo volume e silêncio. Sem arquivos de áudio de consoles comerciais.
+- Editor de avatar de 48×48 pixels com seis cortes, seis tons de pele, cabelo e roupa, quatro opções de óculos, e representação idêntica no launcher e menu rápido experimental.
+- Não foram acrescentados consoles ou serviços residentes. Conquistas detalhadas continuam no RetroArch/serviço online.
+- Menus secundários GTK revisados e barras próprias para arquivos e navegador; presença de Firefox ESR, PCManFM e Xarchiver verificada no build da ISO.
+- Consulte TESTE-R11.1.md para a validação; ainda é necessário testar a ISO no computador real.
 
 ## R11 — primeira compilação de integração visual
 
@@ -197,8 +208,8 @@ Os doze núcleos são obtidos do servidor oficial Libretro durante a compilaçã
 
 O script constrói um ambiente Debian 13 amd64, instala as ferramentas, baixa os doze núcleos e perfis de controle, compila o menu, monta a ISO, confere suas entradas BIOS e UEFI e verifica o SHA-256 depois de copiá-la para o Windows. Cada execução salva em `dist/<data-hora>-<id>/`:
 
-- RetroLinux-0.1-R11-amd64.iso
-- RetroLinux-0.1-R11-amd64.iso.sha256
+- RetroLinux-0.1-R11.1-amd64.iso
+- RetroLinux-0.1-R11.1-amd64.iso.sha256
 - build.log
 - docker-build.log
 - boot-report.txt
@@ -248,8 +259,8 @@ sudo bash build.sh
 ```
 
 Saídas esperadas:
-- dist/RetroLinux-0.1-R11-amd64.iso
-- dist/RetroLinux-0.1-R11-amd64.iso.sha256
+- dist/RetroLinux-0.1-R11.1-amd64.iso
+- dist/RetroLinux-0.1-R11.1-amd64.iso.sha256
 - dist/build.log
 
 O build usa live-build, cria uma área isolada .build e não grava nenhuma unidade física. Se o WSL não permitir montagens ou chroot, execute os mesmos comandos em uma VM Debian. O tempo e o tamanho final variam conforme downloads, drivers e hardware.

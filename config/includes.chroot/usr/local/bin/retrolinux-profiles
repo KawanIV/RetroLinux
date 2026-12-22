@@ -5,32 +5,30 @@ from gi.repository import Gtk
 import retrolinux_profiles as p
 import retrolinux_ui as ui
 import time
+import sys
 ui.style()
 d=Gtk.Dialog(title="Perfis — RetroLinux")
-d.set_default_size(540,470);d.set_position(Gtk.WindowPosition.CENTER)
+from retrolinux_ui import decorate_dialog
+decorate_dialog(d,"Personalizar avatar")
+d.set_default_size(640,440);d.set_position(Gtk.WindowPosition.CENTER)
 d.add_buttons("Voltar",Gtk.ResponseType.CLOSE)
 box=d.get_content_area();box.set_border_width(18);box.set_spacing(10)
 combo=Gtk.ComboBoxText();box.add(combo)
 name=Gtk.Entry();name.set_max_length(32);name.set_placeholder_text("Nome do jogador");box.add(name)
-avatar=Gtk.DrawingArea();avatar.set_size_request(96,96);box.add(avatar)
-grid=Gtk.Grid(column_spacing=12,row_spacing=6);box.add(grid)
+body=Gtk.Box(spacing=20);box.pack_start(body,True,True,0)
+avatar=Gtk.Image();avatar.set_size_request(224,224);avatar.get_style_context().add_class("rl-avatar");body.pack_start(avatar,True,True,0)
+grid=Gtk.Grid(column_spacing=12,row_spacing=12);grid.set_valign(Gtk.Align.CENTER);body.pack_start(grid,True,True,0)
 values=[]
 for i,label in enumerate(("Pele","Cor do cabelo","Corte","Roupa","Óculos")):
     grid.attach(Gtk.Label(label=label,xalign=0),0,i,1,1)
     c=Gtk.ComboBoxText()
-    for n in range(6 if i in (0,1,3) else 2):c.append(str(n),str(n+1) if i!=4 else ("Sem" if n==0 else "Com"))
-    c.set_active(0);grid.attach(c,1,i,1,1);values.append(c);c.connect("changed",lambda *_:avatar.queue_draw())
-def draw(_w,cr):
-    v=[max(0,c.get_active()) for c in values];skins=["eeb882","b3774f","71492f","ffd7ad","cd9166","905c3a"];colors=["34781e","37579a","963e4a","553778","eca030","374148"]
-    def pixel(x,y,w,h,c):
-        cr.set_source_rgb(*(int(c[k:k+2],16)/255 for k in (0,2,4)));cr.rectangle(8*x+8,8*y,8*w,8*h);cr.fill()
-    pixel(2,1,8,7,skins[v[0]]);pixel(2,0,8,3,colors[v[1]])
-    if v[2]:pixel(1,2,2,5,colors[v[1]])
-    for x in (4,7):pixel(x,4,1,1,"192d23")
-    pixel(5,6,2,1,"192d23");pixel(1,8,10,4,colors[v[3]])
-    if v[4]:
-        pixel(3,3,6,1,"192d23");pixel(3,4,2,2,"192d23");pixel(7,4,2,2,"192d23")
-avatar.connect("draw",draw)
+    options=(("Clara","Média","Escura","Rosada","Dourada","Bronze"),("Castanho","Castanho escuro","Ruivo","Loiro","Vinho","Preto"),("Curto","Comprido","Cacheado","Lateral","Raspado","Coque"),("Verde","Azul","Vermelho","Roxo","Laranja","Cinza"),("Sem","Retangular","Redondo","Escuro"))
+    for n,label_text in enumerate(options[i]):c.append(str(n),label_text)
+    c.set_active(0);grid.attach(c,1,i,1,1);values.append(c);c.connect("changed",lambda *_:update_avatar())
+def update_avatar(*_):
+    avatar.set_from_pixbuf(ui.avatar_pixbuf([max(0,c.get_active()) for c in values]))
+update_avatar()
+
 def refresh():
     combo.remove_all()
     for pid in ["default"]+[x.name for x in sorted((p.base()/"profiles").glob("*")) if x.name!="default" and p.valid(x.name) and (x/"name").is_file()]:
@@ -42,7 +40,7 @@ def selected(*_):
     name.set_text(p.read(p.profile(pid)/"name","Jogador"))
     raw=p.read(p.profile(pid)/"avatar").split()
     for i,c in enumerate(values):
-        try:c.set_active(max(0,min(5 if i in (0,1,3) else 1,int(raw[i]))))
+        try:c.set_active(max(0,min(3 if i==4 else 5,int(raw[i]))))
         except (ValueError,IndexError):c.set_active(0)
 combo.connect("changed",selected)
 def perform(fn):
@@ -68,4 +66,6 @@ def remove():
 buttons=Gtk.Box(spacing=8);box.add(buttons)
 for label,fn in [("Novo",lambda:(p.create(name.get_text()),refresh())),("Visitante",lambda:(p.visitor(),refresh())),("Salvar / usar",save),("Remover",remove)]:
     b=Gtk.Button(label=label);buttons.pack_start(b,True,True,0);b.connect("clicked",lambda _,fn=fn:perform(fn))
-refresh();d.show_all();d.run();d.destroy()
+refresh()
+if len(sys.argv)==2 and p.valid(sys.argv[1]):combo.set_active_id(sys.argv[1])
+d.show_all();d.run();d.destroy()

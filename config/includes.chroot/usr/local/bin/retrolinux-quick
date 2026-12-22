@@ -10,27 +10,40 @@ from gi.repository import Gtk,Gdk,GLib
 import retrolinux_profiles as p
 import retrolinux_ui as ui
 import retrolinux_log as diag
-fd=int(sys.argv[1]);pid=int(sys.argv[2]);request=Path(sys.argv[3])
-os.set_blocking(fd,False)
+preview=sys.argv[1:]==["--preview"]
+if not preview:
+    fd=int(sys.argv[1]);pid=int(sys.argv[2]);request=Path(sys.argv[3])
+    os.set_blocking(fd,False)
+else:
+    fd=pid=None;request=None
 ui.style()
 def send(cmd):
+    if preview:return False
     try:os.write(fd,(cmd+"\n").encode());return True
     except OSError:return False
 # Commands are accepted only from this helper. No UDP listener is enabled.
 window=Gtk.Window(title="Menu rápido — RetroLinux")
-window.set_default_size(520,420);window.set_position(Gtk.WindowPosition.CENTER_ALWAYS)
+window.set_default_size(690,505);window.set_position(Gtk.WindowPosition.CENTER_ALWAYS)
 window.set_keep_above(True);window.set_decorated(False)
-box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8,margin=18);window.add(box)
-box.pack_start(Gtk.Label(label="RetroLinux R11 — Menu rápido"),False,False,0)
-box.pack_start(Gtk.Label(label=p.read(p.profile()/"name","Jogador")),False,False,0)
+outer=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=0);window.add(outer)
+outer.get_style_context().add_class("rl-guide")
+outer.pack_start(ui.header("Menu rápido",profile=True),False,False,0)
+body=Gtk.Box(spacing=0);outer.pack_start(body,True,True,0)
+side=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=9);side.set_size_request(150,-1)
+side.get_style_context().add_class("rl-sidebar");body.pack_start(side,False,False,0)
+game_tab=Gtk.Button(label="Jogo");profile_tab=Gtk.Button(label="Perfil")
+side.pack_start(game_tab,False,False,0);side.pack_start(profile_tab,False,False,0)
+box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3,margin=10);body.pack_start(box,True,True,0)
 buttons=[];current=0;opened=False
 hardcore=p.settings(p.retroarch_config()).get("cheevos_enable")=="true" and p.settings(p.retroarch_config()).get("cheevos_hardcore_mode_enable")=="true"
 def close():
     global opened
+    if preview:Gtk.main_quit();return
     if opened:
         window.hide();opened=False;send("PAUSE_TOGGLE")
 def quit_game():
     global opened
+    if preview:Gtk.main_quit();return
     if send("QUIT"):
         opened=False;window.hide();Gtk.main_quit()
     else:request.unlink(missing_ok=True)
@@ -45,23 +58,46 @@ def switch():
     for x in sorted((p.base()/"profiles").glob("*")):
         if x.name!="default" and p.valid(x.name) and (x/"name").is_file():c.append(x.name,p.read(x/"name"))
     c.set_active_id(p.active());d.get_content_area().add(c);d.show_all()
-    if d.run()==Gtk.ResponseType.OK and c.get_active_id():
+    if d.run()==Gtk.ResponseType.OK and c.get_active_id() and not preview:
         p.atomic(request,c.get_active_id()+"\n");d.destroy();quit_game();return
     d.destroy()
 def achievements():
     d=Gtk.MessageDialog(transient_for=window,modal=True,message_type=Gtk.MessageType.INFO,buttons=Gtk.ButtonsType.OK,text="Conquistas do jogo")
     d.format_secondary_text("A lista detalhada permanece no menu do RetroArch nesta versão. Consulte a conta no menu principal.");d.run();d.destroy()
-def add(label,fn,sensitive=True):
-    b=Gtk.Button(label=label);b.set_sensitive(sensitive);b.connect("clicked",lambda *_:fn());box.pack_start(b,False,False,0);buttons.append(b)
-add("Continuar jogando",close)
-add("Salvar estado (slot atual)",lambda:command("SAVE_STATE"),not hardcore)
-add("Carregar estado (slot atual)",lambda:command("LOAD_STATE"),not hardcore)
-add("Capturar imagem",lambda:command("SCREENSHOT"))
-add("Conquistas",achievements)
-add("Trocar de perfil",switch)
-add("Volume +",lambda:send("VOLUME_UP"));add("Volume −",lambda:send("VOLUME_DOWN"))
-add("Sair do jogo",quit_game)
-box.pack_start(Gtk.Label(label="A / Enter: selecionar   •   B / Esc: voltar"),False,False,0)
+def add(label,fn,sensitive=True,parent=None,icon=None):
+    b=Gtk.Button();b.set_sensitive(sensitive);b.connect("clicked",lambda *_:fn())
+    row=Gtk.Box(spacing=12)
+    if icon:
+        picture=Gtk.Image.new_from_icon_name(icon,Gtk.IconSize.BUTTON);picture.set_pixel_size(22);row.pack_start(picture,False,False,0)
+    text=Gtk.Label(label=label,xalign=0);row.pack_start(text,True,True,0);b.add(row)
+    (parent if parent is not None else box).pack_start(b,parent is not None,parent is not None,0)
+    buttons.append(b);return b
+add("Continuar jogando",close,icon="media-playback-start-symbolic")
+add("Salvar estado (slot atual)",lambda:command("SAVE_STATE"),not hardcore,icon="document-save-symbolic")
+add("Carregar estado (slot atual)",lambda:command("LOAD_STATE"),not hardcore,icon="document-open-symbolic")
+add("Capturar imagem",lambda:command("SCREENSHOT"),icon="camera-photo-symbolic")
+add("Conquistas",achievements,icon="starred-symbolic")
+add("Trocar de perfil",switch,icon="avatar-default-symbolic")
+volume=Gtk.Box(spacing=6);box.pack_start(volume,False,False,0)
+add("Volume +",lambda:send("VOLUME_UP"),parent=volume,icon="audio-volume-high-symbolic")
+add("Volume −",lambda:send("VOLUME_DOWN"),parent=volume,icon="audio-volume-low-symbolic")
+add("Sair do jogo",quit_game,icon="application-exit-symbolic")
+footer=Gtk.Label(label="A / Enter: selecionar     •     B / Esc: voltar");footer.get_style_context().add_class("rl-footer")
+outer.pack_end(footer,False,False,0)
+def select_row(i):
+    global current
+    current=i;buttons[i].grab_focus()
+game_tab.connect("clicked",lambda *_:select_row(0))
+profile_tab.connect("clicked",lambda *_:select_row(5))
+def focused(_b,_e,n):
+    global current
+    current=n
+    for tab,active in ((game_tab,n!=5),(profile_tab,n==5)):
+        ctx=tab.get_style_context()
+        if active:ctx.add_class("rl-section-active")
+        else:ctx.remove_class("rl-section-active")
+    return False
+for i,b in enumerate(buttons):b.connect("focus-in-event",focused,i)
 def move(delta):
     global current
     for _ in buttons:
@@ -80,6 +116,8 @@ def keyboard(_w,e):
     if e.keyval==Gdk.KEY_Down:move(1);return True
     return False
 window.connect("key-press-event",keyboard);window.connect("delete-event",lambda *_:(close(),True)[1])
+if preview:
+    opened=True;window.show_all();window.present();buttons[0].grab_focus();Gtk.main();sys.exit(0)
 # XQueryKeymap observes F9 without grabbing the keyboard from RetroArch.
 x=C.CDLL("libX11.so.6");x.XOpenDisplay.restype=C.c_void_p;x.XOpenDisplay.argtypes=[C.c_char_p]
 display=x.XOpenDisplay(None);x.XKeysymToKeycode.argtypes=[C.c_void_p,C.c_ulong];x.XKeysymToKeycode.restype=C.c_ubyte

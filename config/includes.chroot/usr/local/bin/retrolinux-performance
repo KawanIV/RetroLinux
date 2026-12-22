@@ -10,6 +10,8 @@ def main():
     from retrolinux_ui import style
     style()
     d=Gtk.Dialog(title="Desempenho — RetroLinux")
+    from retrolinux_ui import decorate_dialog
+    decorate_dialog(d,"Desempenho")
     d.set_default_size(610,340)
     d.add_buttons("Voltar",Gtk.ResponseType.CANCEL,"Salvar",Gtk.ResponseType.OK)
     box=d.get_content_area();box.set_border_width(16);box.set_spacing(12)

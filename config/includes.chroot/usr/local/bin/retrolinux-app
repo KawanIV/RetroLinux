@@ -19,6 +19,89 @@ def window_matches(group, instance, app):
     return app in (group or "").lower() or app in (instance or "").lower()
 
 
+def make_toolbar(mode,path,leave,close_browser_windows,preview=False):
+    from gi.repository import Gtk,Gdk
+    label,_=APPS[mode]
+    window = Gtk.Window(title="RetroLinux — " + label)
+    window.set_type_hint(Gdk.WindowTypeHint.DOCK)
+    window.set_decorated(False)
+    window.set_resizable(False)
+    window.set_keep_above(True)
+    window.set_skip_taskbar_hint(True)
+    window.set_skip_pager_hint(True)
+    window.set_accept_focus(False)
+    gdk_screen = Gdk.Screen.get_default()
+    width = gdk_screen.get_width()
+    height = 44
+    window.set_size_request(width, height)
+    window.move(0, 0)
+    box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+    box.set_border_width(4)
+    window.add(box)
+    window.get_style_context().add_class("rl-toolbar")
+    button = Gtk.Button(label="← Voltar ao menu")
+    button.set_size_request(175, 36)
+    button.connect("clicked", leave)
+    box.pack_start(button, False, False, 0)
+    from retrolinux_ui import brand,classic
+    if not classic():box.pack_start(brand(),False,False,6)
+    status = Gtk.Label(label=label)
+    status.set_xalign(0)
+    box.pack_start(status, True, True, 6)
+    if mode == "files":
+        def open_archive(*_):
+            chooser = Gtk.FileChooserDialog(
+                title="Abrir arquivo compactado", transient_for=window,
+                action=Gtk.FileChooserAction.OPEN)
+            chooser.add_buttons("Cancelar", Gtk.ResponseType.CANCEL,
+                                "Abrir", Gtk.ResponseType.OK)
+            archive_filter = Gtk.FileFilter()
+            archive_filter.set_name("Arquivos ZIP, RAR e 7z")
+            for extension in ("zip", "ZIP", "rar", "RAR", "7z", "7Z"):
+                archive_filter.add_pattern("*." + extension)
+            for mime in ("application/zip", "application/x-zip-compressed",
+                         "application/vnd.rar", "application/x-rar",
+                         "application/x-rar-compressed", "application/x-7z-compressed"):
+                archive_filter.add_mime_type(mime)
+            chooser.add_filter(archive_filter)
+            chooser.set_current_folder(path)
+            response = chooser.run()
+            filename = chooser.get_filename()
+            chooser.destroy()
+            if response == Gtk.ResponseType.OK and filename and not preview:
+                try:
+                    subprocess.Popen(["xarchiver", filename], start_new_session=True)
+                except OSError as exc:
+                    status.set_text("Não foi possível abrir o arquivo: " + str(exc))
+        archive_button = Gtk.Button(label="Abrir compactado...")
+        archive_button.connect("clicked", open_archive)
+        box.pack_end(archive_button, False, False, 0)
+    if mode=="browser":
+        def close_browser(*_):
+            confirm=Gtk.MessageDialog(transient_for=window,modal=True,message_type=Gtk.MessageType.QUESTION,buttons=Gtk.ButtonsType.OK_CANCEL,text="Fechar navegador para liberar memória?")
+            confirm.format_secondary_text("Downloads em andamento podem ser interrompidos. O navegador poderá pedir confirmação.")
+            ok=confirm.run()==Gtk.ResponseType.OK;confirm.destroy()
+            if ok:
+                close_browser_windows()
+        release=Gtk.Button(label="Fechar navegador")
+        release.connect("clicked",close_browser);box.pack_end(release,False,False,0)
+    shortcut=Gtk.Button(label="Jogos" if mode=="files" else "Downloads")
+    def shortcut_open(*_):
+        target=Path.home()/"RetroLinux"/("Jogos" if mode=="files" else "Downloads")
+        if preview:return
+        if mode=="files":
+            target.mkdir(parents=True,exist_ok=True)
+        try:subprocess.Popen(["pcmanfm",str(target)] if mode=="files" else ["firefox-esr","--new-tab","about:downloads"],start_new_session=True)
+        except OSError as exc:status.set_text("Não foi possível abrir: "+str(exc))
+    shortcut.connect("clicked",shortcut_open);box.pack_end(shortcut,False,False,0)
+    window.connect("delete-event", lambda *_: (leave(), True)[1])
+    window.show_all()
+    # GTK may request more than 44 px because of fonts and DPI.
+    height=max(44,window.get_preferred_height()[0])
+    window.set_size_request(width,height)
+    return window,status,width,height
+
+
 def run(mode, path):
     import gi
     gi.require_version("Gtk", "3.0")
@@ -26,6 +109,8 @@ def run(mode, path):
     gi.require_version("Wnck", "3.0")
     from gi.repository import Gtk, Gdk, GdkX11, GLib, Wnck
 
+    from retrolinux_ui import style
+    style()
     start_clock=time.monotonic()
     label, appclass = APPS[mode]
     window = None
@@ -61,76 +146,9 @@ def run(mode, path):
         Gtk.main_quit()
 
     try:
-        window = Gtk.Window(title="RetroLinux — " + label)
-        window.set_type_hint(Gdk.WindowTypeHint.DOCK)
-        window.set_decorated(False)
-        window.set_resizable(False)
-        window.set_keep_above(True)
-        window.set_skip_taskbar_hint(True)
-        window.set_skip_pager_hint(True)
-        window.set_accept_focus(False)
-        gdk_screen = Gdk.Screen.get_default()
-        width = gdk_screen.get_width()
-        height = 44
-        window.set_size_request(width, height)
-        window.move(0, 0)
-        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        box.set_border_width(4)
-        window.add(box)
-        button = Gtk.Button(label="← Voltar ao menu")
-        button.set_size_request(175, 36)
-        button.connect("clicked", leave)
-        box.pack_start(button, False, False, 0)
-        status = Gtk.Label(label="RetroLinux R11  |  "+label)
-        status.set_xalign(0)
-        box.pack_start(status, True, True, 6)
-        if mode == "files":
-            def open_archive(*_):
-                chooser = Gtk.FileChooserDialog(
-                    title="Abrir arquivo compactado", transient_for=window,
-                    action=Gtk.FileChooserAction.OPEN)
-                chooser.add_buttons("Cancelar", Gtk.ResponseType.CANCEL,
-                                    "Abrir", Gtk.ResponseType.OK)
-                archive_filter = Gtk.FileFilter()
-                archive_filter.set_name("Arquivos ZIP, RAR e 7z")
-                for extension in ("zip", "ZIP", "rar", "RAR", "7z", "7Z"):
-                    archive_filter.add_pattern("*." + extension)
-                for mime in ("application/zip", "application/x-zip-compressed",
-                             "application/vnd.rar", "application/x-rar",
-                             "application/x-rar-compressed", "application/x-7z-compressed"):
-                    archive_filter.add_mime_type(mime)
-                chooser.add_filter(archive_filter)
-                chooser.set_current_folder(path)
-                response = chooser.run()
-                filename = chooser.get_filename()
-                chooser.destroy()
-                if response == Gtk.ResponseType.OK and filename:
-                    try:
-                        subprocess.Popen(["xarchiver", filename], start_new_session=True)
-                    except OSError as exc:
-                        status.set_text("Não foi possível abrir o arquivo: " + str(exc))
-            archive_button = Gtk.Button(label="Abrir compactado...")
-            archive_button.connect("clicked", open_archive)
-            box.pack_end(archive_button, False, False, 0)
-        if mode=="browser":
-            def close_browser(*_):
-                confirm=Gtk.MessageDialog(transient_for=window,modal=True,message_type=Gtk.MessageType.QUESTION,buttons=Gtk.ButtonsType.OK_CANCEL,text="Fechar navegador para liberar memória?")
-                confirm.format_secondary_text("Downloads em andamento podem ser interrompidos. O navegador poderá pedir confirmação.")
-                ok=confirm.run()==Gtk.ResponseType.OK;confirm.destroy()
-                if ok:
-                    for win in primary_windows():win.close(timestamp())
-            release=Gtk.Button(label="Fechar navegador")
-            release.connect("clicked",close_browser);box.pack_end(release,False,False,0)
-        shortcut=Gtk.Button(label="Jogos" if mode=="files" else "Downloads")
-        def shortcut_open(*_):
-            target=Path.home()/"RetroLinux"/("Jogos" if mode=="files" else "Downloads")
-            subprocess.Popen(["pcmanfm",str(target)] if mode=="files" else ["firefox-esr","--new-tab","about:downloads"],start_new_session=True)
-        shortcut.connect("clicked",shortcut_open);box.pack_end(shortcut,False,False,0)
-        window.connect("delete-event", lambda *_: (leave(), True)[1])
-        style = Gtk.CssProvider()
-        style.load_from_data(b"window { background: #f1f3ef; color: #263329; } label { color: #263329; } button { background: #397e22; color: #ffffff; border-color: #397e22; border-radius: 0; font-weight: bold; }")
-        Gtk.StyleContext.add_provider_for_screen(gdk_screen, style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        window.show_all()
+        def close_browser_windows():
+            for win in primary_windows():win.close(timestamp())
+        window,status,width,height=make_toolbar(mode,path,leave,close_browser_windows)
         # Reserve a strip at the top so maximized windows do not cover the button.
         xid = window.get_window().get_xid()
         for name, value in (
@@ -185,7 +203,7 @@ def run(mode, path):
                 if late:
                     display(late[-1], activate=True)
                     return False
-                if proc.poll() not in (None, 0):
+                if proc.poll() not in (None, 0) or time.monotonic()-start_clock>25:
                     status.set_text("Falha ao abrir. Volte ao menu e tente novamente.")
                     return False
                 return True
@@ -200,9 +218,18 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=APPS)
     parser.add_argument("path", nargs="?", default=os.path.expanduser("~/RetroLinux"))
+    parser.add_argument("--preview",action="store_true")
     args = parser.parse_args()
     try:
-        run(args.mode, args.path)
+        if args.preview:
+            import gi
+            gi.require_version("Gtk","3.0")
+            from gi.repository import Gtk
+            from retrolinux_ui import style
+            style()
+            window,_,_,_=make_toolbar(args.mode,args.path,lambda *_:Gtk.main_quit(),lambda:None,preview=True)
+            Gtk.main();window.destroy()
+        else:run(args.mode,args.path)
         return 0
     except Exception as exc:
         print("RetroLinux: falha na barra de retorno:", exc, file=sys.stderr)

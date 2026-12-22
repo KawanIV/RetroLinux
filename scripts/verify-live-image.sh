@@ -3,7 +3,7 @@
 set -euo pipefail
 image=${1:?Caminho de filesystem.squashfs obrigatório}
 [[ -s "$image" ]]
-files=(usr/bin/unsquashfs usr/bin/7z usr/lib/7zip/Codecs/Rar.so usr/bin/blueman-manager usr/local/bin/retrolinux-theme usr/local/bin/retrolinux-profiles usr/local/bin/retrolinux_profiles.py usr/local/bin/retrolinux-art usr/local/bin/retrolinux-install-menu usr/local/bin/retrolinux-supervisor usr/local/bin/retrolinux_log.py usr/local/bin/retrolinux_capture.py usr/local/bin/retrolinux-capture-x11 usr/local/bin/retrolinux-diagnostics usr/local/bin/retrolinux-performance usr/local/bin/retrolinux_performance.py usr/local/bin/retrolinux-benchmark usr/local/bin/retrolinux-personalizar usr/local/bin/retrolinux_ui.py usr/local/bin/retrolinux-quick usr/share/retrolinux/inicio.html)
+files=(usr/bin/unsquashfs usr/bin/7z usr/lib/7zip/Codecs/Rar.so usr/bin/blueman-manager usr/local/bin/retrolinux-theme usr/local/bin/retrolinux-profiles usr/local/bin/retrolinux_profiles.py usr/local/bin/retrolinux-art usr/local/bin/retrolinux-install-menu usr/local/bin/retrolinux-supervisor usr/local/bin/retrolinux_log.py usr/local/bin/retrolinux_capture.py usr/local/bin/retrolinux-capture-x11 usr/local/bin/retrolinux-diagnostics usr/local/bin/retrolinux-performance usr/local/bin/retrolinux_performance.py usr/local/bin/retrolinux-benchmark usr/local/bin/retrolinux-personalizar usr/local/bin/retrolinux_ui.py usr/local/bin/retrolinux_avatar.py usr/local/bin/retrolinux-quick usr/share/retrolinux/inicio.html usr/share/retrolinux/logo.png usr/bin/pcmanfm usr/bin/firefox-esr usr/bin/xarchiver)
 project=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cores=$(python3 -B "$project/config/includes.chroot/usr/local/bin/retrolinux-emulators" --list-cores)
 while IFS= read -r core; do
