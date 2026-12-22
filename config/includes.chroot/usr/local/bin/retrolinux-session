@@ -3,18 +3,26 @@ set -eu
 if [ "$(id -u)" -eq 0 ]; then exit 1; fi
 base="$HOME/RetroLinux"
 umask 077
-mkdir -p "$HOME/.local/state/retrolinux"
-touch "$HOME/.local/state/retrolinux/session.log"
-chmod 600 "$HOME/.local/state/retrolinux/session.log"
-exec >>"$HOME/.local/state/retrolinux/session.log" 2>&1
+mkdir -p "$HOME/.local/state/retrolinux" || true
+if [ -f "$HOME/.local/state/retrolinux/session.log" ]; then
+  tail -c 262144 "$HOME/.local/state/retrolinux/session.log" > "$HOME/.local/state/retrolinux/session.previous.log" || true
+fi
+if ( : > "$HOME/.local/state/retrolinux/session.log" ) 2>/dev/null; then
+  chmod 600 "$HOME/.local/state/retrolinux/session.log" || true
+  exec >>"$HOME/.local/state/retrolinux/session.log" 2>&1
+else
+  exec >/dev/null 2>&1
+fi
 printf '\n=== RetroLinux session: %s ===\n' "$(date -Iseconds)"
 printf 'Uptime na sessão: %s\n' "$(cut -d ' ' -f1 /proc/uptime)"
 # Diagnostic only, never block the launcher.
 (timeout 8s systemd-analyze time || true) &
 mkdir -p "$base/Jogos/NES" "$base/Jogos/MegaDrive" "$base/Jogos/SNES" "$base/Jogos/PS1" "$base/Jogos/MasterSystem" "$base/Jogos/N64" "$base/Jogos/Saturn" "$base/BIOS" "$base/Saves" "$base/States" "$base/Downloads" "$HOME/.config/retroarch" "$HOME/.config"
-for console in NES MegaDrive SNES PS1 MasterSystem N64 Saturn; do mkdir -p "$base/Capas/$console" "$base/Artes/$console" "$base/Titulos/$console"; done
+for console in NES MegaDrive SNES PS1 MasterSystem N64 Saturn; do mkdir -p "$base/Capas/$console" "$base/Artes/$console" "$base/Titulos/$console" || true; done
 # Firefox respeita a pasta de Downloads da sessão.
-printf 'XDG_DOWNLOAD_DIR="$HOME/RetroLinux/Downloads"\n' > "$HOME/.config/user-dirs.dirs"
+if [ ! -e "$HOME/.config/user-dirs.dirs" ]; then
+  printf 'XDG_DOWNLOAD_DIR="$HOME/RetroLinux/Downloads"\n' > "$HOME/.config/user-dirs.dirs" || true
+fi
 # ZIP handlers are declared system-wide in /etc/xdg/mimeapps.list.
 # Do not call xdg-mime or any desktop app during session startup.
 printf 'Pastas preparadas; iniciando configuração dos emuladores.\n'
@@ -64,19 +72,7 @@ lxpolkit &
 (timeout 8s pulseaudio --start || true) &
 # The launcher uses a CPU-only offscreen canvas and native window surface.
 # No SDL renderer environment variables are passed to games or other children.
-failed=0
-while :; do
-  printf 'Abrindo menu (renderer=software direto).\n'
-  /usr/local/bin/retrolinux-menu && rc=0 || rc=$?
-  printf 'Menu encerrado: código %s\n' "$rc"
-  if [ "$rc" -eq 0 ]; then
-    failed=0
-  else
-    failed=$((failed + 1))
-    if [ "$failed" -eq 3 ]; then
-      # A visible diagnostic instead of a silent black screen if SDL fails.
-      timeout 30s zenity --error --title="RetroLinux" --text="Não foi possível abrir o menu. Consulte ~/.local/state/retrolinux/session.log. O sistema tentará novamente." || true
-    fi
-  fi
-  sleep 2
-done
+/usr/local/bin/retrolinux-supervisor /usr/local/bin/retrolinux-menu &
+supervisor=$!
+trap 'kill "$supervisor" "$wm" 2>/dev/null || true' EXIT HUP INT TERM
+wait "$supervisor"

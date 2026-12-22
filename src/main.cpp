@@ -1,4 +1,5 @@
 #include <SDL.h>
+#include "telemetry.hpp"
 #include <SDL_ttf.h>
 #include <SDL_image.h>
 #include <set>
@@ -130,11 +131,12 @@ bool boundedBmp(const fs::path& file){
         &&(h[28]==24||h[28]==32)&&h[29]==0&&u32(30)==0;
 }
 string readTheme(const fs::path& path){
+ if(getenv("RETROLINUX_FORCE_CLASSIC"))return "classic";
  std::error_code ec;if(!fs::exists(path,ec))return ec?"classic":"horizonte";
  std::ifstream in(path);string value;in>>value;return value=="horizonte"?"horizonte":"classic";
 }
 struct Menu{
- SDL_Window* w; SDL_Renderer* r; SDL_Surface* canvas; bool frameOk=false; Font big{38}, medium{24}, small{17};
+ SDL_Window* w; SDL_Renderer* r; SDL_Surface* canvas; bool frameOk=false; int frameFailures=0; bool fatalFrame=false; Font big{38}, medium{24}, small{17};
  fs::path root,themeFile; string theme; int lastConsole=0; int home=0,system=-1,selected=0,offset=0; bool dirty=true,done=false,windowed=false,power=false;
  string status; fs::path coverKey; SDL_Texture* cover=nullptr; int coverW=0,coverH=0; std::vector<fs::path> list; std::map<SDL_JoystickID,SDL_GameController*> pads; pid_t child=-1; int axis=0;
  Menu(SDL_Window* win,SDL_Renderer* ren,SDL_Surface* surface,fs::path p,bool winmode,fs::path preference):w(win),r(ren),canvas(surface),root(std::move(p)),themeFile(std::move(preference)),theme(readTheme(themeFile)),windowed(winmode){loadProfile();for(int i=0;i<SDL_NumJoysticks();i++)connect(i);}
@@ -174,14 +176,15 @@ struct Menu{
  void closePads(){for(auto& p:pads)SDL_GameControllerClose(p.second);pads.clear();axis=0;}
  void refresh(){if(modern()){dashRefresh();return;}if(system>=0){clearCover();list=games(root,systems[system]);ensureVisible();}dirty=true;}
  void start(std::vector<string> args){
+  telemetry::Span span("abrir_aplicativo",true);inputPending=false;
   if(child>0)return;
   std::vector<char*> argv;for(auto& a:args)argv.push_back(a.data());argv.push_back(nullptr);
   comboStart=comboSelect=comboUsed=false;closePads();SDL_MinimizeWindow(w);pid_t p=fork();
-  if(p==0){execvp(argv[0],argv.data());_exit(127);}
-  if(p<0){status="Não foi possível abrir o aplicativo.";restore();return;}child=p;status.clear();
+  if(p==0){signal(SIGPIPE,SIG_DFL);execvp(argv[0],argv.data());_exit(127);}
+  if(p<0){status="Não foi possível abrir o aplicativo.";restore();return;}child=p;char childState[64];std::snprintf(childState,sizeof(childState),"child tela_%d %d",modern()?screen:10+system,int(child));telemetry::message("beat",childState);status.clear();
  }
  void restore(){SDL_RestoreWindow(w);SDL_ShowWindow(w);SDL_RaiseWindow(w);SDL_SetWindowInputFocus(w);for(int i=0;i<SDL_NumJoysticks();i++)connect(i);SDL_FlushEvents(SDL_KEYDOWN,SDL_KEYUP);SDL_FlushEvents(SDL_CONTROLLERAXISMOTION,SDL_CONTROLLERBUTTONUP);dirty=true;}
- void poll(){if(child<=0)return;int st=0;pid_t p=waitpid(child,&st,WNOHANG);if(p==child){child=-1;if(!WIFEXITED(st)||WEXITSTATUS(st)!=0)status="Aplicativo encerrado com erro. Confira os arquivos e a configuração.";reloadTheme();if(modern())dashRefresh();ensureVisible();restore();}}
+ void poll(){if(child<=0)return;int st=0;pid_t p=waitpid(child,&st,WNOHANG);if(p==child){telemetry::Span span("retorno_aplicativo",true);telemetry::message("exit","aplicativo",WIFEXITED(st)?WEXITSTATUS(st):128+WTERMSIG(st));child=-1;if(!WIFEXITED(st)||WEXITSTATUS(st)!=0)status="Aplicativo encerrado com erro. Confira os arquivos e a configuração.";reloadTheme();if(modern())dashRefresh();ensureVisible();restore();}}
  void move(int dx,int dy){
   if(power){if(dx||dy){selected=(selected+(dx?dx:dy)+3)%3;dirty=true;}return;}
   if(modern()){dashMove(dx,dy);return;}
@@ -213,7 +216,11 @@ struct Menu{
    start({"retrolinux-emulators","--launch",systems[system].folder,list[selected].string()});
   }
  }
+ telemetry::Clock::time_point inputAt{};
+ bool inputPending=false;
  void event(const SDL_Event& e){
+  if(child<=0&&(e.type==SDL_KEYDOWN||e.type==SDL_CONTROLLERBUTTONDOWN||e.type==SDL_MOUSEBUTTONDOWN)){inputAt=telemetry::Clock::now();inputPending=true;}
+  telemetry::Span span("evento");
   if(child>0)return;
   if(e.type==SDL_QUIT){if(windowed)done=true;return;}
   if(e.type==SDL_WINDOWEVENT){if(e.window.event==SDL_WINDOWEVENT_EXPOSED||e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED||e.window.event==SDL_WINDOWEVENT_RESTORED)dirty=true;return;}
@@ -235,7 +242,7 @@ struct Menu{
    else if(x>=48&&x<1232&&y>=150&&y<150+8*57){int n=offset+(y-150)/57;if(n<int(list.size())){selected=n;activate();}}
   }
  }
- void draw(){if(child>0||!dirty)return;dirty=false;if(modern())dashDraw();else{
+ void draw(){if(child>0||!dirty)return;telemetry::Span span("quadro");dirty=false;if(modern())dashDraw();else{
   fill(r,{0,0,1280,720},dark);
   txt(r,big.p,system<0?"RetroLinux":systems[system].name,48,35,ink);
   txt(r,small.p,pads.empty()?"Teclado / mouse":"Controle conectado",985,54,dim,250);
@@ -266,18 +273,25 @@ struct Menu{
    if(dst.w>0&&dst.h>0&&SDL_FillRect(target,nullptr,SDL_MapRGB(target->format,0,0,0))==0
       &&SDL_BlitScaled(canvas,nullptr,target,&dst)==0&&SDL_UpdateWindowSurface(w)==0)frameOk=true;
   }
-  if(!frameOk)std::cerr<<"Falha ao apresentar quadro: "<<SDL_GetError()<<std::endl;
+  if(frameOk&&inputPending){telemetry::message("time","entrada_ate_quadro",telemetry::elapsed(inputAt));inputPending=false;}
+  if(!frameOk){
+   telemetry::message("fault","apresentacao");
+   std::cerr<<"Falha ao apresentar quadro: "<<SDL_GetError()<<std::endl;
+   dirty=true;
+   if(++frameFailures>=3){fatalFrame=true;done=true;}
+  }else frameFailures=0;
  }
 };
 int main(int argc,char** argv){
+ telemetry::init();
  auto started=std::chrono::steady_clock::now();
- bool smoke=false,windowed=false;fs::path previews;
+ bool smoke=false,windowed=false;fs::path previews;int exitStatus=0;
  for(int i=1;i<argc;i++){string a=argv[i];if(a=="--smoke-test"){smoke=windowed=true;}if(a=="--windowed")windowed=true;
   if(a=="--preview"&&i+1<argc){previews=argv[++i];smoke=windowed=true;}}
 
  const char* h=getenv("HOME");fs::path root=fs::path(h?h:".")/"RetroLinux"/"Jogos";if(const char* p=getenv("RETROLINUX_GAMES"))root=p;
  if(argc==3&&string(argv[1])=="--scan"){for(auto& s:systems)for(auto& f:games(argv[2],s))std::cout<<s.folder<<"\t"<<f.filename().string()<<"\n";return 0;}
- auto phase=[&](const char* label){if(!smoke)std::cerr<<"Fase menu: "<<label<<" | "<<std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count()<<" ms"<<std::endl;};
+ auto phase=[&,phaseIndex=0](const char* label) mutable {if(!smoke){const char* stages[]={"boot_sdl_inicio","boot_sdl_pronto","boot_ttf_pronto","boot_janela","boot_superficie","boot_renderer","boot_fontes_controles","boot_primeiro_quadro"};const char* stage=stages[std::min(phaseIndex++,7)];telemetry::message("time",stage,telemetry::elapsed(started));}if(!smoke)std::cerr<<"Fase menu: "<<label<<" | "<<std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count()<<" ms"<<std::endl;};
  // Even SDL's software window renderer can request a 3D framebuffer.
  // Disable it before SDL video is initialised; this hint stays in this process.
  SDL_SetHintWithPriority(SDL_HINT_FRAMEBUFFER_ACCELERATION,"0",SDL_HINT_OVERRIDE);
@@ -334,6 +348,7 @@ int main(int argc,char** argv){
  if(!smoke){std::ifstream uptime("/proc/uptime");double seconds=0;uptime>>seconds;
  std::string line;std::ifstream proc("/proc/self/status");while(std::getline(proc,line))if(line.rfind("VmRSS:",0)==0)break;
  std::cerr<<"Menu desenhado: "<<std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count()<<" ms; uptime "<<seconds<<" s; "<<line<<std::endl;}
- if(!smoke)while(!menu.done){SDL_Event e;if(SDL_WaitEventTimeout(&e,menu.child>0?50:500)){menu.event(e);while(SDL_PollEvent(&e))menu.event(e);}menu.poll();menu.tickDashboard();menu.draw();}}
- SDL_DestroyRenderer(r);SDL_FreeSurface(canvas);SDL_DestroyWindow(w);TTF_Quit();SDL_Quit();return 0;
+ auto lastBeat=telemetry::Clock::now()-std::chrono::seconds(2);
+ if(!smoke)while(!menu.done){if(telemetry::elapsed(lastBeat)>=1000){char state[64];std::snprintf(state,sizeof(state),"%s tela_%d %d",menu.child>0?"child":"idle",menu.modern()?menu.screen:10+menu.system,int(menu.child));telemetry::message("beat",state);lastBeat=telemetry::Clock::now();}SDL_Event e;if(SDL_WaitEventTimeout(&e,menu.child>0?50:500)){menu.event(e);for(int n=0;n<64&&SDL_PollEvent(&e);++n)menu.event(e);}menu.poll();menu.tickDashboard();menu.draw();}if(menu.fatalFrame)exitStatus=1;}
+ SDL_DestroyRenderer(r);SDL_FreeSurface(canvas);SDL_DestroyWindow(w);TTF_Quit();SDL_Quit();return exitStatus;
 }

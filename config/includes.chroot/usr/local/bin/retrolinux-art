@@ -4,6 +4,11 @@ import argparse
 import os
 from pathlib import Path
 import struct
+import re
+import time
+import zlib
+import zipfile
+import xml.etree.ElementTree as ET
 import sys
 import tempfile
 from urllib.parse import quote
@@ -11,6 +16,7 @@ from urllib.request import Request, urlopen
 import urllib.error
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import retrolinux_profiles as profiles
+import retrolinux_log as diag
 
 SYSTEMS = {
     "NES": "Nintendo - Nintendo Entertainment System",
@@ -28,38 +34,176 @@ def png_ok(data):
     if len(data)<33 or len(data)>LIMIT or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
         return False
     w,h=struct.unpack(">II",data[16:24])
-    return 0<w<=2048 and 0<h<=2048
+    if not (0<w<=2048 and 0<h<=2048):return False
+    pos=8; seen_idat=False
+    while pos+12<=len(data):
+        n=struct.unpack_from(">I",data,pos)[0]
+        if n>LIMIT or pos+12+n>len(data):return False
+        kind=data[pos+4:pos+8]
+        payload=memoryview(data)[pos+4:pos+8+n]
+        if zlib.crc32(payload)&0xffffffff!=struct.unpack_from(">I",data,pos+8+n)[0]:return False
+        pos+=12+n
+        if kind==b"IDAT":seen_idat=True
+        if kind==b"IEND":return n==0 and seen_idat and pos==len(data)
+    return False
 
-def download(system, game):
-    if system not in SYSTEMS:
-        return 0
-    stem=Path(game).stem
-    base=Path.home()/"RetroLinux"
-    label="".join("_" if c in '&*/:`<>?\\|' else c for c in stem)
-    found=0
-    for folder, kind in TYPES.items():
-        path=base/folder/system/(stem+".png")
-        if path.is_file() or path.with_suffix(".bmp").is_file():
-            found+=1
-            continue
-        url="https://thumbnails.libretro.com/"+quote(SYSTEMS[system],safe="")+"/"+kind+"/"+quote(label+".png",safe="")
+def fetch(url, limit):
+    try:
+        with urlopen(Request(url,headers={"User-Agent":"RetroLinux/0.1-R10.1"}),timeout=8) as response:
+            data=response.read(limit+1)
+        return (data,"ok") if len(data)<=limit else (None,"limite")
+    except urllib.error.HTTPError as e:
+        return None,"http_"+str(e.code)
+    except urllib.error.URLError as e:
+        return None,"rede_"+type(e.reason).__name__
+    except (OSError,ValueError) as e:
+        return None,type(e).__name__
+
+def crc_values(path, system):
+    """Compute bounded CRCs incrementally, including the NES headerless variant."""
+    from contextlib import ExitStack
+    try:
+        if path.stat().st_size>64*1024*1024:return set()
+        with ExitStack() as stack:
+            if path.suffix.lower()==".zip":
+                z=stack.enter_context(zipfile.ZipFile(path))
+                entries=[f for f in z.infolist() if not f.is_dir() and Path(f.filename).suffix.lower() in (".nes",".fds",".sfc",".smc",".md",".gen",".smd",".bin",".sms",".sg",".n64",".z64",".v64")]
+                if len(entries)!=1 or entries[0].file_size>64*1024*1024:return set()
+                fp=stack.enter_context(z.open(entries[0]))
+            else:
+                if path.suffix.lower() in (".cue",".m3u",".chd",".iso",".pbp",".ccd"):return set()
+                fp=stack.enter_context(path.open("rb"))
+            head=fp.read(16);total=len(head);full=zlib.crc32(head);body=0
+            nes=system=="NES" and head[:4]==b"NES\x1a" and len(head)==16
+            while True:
+                chunk=fp.read(256*1024)
+                if not chunk:break
+                total+=len(chunk)
+                if total>64*1024*1024:return set()
+                full=zlib.crc32(chunk,full)
+                if nes:body=zlib.crc32(chunk,body)
+            result={f"{full&0xffffffff:08X}"}
+            if nes and total>16:result.add(f"{body&0xffffffff:08X}")
+            return result
+    except (OSError,zipfile.BadZipFile,RuntimeError,NotImplementedError):return set()
+
+def match_dat(data, crcs):
+    if not crcs:return None
+    names=set()
+    # Libretro DATs use ClrMamePro or XML formats. Never choose ambiguous matches.
+    if data.lstrip().startswith(b"<"):
         try:
-            with urlopen(Request(url,headers={"User-Agent":"RetroLinux/0.1"}),timeout=8) as response:
-                data=response.read(LIMIT+1)
-            if not png_ok(data):
-                continue
-            path.parent.mkdir(parents=True,exist_ok=True)
-            fd,tmp=tempfile.mkstemp(dir=path.parent)
+            root=ET.fromstring(data)
+            for game in root.iter():
+                if game.tag not in ("game","machine"):continue
+                if any(r.get("crc","").upper() in crcs for r in game.findall("rom")):
+                    if game.get("name"):names.add(game.get("name"))
+        except ET.ParseError:return None
+    else:
+        text=data.decode("utf-8",errors="replace")
+        for block in re.split(r"(?m)^\s*game\s*\(",text)[1:]:
+            name=re.search(r'(?m)^\s*name\s+"([^"\r\n]+)"',block)
+            hashes=set(re.findall(r'\bcrc\s+([0-9A-Fa-f]{8})\b',block))
+            if name and crcs.intersection(x.upper() for x in hashes):names.add(name.group(1))
+    return next(iter(names)) if len(names)==1 else None
+
+def lookup_crc(system, path):
+    crcs=crc_values(path,system)
+    if not crcs:return None
+    cache=profiles.base()/"art-catalog"/(system+".dat")
+    data=None
+    try:
+        if cache.stat().st_size<=12*1024*1024 and time.time()-cache.stat().st_mtime<30*86400:
+            data=cache.read_bytes()
+    except OSError:pass
+    if data is None:
+        url="https://raw.githubusercontent.com/libretro/libretro-database/master/metadat/no-intro/"+quote(SYSTEMS[system],safe="")+".dat"
+        data,status=fetch(url,12*1024*1024)
+        diag.log("artes","catalogo",console=system,result=status)
+        if data:
+            try: atomic_bytes(cache,data)
+            except OSError:pass
+    return match_dat(data,crcs) if data else None
+
+def atomic_bytes(path,data):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    fd,tmp=tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd,"wb") as f:f.write(data)
+        os.replace(tmp,path)
+    finally:Path(tmp).unlink(missing_ok=True)
+
+def aliases(stem):
+    names=[stem]
+    # Preserve the publisher and region: do not confuse the Tengen variant with Nintendo.
+    if stem.casefold()=="tetris (usa) (tengen) (unl)":
+        names.extend(["Tetris - The Soviet Mind Game (USA) (Unl)",
+                      "Tetris - The Soviet Mind Game (USA)",
+                      "Tetris: The Soviet Mind Game (USA) (Unl)",
+                      "Tetris: The Soviet Mind Game (USA)",
+                      "Tetris (USA) (Tengen)",
+                      "Tetris (USA) (Tengen) (Unlicensed)"])
+    if "(Unl)" in stem:names.append(stem.replace("(Unl)","(Unlicensed)"))
+    return list(dict.fromkeys(names))
+
+def _download(system, game, force=False):
+    if system not in SYSTEMS:return 0
+    game=Path(game);stem=game.stem;base=Path.home()/"RetroLinux"
+    found=0; exact=aliases(stem); crc_name=None; crc_attempted=False
+    cache=profiles.base()/"art-attempts"/(system+"-"+__import__("hashlib").sha256(str(game.absolute()).encode()).hexdigest()+".txt")
+    try:
+        if not force and time.time()-cache.stat().st_mtime<86400:
+            return sum(any((base/folder/system/(stem+ext)).is_file() for ext in (".png",".bmp")) for folder in TYPES)
+    except OSError:pass
+    for folder,kind in TYPES.items():
+        path=base/folder/system/(stem+".png")
+        if path.with_suffix(".bmp").is_file():found+=1;continue
+        if path.is_file():
             try:
-                with os.fdopen(fd,"wb") as f:
-                    f.write(data)
-                os.replace(tmp,path)
-                found+=1
-            finally:
-                Path(tmp).unlink(missing_ok=True)
-        except (OSError, ValueError, urllib.error.URLError):
-            continue
+                with path.open("rb") as f: existing=f.read(LIMIT+1)
+                if png_ok(existing):found+=1;continue
+            except OSError:pass
+        names=list(exact); idx=0; network_error=False
+        while idx<len(names):
+            label="".join("_" if c in '&*/:`<>?\\|' else c for c in names[idx]);idx+=1
+            console=quote(SYSTEMS[system],safe=""); image=quote(label+".png",safe="")
+            urls=["https://thumbnails.libretro.com/"+console+"/"+kind+"/"+image,
+                  "https://raw.githubusercontent.com/libretro-thumbnails/"+quote(SYSTEMS[system].replace(" ","_"),safe="")+"/master/"+kind+"/"+image]
+            data=None
+            for url in urls:
+                data,status=fetch(url,LIMIT)
+                if data is not None and not png_ok(data):data=None;status="png_invalido"
+                diag.log("artes","tentativa",console=system,game=stem,kind=kind,label=label,source="github" if "github" in url else "libretro",result=status)
+                if data is not None:break
+                if status.startswith("rede_") or status in ("TimeoutError","http_429"):network_error=True
+            if data is not None:
+                try:atomic_bytes(path,data);found+=1
+                except OSError as e:diag.log("artes","gravacao_falhou",True,console=system,error=type(e).__name__)
+                break
+            if network_error:break
+            if idx==len(names):
+                if not crc_attempted:
+                    crc_attempted=True;crc_name=lookup_crc(system,game)
+                    if crc_name and crc_name not in exact:exact.append(crc_name)
+                if crc_name and crc_name not in names:names.append(crc_name)
+        if network_error and found==0:break
+    try:profiles.atomic(cache,str(found)+"\n")
+    except OSError:pass
+    diag.log("artes","resultado",True,console=system,game=stem,found=found)
     return found
+
+def download(system,game,force=False):
+    import fcntl,hashlib
+    folder=profiles.base()/"art-locks"
+    try:
+        folder.mkdir(mode=0o700,parents=True,exist_ok=True)
+        path=folder/(hashlib.sha256((system+str(Path(game).absolute())).encode()).hexdigest()+".lock")
+        with path.open("a") as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            return _download(system,game,force)
+    except OSError:
+        diag.log("artes","busca_ocupada_ou_sem_espaco",console=system)
+        return 0
 
 def show():
     import gi
@@ -96,9 +240,9 @@ def show():
         for i,(s,f) in enumerate(files,1):
             if stop.is_set(): break
             GLib.idle_add(label.set_text,f"Buscando {i}/{len(files)}: {f.stem}")
-            matched+=bool(download(s,f))
+            matched+=bool(download(s,f,force=True))
         if not stop.is_set():
-            GLib.idle_add(label.set_text,f"{matched} de {len(files)} jogos com alguma arte disponível.")
+            GLib.idle_add(label.set_text,f"{matched} de {len(files)} jogos com alguma arte disponível."+ (" Consulte Diagnóstico > artes para detalhes." if matched<len(files) else ""))
             GLib.idle_add(button.set_sensitive,True)
     def start(_):
         button.set_sensitive(False)

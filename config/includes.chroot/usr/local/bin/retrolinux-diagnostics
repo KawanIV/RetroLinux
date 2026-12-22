@@ -1,17 +1,93 @@
-#!/bin/sh
-# Local diagnostics on demand. Never include RetroArch credentials/config.
-umask 077
-tmp=$(mktemp) || exit 1
-trap 'rm -f "$tmp"' EXIT HUP INT TERM
-{
-  printf 'RetroLinux R10 — diagnóstico\n\n'
-  printf 'Tempo de inicialização\n'
-  timeout 5s systemd-analyze time 2>&1 || true
-  printf '\nFases do menu (últimas 24 linhas)\n'
-  grep -E '^(Uptime na sessão:|Abrindo menu|Fase menu:|Menu desenhado:|Menu encerrado:)' "$HOME/.local/state/retrolinux/session.log" 2>/dev/null | tail -n 24
-  printf '\nMemória do sistema (MiB)\n'
-  free -m
-  printf '\nServiços mais demorados\n'
-  timeout 5s systemd-analyze blame 2>&1 | head -20
-} > "$tmp"
-zenity --text-info --title="Diagnóstico — RetroLinux" --width=720 --height=570 --filename="$tmp"
+#!/usr/bin/python3
+import datetime
+import os
+from pathlib import Path
+import subprocess
+import sys
+import threading
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import retrolinux_log as diag
+import retrolinux_profiles as profiles
+
+def summary():
+    lines=["RetroLinux R10.1 — diagnóstico", "Boot: "+diag.BOOT,
+           "Destino local: ~/RetroLinux/Diagnosticos",
+           "Destino externo: "+(str(diag.external()) if diag.external() else "não selecionado / desconectado")]
+    if Path("/run/live/medium/live/filesystem.squashfs").exists():
+        lines.append("Modo Live: sem persistência os logs locais são perdidos no reboot. Use um disco/pendrive externo.")
+    for cmd in (["systemd-analyze","time"],["free","-m"],["uptime"],["uname","-sr"],["lscpu"],["lspci","-nn"],["lsusb"],["df","-h",str(Path.home())]):
+        try:
+            r=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=4,text=True,errors="replace")
+            lines += ["",cmd[0]]+[diag.scrub(line) for line in r.stdout.splitlines()[:75] if "Serial" not in line]
+        except (OSError,subprocess.SubprocessError): lines.append(cmd[0]+": indisponível")
+    for channel in ("interface","desempenho","emuladores","falhas","artes"):
+        try:
+            with (diag.root()/(channel+".log")).open("rb") as f:
+                f.seek(max(0,f.seek(0,2)-24000)); raw=f.read().decode(errors="replace")
+            lines += ["",channel]+raw.splitlines()[-10:]
+        except OSError: pass
+    return "\n".join(lines)+"\n"
+
+def show():
+    import gi
+    gi.require_version("Gtk","3.0")
+    from gi.repository import Gtk,GLib
+    d=Gtk.Dialog(title="Diagnóstico — RetroLinux R10.1")
+    d.set_default_size(930,650)
+    d.add_buttons("Voltar",Gtk.ResponseType.CLOSE)
+    box=d.get_content_area();box.set_border_width(12);box.set_spacing(8)
+    status=Gtk.Label(label="Coletando informações…",xalign=0);box.pack_start(status,False,False,0)
+    toolbar=Gtk.Box(spacing=8);box.pack_start(toolbar,False,False,0)
+    refresh=Gtk.Button(label="Atualizar"); export=Gtk.Button(label="Exportar diagnóstico completo")
+    destination=Gtk.Button(label="Destino externo…")
+    for b in (refresh,export,destination): toolbar.pack_start(b,False,False,0)
+    detailed=Gtk.CheckButton(label="Coleta detalhada (2 s; padrão: 10 s)")
+    marker=diag.root()/".detalhado";detailed.set_active(marker.exists());box.pack_start(detailed,False,False,0)
+    def toggle(b):
+        try:
+            marker.parent.mkdir(parents=True,exist_ok=True)
+            if b.get_active(): marker.touch()
+            else: marker.unlink(missing_ok=True)
+        except OSError: status.set_text("Não foi possível salvar a preferência.")
+    detailed.connect("toggled",toggle)
+    text=Gtk.TextView();text.set_editable(False);text.set_monospace(True)
+    scroll=Gtk.ScrolledWindow();scroll.add(text);box.pack_start(scroll,True,True,0)
+    current=[""]
+    def done(value):
+        current[0]=value;text.get_buffer().set_text(value);refresh.set_sensitive(True);status.set_text("Logs gravados continuamente. Exportação inclui sessões anteriores disponíveis.");return False
+    def load(*_):
+        refresh.set_sensitive(False);threading.Thread(target=lambda:GLib.idle_add(done,summary()),daemon=True).start()
+    refresh.connect("clicked",load)
+    def choose(*_):
+        c=Gtk.FileChooserDialog(title="Escolher pasta em um disco ou pendrive montado",transient_for=d,action=Gtk.FileChooserAction.SELECT_FOLDER)
+        c.add_buttons("Cancelar",Gtk.ResponseType.CANCEL,"Desativar destino",1,"Selecionar",Gtk.ResponseType.OK)
+        response=c.run();selected=c.get_filename();c.destroy()
+        try:
+            p=profiles.base()/"diagnostic-destination"
+            if response==1: p.unlink(missing_ok=True)
+            elif response==Gtk.ResponseType.OK and selected:
+                target=Path(selected).resolve(strict=True)
+                if target.is_relative_to(Path.home().resolve()) or not any(x.is_mount() and x!=Path("/") for x in (target,*target.parents)) or not os.access(target,os.W_OK):
+                    status.set_text("Escolha uma pasta em mídia externa montada e gravável.");return
+                profiles.atomic(p,str(target)+"\n")
+                diag.log("sistema","destino_externo_ativado",True)
+            else: return
+            load()
+        except OSError: status.set_text("Não foi possível alterar o destino.")
+    destination.connect("clicked",choose)
+    def save(*_):
+        c=Gtk.FileChooserDialog(title="Exportar diagnóstico completo",transient_for=d,action=Gtk.FileChooserAction.SAVE)
+        c.add_buttons("Cancelar",Gtk.ResponseType.CANCEL,"Salvar",Gtk.ResponseType.OK)
+        c.set_do_overwrite_confirmation(True)
+        c.set_current_name("RetroLinux-diagnostico-"+datetime.datetime.now().strftime("%Y%m%d-%H%M%S")+".zip")
+        response=c.run();path=c.get_filename();c.destroy()
+        if response!=Gtk.ResponseType.OK or not path:return
+        export.set_sensitive(False)
+        def work():
+            try: diag.export(path,current[0] or summary());msg="Diagnóstico exportado com sucesso."
+            except OSError: msg="Falha ao exportar: verifique espaço e permissões."
+            GLib.idle_add(status.set_text,msg);GLib.idle_add(export.set_sensitive,True)
+        threading.Thread(target=work,daemon=True).start()
+    export.connect("clicked",save)
+    d.show_all();load();d.run();d.destroy()
+if __name__=="__main__": show()

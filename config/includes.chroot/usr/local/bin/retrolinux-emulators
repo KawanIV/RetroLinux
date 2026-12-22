@@ -7,12 +7,15 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import retrolinux_profiles as profiles
+import retrolinux_log as diag
+from retrolinux_capture import Capture
 import re
 from pathlib import Path
 import sys
 import tempfile
 import subprocess
 import time
+import threading
 
 # Primeiro núcleo = padrão (preserva desempenho da R04).
 SYSTEMS = {
@@ -127,6 +130,11 @@ def launch(system, game):
 
 
 def launch_tracked(system, game):
+    try:
+        if profiles.recover_config(retroarch_config()):
+            diag.log("falhas","config_retroarch_recuperada",True)
+        profiles.backup_config(retroarch_config())
+    except OSError:pass
     args = game_args(system, game)
     pid = profiles.active()
     cfg = retroarch_config()
@@ -137,19 +145,53 @@ def launch_tracked(system, game):
         profiles.ensure_thumbnail(cfg, pid)
     except OSError:
         pass
-    result = subprocess.run(args)
-    if result.returncode == 0:
-        try:
-            shot = profiles.recent_thumbnail(cfg, game, started)
-            profiles.update_history(pid, system, game, time.monotonic()-clock, shot, profiles.latest_state(cfg, game))
-        except OSError:
-            pass
-        if profiles.read(profiles.base() / "art-auto") == "true":
+    capture=Capture(cfg,pid,game)
+    cfg_args=capture.prepare(args)
+    diag.log("emuladores","inicio",True,console=system,core=Path(args[-2]).stem,game=Path(game).name,
+             auto_save=profiles.settings(cfg).get("savestate_auto_save")=="true",
+             video=profiles.settings(cfg).get("video_driver","auto"),audio=profiles.settings(cfg).get("audio_driver","auto"))
+    try:
+        # Do not redirect unfiltered RetroArch logs into persistent diagnostics (credentials).
+        detailed=(diag.root()/".detalhado").exists()
+        if detailed:cfg_args=cfg_args[:1]+["--verbose"]+cfg_args[1:]
+        proc=subprocess.Popen(cfg_args,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+        def collect():
+            counts={};video_seen=False
+            for raw in iter(lambda:proc.stderr.readline(8192),b""):
+                line=raw.decode(errors="replace").lower()
+                if detailed and not video_seen and ("[video]" in line or "video driver" in line):
+                    video_seen=True;diag.log("emuladores","primeiro_log_video",elapsed_ms=round((time.monotonic()-clock)*1000))
+                category=None
+                if ("error" in line or "failed" in line or "[warn" in line or "underrun" in line):
+                    if "audio" in line:category="audio"
+                    elif "video" in line or "gl" in line or "vulkan" in line:category="video"
+                    elif "savestate" in line or "state" in line:category="estado"
+                    elif "core" in line:category="nucleo"
+                    else:category="outro"
+                if category:
+                    counts[category]=counts.get(category,0)+1
+                    if counts[category] in (1,10,100,1000):diag.log("emuladores","mensagem_alerta",category=category,count=counts[category])
+        reader=threading.Thread(target=collect,daemon=True);reader.start()
+        rc=proc.wait();reader.join(timeout=2)
+        result=subprocess.CompletedProcess(cfg_args,rc)
+        diag.log("emuladores","fim",True,console=system,returncode=result.returncode,duration_s=round(time.monotonic()-clock,2))
+        if result.returncode == 0:
             try:
-                subprocess.Popen(["retrolinux-art", "--one", system, game], start_new_session=True,
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            except OSError:
-                pass
+                state=profiles.latest_state(cfg,game)
+                native=Path(str(state)+".png") if state else None
+                shot=capture.finish(state,native if native and native.is_file() and native.stat().st_mtime>=started else "")
+                new_state=bool(state and Path(state).stat().st_mtime>=started)
+                diag.log("emuladores","resultado_estado",True,new_state=new_state,screenshot=bool(shot))
+                profiles.update_history(pid, system, game, time.monotonic()-clock, shot, state)
+            except OSError as exc:
+                diag.log("falhas","historico_gravacao",True,error=type(exc).__name__)
+            if profiles.read(profiles.base() / "art-auto") == "true":
+                try:
+                    subprocess.Popen(["retrolinux-art", "--one", system, game], start_new_session=True,
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                except OSError: diag.log("artes","worker_indisponivel")
+    finally:
+        capture.close()
     return result.returncode
 
 
@@ -224,5 +266,6 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, RuntimeError) as exc:
+        diag.log("falhas","emulador_indisponivel",True,error=type(exc).__name__)
         print(f"RetroLinux: {exc}", file=sys.stderr)
         sys.exit(1)

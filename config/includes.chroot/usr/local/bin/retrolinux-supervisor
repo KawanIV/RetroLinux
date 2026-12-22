@@ -1,0 +1,208 @@
+#!/usr/bin/python3
+"""Owns menu lifecycle, receives nonblocking telemetry from GUI, samples /proc."""
+import collections
+import os
+from pathlib import Path
+import selectors
+import signal
+import subprocess
+import sys
+import threading
+import time
+import shutil
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import retrolinux_log as diag
+STOP=False
+def stop(*_):
+    global STOP
+    STOP=True
+def read(path):
+    try: return Path(path).read_text()
+    except OSError: return ""
+def descendants(pid):
+    result=[]
+    todo=[pid]
+    while todo and len(result)<128:
+        p=todo.pop()
+        if p in result: continue
+        result.append(p)
+        todo.extend(int(x) for x in read(f"/proc/{p}/task/{p}/children").split() if x.isdigit())
+    return result
+def identity(pid):
+    try:
+        items=read(f"/proc/{pid}/stat").rsplit(")",1)[1].split()
+        return "" if items[0]=="Z" else items[19]
+    except (IndexError,ValueError):return ""
+def sample(pid,previous,elapsed):
+    mem={}
+    for line in read("/proc/meminfo").splitlines():
+        k,_,v=line.partition(":")
+        if k in ("MemTotal","MemAvailable","SwapTotal","SwapFree"):
+            try: mem[k]=int(v.split()[0])
+            except (ValueError,IndexError): pass
+    stat=read("/proc/stat").splitlines()
+    cpu=[]
+    if stat:
+        try: cpu=list(map(int,stat[0].split()[1:9]))
+        except ValueError: pass
+    prior=previous.get("cpu")
+    if prior and len(cpu)==len(prior):
+        total=sum(cpu)-sum(prior); idle=cpu[3]+cpu[4]-prior[3]-prior[4]
+        if total>0: mem["cpu_pct"]=round(100*(total-idle)/total,1)
+    previous["cpu"]=cpu
+    try: mem["disk_free_mib"]=shutil.disk_usage(Path.home()).free//1048576
+    except OSError: pass
+    for kind in ("cpu","memory","io"):
+        pressure=read("/proc/pressure/"+kind).splitlines()
+        if pressure: mem["psi_"+kind]=pressure[0][:100]
+    temps=[]
+    for f in Path("/sys/class/thermal").glob("thermal_zone*/temp"):
+        try:
+            v=int(read(f)); 
+            if 0<v<150000: temps.append(round(v/1000,1))
+        except ValueError: pass
+    if temps: mem["max_thermal_c"]=max(temps)
+    diag.log("desempenho","amostra",**mem)
+    seen=set()
+    tracked=set(descendants(pid))
+    # Desktop helpers and browser may be detached from the launcher.
+    for item in Path("/proc").iterdir():
+        if not item.name.isdigit():continue
+        if read(item/"comm").strip() in ("openbox","pulseaudio","pipewire","firefox-esr","pcmanfm","retroarch","xarchiver"):
+            tracked.add(int(item.name))
+    for p in tracked:
+        status=read(f"/proc/{p}/status")
+        fields=dict(line.split(":",1) for line in status.splitlines() if ":" in line)
+        name=fields.get("Name","?").strip()
+        if p!=pid and name not in ("retroarch","firefox-esr","firefox","pcmanfm","calamares","python3","zenity","openbox","pulseaudio","pipewire","xarchiver"): continue
+        try:
+            parts=read(f"/proc/{p}/stat").rsplit(")",1)[1].split()
+            ticks=int(parts[11])+int(parts[12]); ident=(p,parts[19])
+            old=previous.get(ident,ticks); previous[ident]=ticks; seen.add(ident)
+            rss=int(fields.get("VmRSS","0").split()[0]); peak=int(fields.get("VmHWM","0").split()[0])
+            diag.log("desempenho","processo",name=name,pid=p,rss_kib=rss,peak_kib=peak,
+                     cpu_pct=round(100*(ticks-old)/os.sysconf("SC_CLK_TCK")/max(elapsed,0.1),1))
+        except (IndexError,ValueError,OSError): pass
+    for k in list(previous):
+        if isinstance(k,tuple) and k not in seen: previous.pop(k,None)
+def system_info():
+    for cmd in (["systemd-analyze","time"],["systemd-analyze","critical-chain"],["systemd-analyze","blame"],["journalctl","-k","-b","-p","warning","-n","80","--no-pager","-o","short-monotonic"],["journalctl","-k","-b","-1","-p","warning","-n","80","--no-pager","-o","short-monotonic"]):
+        try:
+            r=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=5,text=True,errors="replace")
+            for line in r.stdout.splitlines()[:100]:
+                diag.log("sistema",cmd[0],message=line,previous_boot=("-1" in cmd))
+        except (OSError,subprocess.SubprocessError):
+            diag.log("sistema","consulta_indisponivel",command=cmd[0])
+def kernel_follow():
+    since = int(time.time())
+    while not STOP:
+        time.sleep(30)
+        end=int(time.time())
+        try:
+            res=subprocess.run(["journalctl","-k","-b","-p","warning","--since","@"+str(since),"--until","@"+str(end),"--no-pager","-n","80","-o","short-monotonic"],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=5,text=True,errors="replace")
+            for line in res.stdout.splitlines()[:80]:
+                if line!="-- No entries --": diag.log("sistema","kernel",message=line)
+        except (OSError,subprocess.SubprocessError): pass
+        since=end
+def may_recover(mode, silence, descendant_count):
+    threshold=180 if mode=="boot" else 45
+    return mode in ("idle","boot") and silence>=threshold+30 and descendant_count==1
+def run(menu):
+    failures=0; safe=False
+    threading.Thread(target=system_info,daemon=True).start()
+    threading.Thread(target=kernel_follow,daemon=True).start()
+    while not STOP:
+        rd,wr=os.pipe2(os.O_NONBLOCK|os.O_CLOEXEC)
+        env=os.environ.copy(); env["RETROLINUX_DIAG_FD"]=str(wr)
+        if safe: env["RETROLINUX_FORCE_CLASSIC"]="1"
+        else: env.pop("RETROLINUX_FORCE_CLASSIC",None)
+        if failures<3: print("Abrindo menu (renderer=software direto).",flush=True)
+        try:
+            proc=subprocess.Popen([menu],env=env,pass_fds=(wr,),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        except OSError:
+            os.close(rd);os.close(wr);diag.log("falhas","menu_indisponivel",True);return 1
+        os.close(wr)
+        selector=selectors.DefaultSelector();selector.register(rd,selectors.EVENT_READ)
+        start=last=time.monotonic();last_sample=start;mode="boot";last_action="startup";buf=b"";warned=False;recovered=False;prev={};timings={};child_identity=None
+        diag.log("sistema","menu_inicio",True,pid=proc.pid,classic=safe)
+        while proc.poll() is None and not STOP:
+            for _,_mask in selector.select(0.5):
+                try: data=os.read(rd,8192)
+                except BlockingIOError: data=b""
+                if not data:
+                    try: selector.unregister(rd)
+                    except KeyError: pass
+                    continue
+                buf+=data
+                while b"\n" in buf:
+                    ln,buf=buf.split(b"\n",1); parts=ln.decode(errors="replace").split()
+                    if not parts: continue
+                    if parts[0]=="beat" and len(parts) in (3,4):
+                        last=time.monotonic();mode=parts[1];last_action=parts[2]
+                        if mode=="child" and len(parts)==4 and parts[3].isdigit():
+                            cp=int(parts[3]);ident=identity(cp)
+                            child_identity=(cp,ident) if ident else None
+                        elif mode=="idle": child_identity=None
+                        if warned: diag.log("falhas","menu_respondeu",True,screen=last_action)
+                        warned=False
+                    elif parts[0]=="begin" and len(parts)==2:
+                        last=time.monotonic();last_action=parts[1]
+                        diag.log("interface","inicio_operacao",action=last_action)
+                    elif parts[0]=="fault" and len(parts)==2:
+                        diag.log("falhas","menu_falha",True,action=parts[1])
+                    elif parts[0]=="exit" and len(parts)==3:
+                        try:diag.log("interface","aplicativo_saida",True,returncode=int(parts[2]))
+                        except ValueError:pass
+                    elif parts[0]=="time" and len(parts)==3:
+                        try: ms=int(parts[2])
+                        except ValueError: continue
+                        key=parts[1]; arr=timings.setdefault(key,collections.deque(maxlen=200));arr.append(ms)
+                        if ms>=100 or key.startswith("boot"):
+                            diag.log("interface","operacao",action=key,ms=ms)
+                    if len(buf)>16384: buf=b""
+            now=time.monotonic()
+            interval=2 if (diag.root()/".detalhado").exists() else 10
+            if now-last_sample>=interval:
+                sample(proc.pid,prev,now-last_sample)
+                for key,arr in timings.items():
+                    if arr:
+                        vals=sorted(arr);diag.log("interface","estatistica",action=key,n=len(vals),mean_ms=round(sum(vals)/len(vals),1),max_ms=vals[-1],p95_ms=vals[(95*len(vals)-1)//100])
+                timings.clear();last_sample=now;diag.sync_logs()
+            threshold=180 if mode=="boot" else 45
+            if now-last>=threshold and not warned:
+                warned=True;diag.log("falhas","menu_sem_resposta",True,seconds=round(now-last),mode=mode,action=last_action)
+            # Never kill a menu with a child (including an emulator or installer).
+            if now-last>=threshold+30 and may_recover(mode,now-last,len(descendants(proc.pid))):
+                diag.log("falhas","reiniciar_menu",True,mode=mode,action=last_action)
+                proc.terminate()
+                try: proc.wait(timeout=4)
+                except subprocess.TimeoutExpired: proc.kill()
+                recovered=True;break
+        selector.close();os.close(rd)
+        if STOP:
+            if proc.poll() is None:
+                # Session shutdown: leave child applications to the OS; don't force-kill games.
+                proc.terminate()
+            return 0
+        for key,arr in timings.items():
+            if arr:
+                vals=sorted(arr);diag.log("interface","estatistica",action=key,n=len(vals),mean_ms=round(sum(vals)/len(vals),1),max_ms=vals[-1],p95_ms=vals[(95*len(vals)-1)//100])
+        rc=proc.wait();diag.log("falhas" if rc else "sistema","menu_saida",True,returncode=rc,seconds=round(time.monotonic()-start,1),last_action=last_action)
+        if failures<3: print(f"Menu encerrado: código {rc}",flush=True)
+        if rc and child_identity:
+            cp,ident=child_identity
+            if identity(cp)==ident:
+                diag.log("falhas","aguardando_aplicativo_apos_falha_menu",True,pid=cp)
+                while not STOP and identity(cp)==ident:
+                    time.sleep(1)
+        if rc or recovered:
+            failures=1 if time.monotonic()-start>600 else failures+1
+            if failures>=3 and not safe:
+                safe=True;diag.log("falhas","tema_classico_recuperacao",True)
+        else: failures=0
+        # Avoid a tight restart loop if even the classic theme fails.
+        time.sleep(5 if safe and failures>=3 else 2)
+    return 0
+if __name__=="__main__":
+    signal.signal(signal.SIGTERM,stop);signal.signal(signal.SIGINT,stop)
+    sys.exit(run(sys.argv[1] if len(sys.argv)>1 else "/usr/local/bin/retrolinux-menu"))

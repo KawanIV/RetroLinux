@@ -5,7 +5,7 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp"/{home,bin}
 src=config/includes.chroot/usr/local/bin/retrolinux-session
 # Replace only the absolute launcher path; other commands are mocked by PATH.
-sed "s|/usr/local/bin/retrolinux-menu|$tmp/bin/menu|g" "$src" > "$tmp/session.sh"
+sed -e "s|/usr/local/bin/retrolinux-menu|$tmp/bin/menu|g" -e "s|/usr/local/bin/retrolinux-supervisor|$(realpath config/includes.chroot/usr/local/bin/retrolinux-supervisor)|g" "$src" > "$tmp/session.sh"
 cat > "$tmp/bin/id" <<'MOCK'
 #!/bin/sh
 echo 1000

@@ -1,6 +1,18 @@
-# RetroLinux 0.1 R10 — protótipo para computadores antigos
+# RetroLinux 0.1 R10.1 — protótipo para computadores antigos
 
 Distribuição Live baseada no Debian 13 (trixie), arquitetura x86-64/amd64, com uma sessão de jogos em tela cheia. O projeto é um gerador de ISO e não uma ISO previamente compilada. Não contém jogos, BIOS nem ferramentas para conseguir cópias não autorizadas.
+
+## R10.1 — estabilidade e diagnóstico persistente
+
+- Mantém a interface e os sete consoles da R10. Nenhum serviço de emulação novo, nenhuma alteração no mecanismo de autosave/auto-load.
+- Capturas: primeiro procura o PNG nativo junto ao estado realmente salvo. Para a saída em dois Esc com retomada ativa, usa um hotkey de screenshot temporário do próprio RetroArch no primeiro Esc, sem captura contínua, associando o PNG apenas se houver um novo estado a até 4 segundos da captura. A imagem é próxima do estado, não necessariamente o quadro exato. Configuração temporária restaurada ao encerrar. A saída exclusivamente por controle ainda depende da miniatura nativa. Hardcore não usa esse fallback.
+- Artes: procura nome exato, aliases específicos (inclusive o Tetris Tengen), origem Libretro e repositório oficial por console no GitHub; se necessário, CRC32 local e DAT do Libretro (cartuchos/ZIP de até 64 MiB, NES com/sem cabeçalho). Não envia ROM nem CRC para serviços externos; baixa apenas o índice de metadados. Não escolhe uma variante ambígua. Verifica o PNG e limita dimensões/tamanho. Cache de tentativas por 24 h na busca automática; busca manual ignora esse prazo. A disponibilidade das imagens não é garantida pelo catálogo.
+- Monitor independente do launcher com heartbeat por pipe não bloqueante, intervalos de 10 s (detalhado: 2 s). Mede etapas do boot, operações da interface, leitura/decodificação de imagens, renderização, eventos, troca de telas/perfis, biblioteca e retorno de aplicativos. Calcula média, máximo e p95 em janelas amostradas (até 200 eventos por operação). Tempo de entrada mede do processamento do evento à apresentação, não a latência elétrica do controle. Primeiro mapa de janela de Firefox/PCManFM é registrado. Emulação registra início/fim, núcleo, driver configurado, categorias de erros e resultado observado do save/captura; no modo detalhado registra a primeira mensagem de vídeo quando disponível. FPS real não é medido nesta revisão.
+- CPU, memória disponível e swap, RSS/pico de memória por processo, CPU por processo, disco livre, pressão de CPU/memória/I/O e temperatura quando exposta. Consultas de boot, hardware e avisos do kernel são limitadas; journal depende das permissões do usuário. Journal persistente limitado a 32 MiB (runtime: 8 MiB).
+- Watchdog: alerta após 45 s sem resposta do menu (180 s durante inicialização); tenta reiniciar após mais 30 s apenas se não houver aplicativo filho. Após três falhas consecutivas, usa Clássico temporariamente, sem alterar a preferência. Não mata emuladores nem instalador. Falhas de apresentação consecutivas provocam reinício supervisionado. Configuração retroarch claramente ausente/corrompida pode ser recuperada a partir de backup privado válido, preservando a versão danificada. Não restaura configurações sem backup válido.
+- Logs em `~/RetroLinux/Diagnosticos/`: sistema, interface, desempenho, emuladores, falhas e artes. Cada categoria tem 512 KiB por arquivo e até três anteriores (até aproximadamente 12 MiB de registros locais). Eventos críticos sincronizados em disco; os outros são sincronizados periodicamente. Em disco sem espaço a gravação é interrompida para preservar dados. Sem conteúdo de ROMs, arquivos de credenciais ou argumentos de processos no ZIP. Informações de hardware e nomes de jogos podem aparecer.
+- Configurações > Diagnóstico: atualizar, ativar coleta detalhada, escolher destino externo montado e exportar diagnóstico completo ZIP. No modo instalado e Live com persistência, logs locais sobrevivem ao reboot; no Live comum selecione mídia externa **antes** da falha. Em reinício sem persistência, remonte a mesma mídia e selecione o destino novamente para incluir seus registros anteriores. Perda abrupta de energia pode perder eventos ainda não sincronizados; disco físico com defeito pode impedir gravação.
+- Testes Python e shell (incluindo supervisor simulado) executados no ambiente de preparação; C++ checado sintaticamente com declarações substitutas, sem compilação/renderização real SDL. Captura, download real e overhead do monitor precisam de validação na ISO compilada.
 
 ## R10 — Horizonte, biblioteca e perfis
 
@@ -134,8 +146,8 @@ Os doze núcleos são obtidos do servidor oficial Libretro durante a compilaçã
 
 O script constrói um ambiente Debian 13 amd64, instala as ferramentas, baixa os doze núcleos e perfis de controle, compila o menu, monta a ISO, confere suas entradas BIOS e UEFI e verifica o SHA-256 depois de copiá-la para o Windows. Cada execução salva em `dist/<data-hora>-<id>/`:
 
-- RetroLinux-0.1-R10-amd64.iso
-- RetroLinux-0.1-R10-amd64.iso.sha256
+- RetroLinux-0.1-R10.1-amd64.iso
+- RetroLinux-0.1-R10.1-amd64.iso.sha256
 - build.log
 - docker-build.log
 - boot-report.txt
@@ -185,8 +197,8 @@ sudo bash build.sh
 ```
 
 Saídas esperadas:
-- dist/RetroLinux-0.1-R10-amd64.iso
-- dist/RetroLinux-0.1-R10-amd64.iso.sha256
+- dist/RetroLinux-0.1-R10.1-amd64.iso
+- dist/RetroLinux-0.1-R10.1-amd64.iso.sha256
 - dist/build.log
 
 O build usa live-build, cria uma área isolada .build e não grava nenhuma unidade física. Se o WSL não permitir montagens ou chroot, execute os mesmos comandos em uma VM Debian. O tempo e o tamanho final variam conforme downloads, drivers e hardware.

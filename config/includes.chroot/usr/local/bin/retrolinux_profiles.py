@@ -173,3 +173,35 @@ def latest_state(cfg, game):
         return max(candidates, key=lambda f:f.stat().st_mtime) if candidates else ""
     except (OSError, ValueError):
         return ""
+
+def valid_ra_config(text):
+    return bool(re.search(r'(?m)^\s*libretro_directory\s*=',text)
+                and re.search(r'(?m)^\s*savefile_directory\s*=',text)
+                and re.search(r'(?m)^\s*savestate_directory\s*=',text))
+
+def recover_config(cfg):
+    """Restore private last known valid backup only if active file is missing/broken."""
+    backup=cfg.with_name(cfg.name+".retrolinux-backup")
+    current=read(cfg)
+    if valid_ra_config(current):return False
+    previous=read(backup)
+    if not valid_ra_config(previous):return False
+    if cfg.exists():
+        damaged=cfg.with_name(cfg.name+".damaged-"+str(time.time_ns()))
+        # Preserve corrupt bytes rather than overwrite them.
+        with cfg.open("rb") as f:
+            data=f.read(2*1024*1024+1)
+        if len(data)>2*1024*1024:return False
+        fd=os.open(damaged,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+        with os.fdopen(fd,"wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+    atomic(cfg,previous+"\n")
+    return True
+
+def backup_config(cfg):
+    text=read(cfg)
+    if valid_ra_config(text):
+        backup=cfg.with_name(cfg.name+".retrolinux-backup")
+        if read(backup)!=text:atomic(backup,text+"\n")

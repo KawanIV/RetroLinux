@@ -4,6 +4,10 @@ import argparse
 import os
 import subprocess
 import sys
+import time
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import retrolinux_log as diag
 
 APPS = {
     "files": ("Arquivos", "pcmanfm"),
@@ -22,6 +26,7 @@ def run(mode, path):
     gi.require_version("Wnck", "3.0")
     from gi.repository import Gtk, Gdk, GdkX11, GLib, Wnck
 
+    start_clock=time.monotonic()
     label, appclass = APPS[mode]
     window = None
     proc = None
@@ -47,6 +52,7 @@ def run(mode, path):
         if quitting:
             return
         quitting = True
+        diag.log("interface","aplicativo_voltar",app=mode,session_s=round(time.monotonic()-start_clock,2))
         # Minimize, never kill: downloads and archive operations may continue.
         for w in screen.get_windows():
             if matches(w, appclass) or (mode == "files" and matches(w, "xarchiver")):
@@ -125,6 +131,7 @@ def run(mode, path):
 
         def display(win, activate=False):
             if win.get_xid() not in seen:
+                if not seen:diag.log("interface","janela_aplicativo",app=mode,ms=round((time.monotonic()-start_clock)*1000))
                 win.maximize()
                 seen.add(win.get_xid())
             if activate:

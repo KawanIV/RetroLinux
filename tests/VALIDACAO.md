@@ -101,3 +101,8 @@ Não testados: montagem ISO, boot BIOS/UEFI, login automático, sessão gráfica
 - Testes shell: login Live, sessão, tema, SquashFS (mock quando ferramenta ausente), manifestos do Live. 
 - Teste C++ ampliado no build Docker: navegação pelas páginas, biblioteca lista/capas, perfis, tema clássico e energia. O ambiente de preparação permite apenas checagem de sintaxe C++ com declarações substitutas; não comprova compilação/link/renderização SDL.
 - Testes físicos e integração: ver TESTE-R10.md.
+
+## R10.1
+- Testes unitários novos: CRC com/sem cabeçalho NES e catálogo DAT/XML, variante/mirror com downloads simulados, associação de captura a novo estado, preservação das opções de retomada, backup de configuração, logs/rotação/ZIP e proteção do watchdog contra encerramento de aplicativos filhos.
+- Teste de supervisor real em processo com menu simulado: recuperação após três falhas e tema clássico temporário. Teste de sessão atualizado.
+- SDL indisponível nesta preparação; verificação sintática C++ não substitui a compilação do Docker. Sem validação gráfica, rede real, emulador ou hardware. Ver TESTE-R10.1.md.

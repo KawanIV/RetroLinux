@@ -35,6 +35,7 @@ bool writeLocal(const fs::path& file,const string& value){
  chmod(tmp.c_str(),0600);fs::rename(tmp,file,ec);if(ec){fs::remove(tmp,ec);return false;}return true;
 }
 void loadProfile(){
+ telemetry::Span span("perfil_carregar",true);
  profiles={{"default","Jogador"}};
  std::error_code ec;fs::directory_iterator it(configBase()/"profiles",ec),end;
  for(;!ec&&it!=end;it.increment(ec)){
@@ -58,10 +59,12 @@ void loadProfile(){
 string profileName()const{for(auto&p:profiles)if(p.id==activeProfile)return p.name;return "Jogador";}
 string gameKey(int c,const fs::path& f)const{return encode(systems[c].folder+":"+fs::absolute(f).string());}
 void scanLibrary(){
+ telemetry::Span span("biblioteca_indexar",true);
  library.clear();for(int c=0;c<consoleCount;c++)for(auto& f:games(root,systems[c]))library.push_back({c,f,gameKey(c,f)});
 }
 Record record(const Entry& e)const{auto it=history.find(e.key);return it==history.end()?Record{}:it->second;}
 void filterLibrary(bool retain=false){
+ telemetry::Span span("biblioteca_filtrar",true);
  string old=retain&&!visible.empty()&&dashIndex>=0&&dashIndex<int(visible.size())?visible[dashIndex].key:"";
  visible.clear();for(auto& e:library)if((libFilter<0||e.console==libFilter)&&(!favoritesOnly||favorites.count(e.key))&&lower(e.file.stem().string()).find(lower(query))!=string::npos)visible.push_back(e);
  std::stable_sort(visible.begin(),visible.end(),[&](auto&a,auto&b){
@@ -104,6 +107,7 @@ bool drawPicture(const fs::path& file,SDL_Rect area){
  if(file.empty())return false;
  string k=file.string();
  if(!pictures.count(k)){
+  telemetry::Span span("imagem_decodificar");
   if(pictures.size()>=16)clearPictures();
   Picture p;std::error_code ec;auto bytes=fs::file_size(file,ec);
   bool safe=false;
@@ -184,6 +188,7 @@ void dashMove(int dx,int dy){
  dirty=true;
 }
 void dashTab(int direction){
+ telemetry::Span span("trocar_pagina",true);
  if(searching)return;
  if(screen<=1){screen=direction>0?1:0;dashIndex=0;}
  else if(screen==3){libMode=direction>0?1:0;libOffset=0;libEnsure();}
@@ -205,6 +210,7 @@ void dashFavorite(){
  filterLibrary(true);
 }
 void dashRefresh(){
+ telemetry::Span span("biblioteca_atualizar",true);
  clearPictures();loadProfile();if(screen==3){scanLibrary();filterLibrary(true);}dirty=true;
 }
 void showProfiles(){if(theme=="classic")profileOverlay=true;if(searching){SDL_StopTextInput();searching=false;}loadProfile();screen=5;dashIndex=0;dirty=true;}
