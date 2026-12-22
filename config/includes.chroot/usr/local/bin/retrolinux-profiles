@@ -1,0 +1,29 @@
+#!/usr/bin/python3
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import retrolinux_profiles as p
+import gi
+gi.require_version("Gtk","3.0")
+from gi.repository import Gtk
+d=Gtk.Dialog(title="Novo perfil — RetroLinux")
+d.set_default_size(450,180)
+d.add_buttons("Cancelar",Gtk.ResponseType.CANCEL,"Criar",Gtk.ResponseType.OK)
+box=d.get_content_area()
+box.set_border_width(20)
+box.set_spacing(12)
+box.add(Gtk.Label(label="Nome do jogador"))
+entry=Gtk.Entry()
+entry.set_max_length(32)
+box.add(entry)
+box.add(Gtk.Label(label="Jogos compartilhados; progresso e conquistas separados."))
+d.show_all()
+while d.run()==Gtk.ResponseType.OK:
+    try:
+        p.create(entry.get_text())
+        break
+    except (OSError,ValueError) as e:
+        m=Gtk.MessageDialog(transient_for=d,modal=True,message_type=Gtk.MessageType.ERROR,buttons=Gtk.ButtonsType.OK,text=str(e))
+        m.run()
+        m.destroy()
+d.destroy()

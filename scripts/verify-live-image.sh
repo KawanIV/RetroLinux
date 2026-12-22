@@ -3,9 +3,9 @@
 set -euo pipefail
 image=${1:?Caminho de filesystem.squashfs obrigatório}
 [[ -s "$image" ]]
-files=(usr/bin/unsquashfs usr/bin/7z usr/lib/7zip/Codecs/Rar.so usr/bin/blueman-manager usr/local/bin/retrolinux-theme)
+files=(usr/bin/unsquashfs usr/bin/7z usr/lib/7zip/Codecs/Rar.so usr/bin/blueman-manager usr/local/bin/retrolinux-theme usr/local/bin/retrolinux-profiles usr/local/bin/retrolinux_profiles.py usr/local/bin/retrolinux-art usr/local/bin/retrolinux-install-menu)
 project=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-cores=$(python3 "$project/config/includes.chroot/usr/local/bin/retrolinux-emulators" --list-cores)
+cores=$(python3 -B "$project/config/includes.chroot/usr/local/bin/retrolinux-emulators" --list-cores)
 while IFS= read -r core; do
     files+=("usr/share/libretro/info/${core}_libretro.info" "usr/lib/retrolinux/cores/${core}_libretro.so")
 done <<< "$cores"

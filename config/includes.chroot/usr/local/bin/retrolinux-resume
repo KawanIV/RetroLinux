@@ -1,6 +1,10 @@
 #!/usr/bin/python3
 """Ativa/desativa a retomada automática de jogos no RetroArch."""
 import os
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import retrolinux_profiles as profiles
 from pathlib import Path
 import re
 import tempfile
@@ -10,7 +14,7 @@ ASSIGNMENT = re.compile(r'^\s*([A-Za-z0-9_]+)\s*=\s*"?([^"\s#]+)"?')
 
 
 def config_path():
-    return Path.home() / ".config/retroarch/retroarch.cfg"
+    return profiles.retroarch_config()
 
 
 def values(text):
@@ -75,7 +79,7 @@ def show():
         box.pack_start(check, False, False, 0)
         message = ("Ao sair normalmente do jogo (Esc duas vezes), o RetroArch salva o estado. "
                    "Ao reabrir o mesmo jogo com o mesmo emulador, ele tenta restaurá-lo. "
-                   "Os estados ficam em RetroLinux/States.\n\n"
+                   "Os estados ficam na pasta States do perfil ativo.\n\n"
                    "Requer espaço disponível e um núcleo compatível. O modo Hardcore do "
                    "RetroAchievements impede a retomada. No modo Live sem persistência, "
                    "os estados são perdidos ao reiniciar.")

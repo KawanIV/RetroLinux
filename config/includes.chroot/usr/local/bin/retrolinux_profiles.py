@@ -1,0 +1,175 @@
+"""Local profile storage. Profiles are convenience separation, not OS security accounts."""
+import os
+import re
+import tempfile
+import uuid
+from pathlib import Path
+import time
+from urllib.parse import quote, unquote
+
+def base():
+    return Path.home() / ".config/retrolinux"
+
+def read(path, default=""):
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        return default
+
+def atomic(path, text):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+def valid(pid):
+    return pid == "default" or bool(re.fullmatch(r"[0-9a-f]{32}", pid))
+
+def profile(pid=None):
+    if pid is None:
+        pid = active()
+    if not valid(pid):
+        raise ValueError("Perfil inválido.")
+    return base() / "profiles" / pid
+
+def active():
+    pid = read(base() / "active-profile", "default")
+    return pid if valid(pid) and (pid == "default" or (profile(pid) / "name").is_file()) else "default"
+
+def select(pid):
+    if not valid(pid) or (pid != "default" and not (profile(pid) / "name").is_file()):
+        raise ValueError("Perfil inexistente.")
+    atomic(base() / "active-profile", pid + "\n")
+
+def data_root(pid=None):
+    pid = active() if pid is None else pid
+    root = Path.home() / "RetroLinux"
+    return root if pid == "default" else root / "Perfis" / pid
+
+def emulator_choices():
+    return base() / "emulators.json" if active() == "default" else profile() / "emulators.json"
+
+def retroarch_config(pid=None):
+    pid = active() if pid is None else pid
+    return Path.home() / ".config/retroarch/retroarch.cfg" if pid == "default" else profile(pid) / "retroarch.cfg"
+
+def create(name):
+    name = name.strip()
+    if not name or len(name) > 32 or any(ord(c) < 32 for c in name):
+        raise ValueError("Informe um nome de até 32 caracteres.")
+    pid = uuid.uuid4().hex
+    p = profile(pid)
+    root = data_root(pid)
+    for folder in ("Saves", "States", "Screenshots", "Config", "Playlists"):
+        (root / folder).mkdir(mode=0o700, parents=True, exist_ok=True)
+    # A fresh allowlisted config: never copy prior account credentials or paths.
+    cfg = {
+        "libretro_directory": "/usr/lib/retrolinux/cores",
+        "libretro_info_path": "/usr/share/libretro/info/",
+        "system_directory": str(Path.home() / "RetroLinux/BIOS"),
+        "savefile_directory": str(root / "Saves"),
+        "savestate_directory": str(root / "States"),
+        "screenshot_directory": str(root / "Screenshots"),
+        "rgui_config_directory": str(root / "Config"),
+        "playlist_directory": str(root / "Playlists"),
+        "content_history_path": str(p / "content_history.lpl"),
+        "content_favorites_path": str(p / "content_favorites.lpl"),
+        "video_fullscreen": "true", "video_shader_enable": "false",
+        "video_smooth": "false", "video_vsync": "true", "video_force_aspect": "true",
+        "aspect_ratio_index": "0", "audio_driver": "pulse",
+        "input_autodetect_enable": "true", "input_joypad_driver": "udev",
+        "joypad_autoconfig_dir": "/usr/share/libretro/autoconfig",
+        "input_quit_gamepad_combo": "4", "input_menu_toggle": "f1",
+        "input_exit_emulator": "escape", "savestate_auto_save": "false",
+        "savestate_auto_load": "false", "savestate_thumbnail_enable": "true",
+        "sort_savefiles_enable": "true", "sort_savestates_enable": "true",
+        "menu_driver": "rgui", "config_save_on_exit": "true",
+        "cheevos_enable": "false", "cheevos_hardcore_mode_enable": "false",
+        "cheevos_visibility_unlock": "true",
+    }
+    atomic(retroarch_config(pid), "".join(f'{k} = "{v}"\n' for k, v in cfg.items()))
+    atomic(p / "name", name + "\n")
+    select(pid)
+    return pid
+
+def key(system, game):
+    return quote(system + ":" + str(Path(game).absolute()), safe="")
+
+def history(pid=None):
+    out = {}
+    try:
+        lines=(profile(pid) / "history.tsv").read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        lines=[]
+    for line in lines:
+        fields = line.split("\t")
+        if len(fields) not in (5, 6):
+            continue
+        k, last, seconds, count, image = fields[:5]
+        state = fields[5] if len(fields)==6 else ""
+        try:
+            out[k] = (int(last), int(seconds), int(count), image, state)
+        except ValueError:
+            continue
+    return out
+
+def update_history(pid, system, game, elapsed, screenshot="", state="", new_launch=True):
+    h = history(pid)
+    k = key(system, game)
+    _, seconds, count, previous, previous_state = h.get(k, (0, 0, 0, "", ""))
+    image = quote(str(screenshot), safe="") if screenshot else previous
+    saved = quote(str(state), safe="") if state else previous_state
+    h[k] = (int(time.time()), seconds + max(0, int(elapsed)), count + int(new_launch), image, saved)
+    atomic(profile(pid) / "history.tsv", "".join(f"{k}\t{last}\t{seconds}\t{count}\t{img}\t{saved}\n" for k,(last,seconds,count,img,saved) in h.items()))
+    atomic(profile(pid) / "last-game", k + "\n")
+
+def settings(cfg):
+    out = {}
+    for line in read(cfg).splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            out[k.strip()] = v.strip().strip('"')
+    return out
+
+def ensure_thumbnail(cfg, pid):
+    d = data_root(pid) / "Screenshots"
+    d.mkdir(mode=0o700, parents=True, exist_ok=True)
+    updates = {"savestate_thumbnail_enable": "true", "screenshot_directory": str(d)}
+    old = read(cfg)
+    if all(settings(cfg).get(k) == v for k, v in updates.items()):
+        return
+    lines = [line for line in old.splitlines() if line.partition("=")[0].strip() not in updates]
+    atomic(cfg, "\n".join(lines) + "\n" + "".join(f'{k} = "{v}"\n' for k,v in updates.items()))
+
+def recent_thumbnail(cfg, game, started):
+    # RetroArch normally places the PNG next to the matching save state.
+    directory = settings(cfg).get("savestate_directory")
+    if not directory or directory == "default":
+        return ""
+    stem = Path(game).stem
+    candidates = []
+    try:
+        for f in Path(directory).rglob("*.png"):
+            if f.name.startswith(stem + ".state") and f.is_file() and f.stat().st_mtime >= started - 2:
+                candidates.append(f)
+        return max(candidates, key=lambda f:f.stat().st_mtime) if candidates else ""
+    except (OSError, ValueError):
+        return ""
+
+def latest_state(cfg, game):
+    directory = settings(cfg).get("savestate_directory")
+    if not directory or directory == "default":
+        return ""
+    stem = Path(game).stem
+    try:
+        candidates = [f for f in Path(directory).rglob("*") if f.is_file()
+                      and re.fullmatch(re.escape(stem)+r"\.state(?:\.auto|[0-9]+)?", f.name)]
+        return max(candidates, key=lambda f:f.stat().st_mtime) if candidates else ""
+    except (OSError, ValueError):
+        return ""

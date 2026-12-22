@@ -95,3 +95,9 @@ Não testados: montagem ISO, boot BIOS/UEFI, login automático, sessão gráfica
 - Smoke test C++ amplia cobertura para os dois temas, rolagem da biblioteca, proporção, redimensionamento, sete consoles e energia. A compilação Docker gera prévias do canvas real.
 - Não há novos pacotes de runtime; capas BMP locais com limites de tamanho e um único objeto de textura em cache.
 - Teste real C++/SDL e verificação visual pendentes neste ambiente.
+
+## R10 — dashboard, biblioteca e perfis
+- Testes Python: perfis temporários, migração do caminho padrão, isolamento de configuração/saves, credenciais não copiadas, histórico e miniatura de estado simulados; regressões de emuladores, retomada, conquistas, hardware e barra de retorno.
+- Testes shell: login Live, sessão, tema, SquashFS (mock quando ferramenta ausente), manifestos do Live. 
+- Teste C++ ampliado no build Docker: navegação pelas páginas, biblioteca lista/capas, perfis, tema clássico e energia. O ambiente de preparação permite apenas checagem de sintaxe C++ com declarações substitutas; não comprova compilação/link/renderização SDL.
+- Testes físicos e integração: ver TESTE-R10.md.

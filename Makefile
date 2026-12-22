@@ -1,8 +1,8 @@
 CXX ?= g++
 CXXFLAGS ?= -O2 -Wall -Wextra -std=c++17
-SDL_FLAGS := $(shell pkg-config --cflags --libs sdl2 SDL2_ttf 2>/dev/null)
+SDL_FLAGS := $(shell pkg-config --cflags --libs sdl2 SDL2_ttf SDL2_image 2>/dev/null)
 all: retrolinux-menu
-retrolinux-menu: src/main.cpp
+retrolinux-menu: src/main.cpp src/dashboard.hpp
 	$(CXX) $(CXXFLAGS) $< -o $@ $(SDL_FLAGS)
 test: retrolinux-menu
 	bash tests/test.sh ./retrolinux-menu
@@ -17,6 +17,7 @@ test: retrolinux-menu
 	bash tests/test-squashfs.sh
 	python3 -B tests/test-r07.py
 	python3 -B tests/test-hardware.py
+	python3 -B tests/test-profiles.py
 preview: retrolinux-menu
 	SDL_VIDEODRIVER=dummy ./retrolinux-menu --preview dist/preview
 clean:

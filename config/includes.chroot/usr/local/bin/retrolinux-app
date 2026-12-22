@@ -144,11 +144,13 @@ def run(mode, path):
         screen.connect("window-closed", on_closed)
         existing = primary_windows()
         if existing:
+            if mode == "browser" and path.startswith("https://retroachievements.org/user/"):
+                subprocess.Popen(["firefox-esr", "--new-tab", path], start_new_session=True)
             for win in existing:
                 display(win)
             display(existing[-1], activate=True)
         else:
-            cmd = ["pcmanfm", path] if mode == "files" else ["firefox-esr"]
+            cmd = ["pcmanfm", path] if mode == "files" else ["firefox-esr"] + ([path] if path.startswith("https://retroachievements.org/user/") else [])
             proc = subprocess.Popen(cmd, start_new_session=True)
             status.set_text(label + " — abrindo…")
 

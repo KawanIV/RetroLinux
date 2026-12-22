@@ -1,0 +1,117 @@
+#!/usr/bin/python3
+"""Optional on-demand Libretro artwork cache, shared by local profiles."""
+import argparse
+import os
+from pathlib import Path
+import struct
+import sys
+import tempfile
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+import urllib.error
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import retrolinux_profiles as profiles
+
+SYSTEMS = {
+    "NES": "Nintendo - Nintendo Entertainment System",
+    "MegaDrive": "Sega - Mega Drive - Genesis",
+    "SNES": "Nintendo - Super Nintendo Entertainment System",
+    "PS1": "Sony - PlayStation",
+    "MasterSystem": "Sega - Master System - Mark III",
+    "N64": "Nintendo - Nintendo 64",
+    "Saturn": "Sega - Saturn",
+}
+TYPES = {"Capas":"Named_Boxarts","Artes":"Named_Snaps","Titulos":"Named_Titles"}
+LIMIT = 8*1024*1024
+
+def png_ok(data):
+    if len(data)<33 or len(data)>LIMIT or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        return False
+    w,h=struct.unpack(">II",data[16:24])
+    return 0<w<=2048 and 0<h<=2048
+
+def download(system, game):
+    if system not in SYSTEMS:
+        return 0
+    stem=Path(game).stem
+    base=Path.home()/"RetroLinux"
+    label="".join("_" if c in '&*/:`<>?\\|' else c for c in stem)
+    found=0
+    for folder, kind in TYPES.items():
+        path=base/folder/system/(stem+".png")
+        if path.is_file() or path.with_suffix(".bmp").is_file():
+            found+=1
+            continue
+        url="https://thumbnails.libretro.com/"+quote(SYSTEMS[system],safe="")+"/"+kind+"/"+quote(label+".png",safe="")
+        try:
+            with urlopen(Request(url,headers={"User-Agent":"RetroLinux/0.1"}),timeout=8) as response:
+                data=response.read(LIMIT+1)
+            if not png_ok(data):
+                continue
+            path.parent.mkdir(parents=True,exist_ok=True)
+            fd,tmp=tempfile.mkstemp(dir=path.parent)
+            try:
+                with os.fdopen(fd,"wb") as f:
+                    f.write(data)
+                os.replace(tmp,path)
+                found+=1
+            finally:
+                Path(tmp).unlink(missing_ok=True)
+        except (OSError, ValueError, urllib.error.URLError):
+            continue
+    return found
+
+def show():
+    import gi
+    gi.require_version("Gtk","3.0")
+    from gi.repository import Gtk, GLib
+    import threading
+    import subprocess
+    d=Gtk.Dialog(title="Biblioteca e artes — RetroLinux")
+    d.set_default_size(560,280)
+    d.add_button("Voltar",Gtk.ResponseType.CLOSE)
+    box=d.get_content_area()
+    box.set_border_width(20)
+    box.set_spacing(12)
+    auto=Gtk.CheckButton(label="Buscar artes automaticamente depois de jogar")
+    auto.set_active(profiles.read(profiles.base()/"art-auto")=="true")
+    def toggle(widget):
+        try:
+            profiles.atomic(profiles.base()/"art-auto",str(widget.get_active()).lower()+"\n")
+        except OSError:
+            label.set_text("Não foi possível gravar a preferência.")
+    auto.connect("toggled",toggle)
+    box.add(auto)
+    label=Gtk.Label(label="Busca pelo nome do arquivo, sem baixar jogos.\nA busca usa Internet e pode não encontrar todas as artes.\nVocê também pode colocar PNG ou BMP em Capas, Artes e Titulos.")
+    label.set_line_wrap(True)
+    box.add(label)
+    button=Gtk.Button(label="Buscar artes de toda a biblioteca")
+    box.add(button)
+    stop=threading.Event()
+    def run():
+        root=Path.home()/"RetroLinux/Jogos"
+        extensions={".nes",".fds",".zip",".md",".gen",".smd",".bin",".sfc",".smc",".cue",".chd",".pbp",".m3u",".iso",".sms",".sg",".n64",".z64",".v64",".ccd"}
+        files=[(s,f) for s in SYSTEMS for f in (root/s).rglob("*") if f.is_file() and not f.is_symlink() and f.suffix.lower() in extensions]
+        matched=0
+        for i,(s,f) in enumerate(files,1):
+            if stop.is_set(): break
+            GLib.idle_add(label.set_text,f"Buscando {i}/{len(files)}: {f.stem}")
+            matched+=bool(download(s,f))
+        if not stop.is_set():
+            GLib.idle_add(label.set_text,f"{matched} de {len(files)} jogos com alguma arte disponível.")
+            GLib.idle_add(button.set_sensitive,True)
+    def start(_):
+        button.set_sensitive(False)
+        threading.Thread(target=run,daemon=True).start()
+    button.connect("clicked",start)
+    d.show_all()
+    d.run()
+    stop.set()
+    d.destroy()
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--one",nargs=2)
+    a=parser.parse_args()
+    if a.one: download(*a.one)
+    else: show()

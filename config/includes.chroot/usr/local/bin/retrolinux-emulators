@@ -3,10 +3,16 @@
 import argparse
 import json
 import os
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import retrolinux_profiles as profiles
 import re
 from pathlib import Path
 import sys
 import tempfile
+import subprocess
+import time
 
 # Primeiro núcleo = padrão (preserva desempenho da R04).
 SYSTEMS = {
@@ -23,7 +29,7 @@ INFO_DIR = Path("/usr/share/libretro/info")
 
 
 def config_path():
-    return Path.home() / ".config/retrolinux/emulators.json"
+    return profiles.emulator_choices()
 
 
 def core_path(core, directory=CORE_DIR):
@@ -67,7 +73,7 @@ def save_choices(path, choices):
 
 
 def retroarch_config():
-    return Path.home() / ".config/retroarch/retroarch.cfg"
+    return profiles.retroarch_config()
 
 
 def ensure_core_info_path(cfg):
@@ -104,7 +110,7 @@ def launch_menu():
     os.execvp("retroarch", ["retroarch", "--config", str(cfg), "--menu"])
 
 
-def launch(system, game):
+def game_args(system, game):
     core = read_choices(config_path())[system]
     path = core_path(core)
     if not path.is_file():
@@ -113,7 +119,38 @@ def launch(system, game):
         raise RuntimeError(f"Metadados ausentes: {core}. A imagem precisa de libretro-core-info.")
     cfg = retroarch_config()
     ensure_core_info_path(cfg)
-    os.execvp("retroarch", ["retroarch", "--config", str(cfg), "--fullscreen", "-L", str(path), game])
+    return ["retroarch", "--config", str(cfg), "--fullscreen", "-L", str(path), game]
+
+
+def launch(system, game):
+    os.execvp("retroarch", game_args(system, game))
+
+
+def launch_tracked(system, game):
+    args = game_args(system, game)
+    pid = profiles.active()
+    cfg = retroarch_config()
+    started = time.time()
+    clock = time.monotonic()
+    # Full-disk metadata failure must not stop emulation.
+    try:
+        profiles.ensure_thumbnail(cfg, pid)
+    except OSError:
+        pass
+    result = subprocess.run(args)
+    if result.returncode == 0:
+        try:
+            shot = profiles.recent_thumbnail(cfg, game, started)
+            profiles.update_history(pid, system, game, time.monotonic()-clock, shot, profiles.latest_state(cfg, game))
+        except OSError:
+            pass
+        if profiles.read(profiles.base() / "art-auto") == "true":
+            try:
+                subprocess.Popen(["retrolinux-art", "--one", system, game], start_new_session=True,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError:
+                pass
+    return result.returncode
 
 
 def show():
@@ -178,7 +215,7 @@ def main():
         system, game = args.launch
         if system not in SYSTEMS:
             parser.error("Console inválido.")
-        launch(system, game)
+        sys.exit(launch_tracked(system, game))
     else:
         show()
 

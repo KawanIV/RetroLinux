@@ -1,16 +1,20 @@
-# RetroLinux 0.1 R09 — protótipo para computadores antigos
+# RetroLinux 0.1 R10 — protótipo para computadores antigos
 
 Distribuição Live baseada no Debian 13 (trixie), arquitetura x86-64/amd64, com uma sessão de jogos em tela cheia. O projeto é um gerador de ISO e não uma ISO previamente compilada. Não contém jogos, BIOS nem ferramentas para conseguir cópias não autorizadas.
 
-## R09 — Horizonte, novo tema
+## R10 — Horizonte, biblioteca e perfis
 
-- Identidade visual própria inspirada na era dos consoles de mesa, com fundo verde-escuro, destaque verde-lima, cartões horizontais e ilustrações originais de mídias. Sem reprodução de dashboard comercial ou assets de jogos.
-- Horizonte é o padrão de novos perfis. Configurações > Tema da interface > Clássico restaura a grade original da R08.3; a escolha é aplicada ao retornar ao menu, sem reiniciar. Persiste na instalação ou em Live com persistência.
-- Navegação no Horizonte: esquerda/direita percorrem os sete consoles; cima/baixo alternam entre consoles e atalhos da parte inferior; A/Enter abre e B/Esc retorna. Mouse: clique no cartão lateral para trazê-lo ao centro e clique no cartão central para listar os jogos. Na biblioteca, selecione um jogo e clique novamente ou no botão Jogar. A tela Clássico mantém seus controles.
-- Capas locais opcionais: coloque um BMP RGB de 24 ou 32 bits, sem compressão, até 1024 x 1024 (máximo 8 MiB), em `RetroLinux/Capas/<console>/<nome do jogo sem extensão>.bmp`. Ex.: jogo `Jogos/NES/MeuJogo.nes` → `Capas/NES/MeuJogo.bmp`. Y/F5 atualiza os arquivos. Sem capa, aparece uma ilustração própria. Não há scraper, download de imagens nem serviço de rede novo.
-- Layout, capas e ambos os temas utilizam o mesmo canvas SDL2 por software da R08.3. Sem novas dependências de runtime, sem animações contínuas e sem alteração de emuladores, configurações de retomada, instalação ou drivers.
-- O build gera capturas reais do menu em `dist/preview/horizonte.bmp`, `classic.bmp` e `biblioteca.bmp`; as imagens ficam apenas fora da ISO. Em desenvolvimento, use `make preview` depois de compilar. A biblioteca de demonstração usa nomes fictícios, não contém jogos.
-- Não foi possível compilar SDL nesta sessão por falta dos cabeçalhos SDL2/SDL2_ttf. A R09 ainda precisa passar no teste C++ executado pelo Docker e ser validada visualmente.
+- Tela A: seis atalhos empilhados (Jogos, Emuladores, Conquistas, Perfis, Arquivos e Navegador) e painel do último jogo do perfil ativo. Cada atalho abre uma tela independente; o painel percorre as imagens locais a cada cinco segundos. Clique no jogo para abrir novamente e nos pontos para mudar a imagem.
+- Tela B: configurações em blocos de tamanhos variados; inclui todos os ajustes da R09, biblioteca e artes, energia e instalação em modo Live. Tema Clássico restaurável.
+- Jogos: lista de todos os consoles ou de um console selecionado em Emuladores, com detalhes e imagem; segunda página com grade de capas. A seleção é mantida ao alternar. Filtro de console, busca textual, ordem por nome, recentes ou mais jogados (tempo acumulado), favoritos por perfil e atualização manual.
+- Perfis locais: Jogador é o padrão (preserva o caminho de saves e a configuração anteriores); perfis adicionais têm conta RetroAchievements, núcleos, preferências RetroArch, estados, saves, histórico e favoritos próprios. Jogos, BIOS, downloads e artes são compartilhados. O perfil ativo é lembrado. Não são contas Linux isoladas por segurança, nem exigem senha.
+- Artes: PNG ou BMP em `RetroLinux/Capas/<console>/<nome do jogo>.png`, `Artes` (captura/snapshot de catálogo) e `Titulos`. Até 8 MiB e 2048 x 2048 para PNG (BMP: 1024 x 1024). A busca opcional usa as miniaturas oficiais Libretro, corresponde pelo nome exato e não baixa ROMs. Busca em lote nas configurações ou automática após jogar, desabilitada por padrão. Sem busca de rede no boot.
+- O RetroArch recebe `savestate_thumbnail_enable = "true"`. O menu registra a miniatura real quando o núcleo/RetroArch a grava ao salvar um estado; se não houver miniatura, usa artes ou marcador genérico. A geração no autosave e a retomada precisam ser testadas no hardware, especialmente em Hardcore.
+- Conquistas: a tela mostra a conta do perfil e permite configurar ou consultar suas conquistas no site RetroAchievements via Firefox com barra Voltar. Não há sincronização nativa de placar no launcher nesta revisão.
+- Controles: setas/D-pad/analógico; A/Enter abre, B/Esc volta; LB/Q e RB/E alternam páginas; X/F marca favorito; Y/F5 recarrega. Start/F10 abre energia (Start ao soltar); Start+Select/F8 abre perfis. Busca textual e criação de nomes usam teclado. Mouse: clique em abas ou atalhos; clique duas vezes em um jogo para abrir.
+- Continua CPU-only, SDL2 canvas da R08.3, com cache limitado de imagens e redesenho sob demanda. Inclui SDL2_image para PNG/BMP; sem browser embutido, novos serviços no boot ou remoção de drivers/segurança. PCManFM, Firefox ESR e ZIP/RAR/7z mantidos.
+- O build gera prévias `dist/preview/{horizonte,classic,configuracoes,biblioteca,capas}.bmp` com nomes fictícios para os testes. Não há jogos incluídos.
+- Testes unitários e scripts podem ser rodados separadamente. A compilação real SDL/ISO e a validação visual precisam ocorrer no Docker Debian do Windows; o ambiente de desenvolvimento desta entrega não tem os cabeçalhos SDL2/SDL2_ttf/SDL2_image.
 
 ## Otimização R08.3
 
@@ -130,8 +134,8 @@ Os doze núcleos são obtidos do servidor oficial Libretro durante a compilaçã
 
 O script constrói um ambiente Debian 13 amd64, instala as ferramentas, baixa os doze núcleos e perfis de controle, compila o menu, monta a ISO, confere suas entradas BIOS e UEFI e verifica o SHA-256 depois de copiá-la para o Windows. Cada execução salva em `dist/<data-hora>-<id>/`:
 
-- RetroLinux-0.1-R09-amd64.iso
-- RetroLinux-0.1-R09-amd64.iso.sha256
+- RetroLinux-0.1-R10-amd64.iso
+- RetroLinux-0.1-R10-amd64.iso.sha256
 - build.log
 - docker-build.log
 - boot-report.txt
@@ -181,8 +185,8 @@ sudo bash build.sh
 ```
 
 Saídas esperadas:
-- dist/RetroLinux-0.1-R09-amd64.iso
-- dist/RetroLinux-0.1-R09-amd64.iso.sha256
+- dist/RetroLinux-0.1-R10-amd64.iso
+- dist/RetroLinux-0.1-R10-amd64.iso.sha256
 - dist/build.log
 
 O build usa live-build, cria uma área isolada .build e não grava nenhuma unidade física. Se o WSL não permitir montagens ou chroot, execute os mesmos comandos em uma VM Debian. O tempo e o tamanho final variam conforme downloads, drivers e hardware.

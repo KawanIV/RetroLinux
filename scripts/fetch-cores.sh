@@ -6,7 +6,7 @@ cache=${RETROLINUX_CORE_CACHE:-"$HOME/.cache/retrolinux/cores"}
 mkdir -p "$cache"
 base=https://buildbot.libretro.com/nightly/linux/x86_64/latest
 project=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-core_list=$(python3 "$project/config/includes.chroot/usr/local/bin/retrolinux-emulators" --list-cores)
+core_list=$(python3 -B "$project/config/includes.chroot/usr/local/bin/retrolinux-emulators" --list-cores)
 mapfile -t cores <<< "$core_list"
 for core in "${cores[@]}"; do
   name="${core}_libretro.so"

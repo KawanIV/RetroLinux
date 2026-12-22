@@ -1,6 +1,10 @@
 #!/usr/bin/python3
 """Configure RetroArch's native RetroAchievements support without a background service."""
 import os
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import retrolinux_profiles as profiles
 from pathlib import Path
 import re
 import tempfile
@@ -71,7 +75,7 @@ def main():
     import gi
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gtk
-    path = Path.home() / ".config/retroarch/retroarch.cfg"
+    path = profiles.retroarch_config()
     text = path.read_text(encoding="utf-8") if path.exists() else ""
     old = read_settings(text)
 

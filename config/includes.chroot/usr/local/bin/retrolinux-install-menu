@@ -1,0 +1,4 @@
+#!/bin/sh
+[ -e /run/live/medium/live/filesystem.squashfs ] || exit 1
+zenity --question --title="Instalação experimental" --width=540 --text="O instalador pode apagar dados do disco escolhido. Faça backup e confira o disco no particionamento. Deseja abrir o instalador?" || exit 0
+exec retrolinux-install
