@@ -168,6 +168,8 @@ def run(menu):
                 info_started=True;threading.Thread(target=system_info,daemon=True).start()
             interval=2 if (diag.root()/".detalhado").exists() else 10
             if now-last_sample>=interval:
+                if mode=="boot":
+                    diag.log("sistema","boot_espera",wait_channel=read(f"/proc/{proc.pid}/wchan").strip(),seconds=round(now-start,2))
                 sample(proc.pid,prev,now-last_sample)
                 for key,arr in timings.items():
                     if arr:

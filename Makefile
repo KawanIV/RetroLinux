@@ -1,5 +1,8 @@
 CXX ?= g++
 CXXFLAGS ?= -O2 -Wall -Wextra -std=c++17 -pthread
+ifeq ($(RETROLINUX_LTO),1)
+CXXFLAGS += -flto
+endif
 SDL_FLAGS := $(shell pkg-config --cflags --libs sdl2 SDL2_ttf SDL2_image 2>/dev/null)
 all: retrolinux-menu
 retrolinux-menu: src/main.cpp src/dashboard.hpp src/telemetry.hpp
@@ -19,6 +22,7 @@ test: retrolinux-menu
 	python3 -B tests/test-hardware.py
 	python3 -B tests/test-profiles.py
 	python3 -B tests/test-r10_1.py
+	python3 -B tests/test-r10_3.py
 	bash tests/test-watchdog.sh
 preview: retrolinux-menu
 	SDL_VIDEODRIVER=dummy ./retrolinux-menu --preview dist/preview

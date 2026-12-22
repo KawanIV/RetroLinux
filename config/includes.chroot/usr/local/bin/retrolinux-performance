@@ -1,0 +1,52 @@
+#!/usr/bin/python3
+import os, subprocess
+import retrolinux_profiles as profiles
+import retrolinux_performance as perf
+
+def main():
+    import gi
+    gi.require_version("Gtk","3.0")
+    from gi.repository import Gtk
+    d=Gtk.Dialog(title="Desempenho — RetroLinux")
+    d.set_default_size(610,340)
+    d.add_buttons("Voltar",Gtk.ResponseType.CANCEL,"Salvar",Gtk.ResponseType.OK)
+    box=d.get_content_area();box.set_border_width(16);box.set_spacing(12)
+    box.pack_start(Gtk.Label(label=f"CPU: {os.cpu_count() or 1} núcleo(s) lógico(s) • RAM: {perf.memory_mib()} MiB",xalign=0),False,False,0)
+    recommendation=Gtk.Label(label="Recomendado: "+perf.MODES[perf.effective("auto")],xalign=0);box.pack_start(recommendation,False,False,0)
+    combo=Gtk.ComboBoxText()
+    for mode,label in perf.MODES.items():combo.append(mode,label)
+    combo.set_active_id(perf.selected());box.pack_start(combo,False,False,0)
+    explanation=Gtk.Label(xalign=0);explanation.set_line_wrap(True);box.pack_start(explanation,True,True,0)
+    tips=Gtk.Label(label="Sugestões para testar em PCs antigos: QuickNES/FCEUmm (NES), PicoDrive/Genesis Plus GX (Mega Drive e Master System), Snes9x 2010 (SNES), PCSX ReARMed (PS1), Mupen64Plus-Next (N64) e Yabause (Saturn). Compatibilidade e conquistas variam. Escolha manualmente em Emuladores.",xalign=0)
+    tips.set_line_wrap(True);box.pack_start(tips,False,False,0)
+    desc={"auto":"Recomenda o perfil pelo hardware, sem substituir suas preferências atuais.",
+          "legacy":"Desativa filtros, rewind, run-ahead e frame delay apenas durante o jogo. Não troca núcleos nem modifica saves. Alterações no RetroArch feitas durante esse modo não são salvas automaticamente.",
+          "balanced":"Mantém as configurações atuais dos emuladores, priorizando estabilidade.",
+          "quality":"Mantém suas configurações atuais; ajuste a resolução interna nos emuladores compatíveis. Não força GPU moderna.",
+          "custom":"Use Controles e RetroArch para personalizar as opções do emulador."}
+    def update(*_):explanation.set_text(desc.get(combo.get_active_id(),""))
+    combo.connect("changed",update);update()
+    gpu=Gtk.CheckButton(label="Testar aceleração gráfica da interface no próximo login (experimental)")
+    gpu.set_active(profiles.read(profiles.base()/"menu-renderer")=="hardware");box.pack_start(gpu,False,False,0)
+    bench=Gtk.Button(label="Executar benchmark / ver histórico");box.pack_start(bench,False,False,0)
+    running=[False]
+    d.connect("delete-event",lambda *_:running[0])
+    def launch(*_):
+        from gi.repository import GLib
+        try:proc=subprocess.Popen(["retrolinux-benchmark"])
+        except OSError:return
+        running[0]=True;bench.set_sensitive(False);d.set_response_sensitive(Gtk.ResponseType.OK,False);d.set_response_sensitive(Gtk.ResponseType.CANCEL,False)
+        def wait():
+            if proc.poll() is None:return True
+            running[0]=False;bench.set_sensitive(True);d.set_response_sensitive(Gtk.ResponseType.OK,True);d.set_response_sensitive(Gtk.ResponseType.CANCEL,True);return False
+        GLib.timeout_add(250,wait)
+    bench.connect("clicked",launch)
+    d.show_all()
+    if d.run()==Gtk.ResponseType.OK:
+        try:
+            profiles.atomic(profiles.base()/"performance",combo.get_active_id()+"\n")
+            profiles.atomic(profiles.base()/"menu-renderer",("hardware" if gpu.get_active() else "software")+"\n")
+        except OSError:
+            error=Gtk.MessageDialog(transient_for=d,message_type=Gtk.MessageType.ERROR,buttons=Gtk.ButtonsType.OK,text="Não foi possível salvar as opções.");error.run();error.destroy()
+    d.destroy()
+if __name__=="__main__":main()

@@ -147,32 +147,42 @@ def ensure_thumbnail(cfg, pid):
     lines = [line for line in old.splitlines() if line.partition("=")[0].strip() not in updates]
     atomic(cfg, "\n".join(lines) + "\n" + "".join(f'{k} = "{v}"\n' for k,v in updates.items()))
 
-def recent_thumbnail(cfg, game, started):
-    # RetroArch normally places the PNG next to the matching save state.
-    directory = settings(cfg).get("savestate_directory")
-    if not directory or directory == "default":
-        return ""
+def state_candidates(cfg, game, pid=None):
+    """Exact basename matching, including core-specific subdirectories.
+    Never search another local profile's default state directory."""
+    configured = settings(cfg).get("savestate_directory", "")
+    roots = [Path(configured).expanduser()] if configured and configured != "default" else []
+    canonical = data_root(pid) / "States"
+    if canonical not in roots: roots.append(canonical)
     stem = Path(game).stem
-    candidates = []
-    try:
-        for f in Path(directory).rglob("*.png"):
-            if f.name.startswith(stem + ".state") and f.is_file() and f.stat().st_mtime >= started - 2:
-                candidates.append(f)
-        return max(candidates, key=lambda f:f.stat().st_mtime) if candidates else ""
-    except (OSError, ValueError):
-        return ""
+    pattern = re.compile(re.escape(stem) + r"(?i:\.state(?:\.auto|[0-9]+)?)")
+    found = {}
+    for root in roots:
+        try:
+            for folder, dirs, files in os.walk(root, followlinks=False):
+                dirs[:] = [d for d in dirs if not (Path(folder)/d).is_symlink()]
+                for name in files:
+                    if not pattern.fullmatch(name): continue
+                    f = Path(folder)/name
+                    if f.is_symlink() or not f.is_file(): continue
+                    try: found[f] = f.stat().st_mtime_ns
+                    except OSError: pass
+        except OSError: pass
+    return sorted(found, key=lambda f: found[f], reverse=True)
 
-def latest_state(cfg, game):
-    directory = settings(cfg).get("savestate_directory")
-    if not directory or directory == "default":
-        return ""
-    stem = Path(game).stem
-    try:
-        candidates = [f for f in Path(directory).rglob("*") if f.is_file()
-                      and re.fullmatch(re.escape(stem)+r"\.state(?:\.auto|[0-9]+)?", f.name)]
-        return max(candidates, key=lambda f:f.stat().st_mtime) if candidates else ""
-    except (OSError, ValueError):
-        return ""
+def recent_thumbnail(cfg, game, started=0, pid=None):
+    # Native PNG can predate this launch: it is still the last saved frame.
+    for state in state_candidates(cfg, game, pid):
+        png = Path(str(state)+".png")
+        try:
+            if png.is_file() and png.stat().st_mtime >= started:
+                return png
+        except OSError: pass
+    return ""
+
+def latest_state(cfg, game, pid=None):
+    candidates = state_candidates(cfg, game, pid)
+    return candidates[0] if candidates else ""
 
 def valid_ra_config(text):
     return bool(re.search(r'(?m)^\s*libretro_directory\s*=',text)

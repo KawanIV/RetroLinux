@@ -157,7 +157,7 @@ string readTheme(const fs::path& path){
  std::ifstream in(path);string value;in>>value;return value=="horizonte"?"horizonte":"classic";
 }
 struct Menu{
- SDL_Window* w; SDL_Renderer* r; SDL_Surface* canvas; bool frameOk=false; int frameFailures=0; bool fatalFrame=false; Font big{38}, medium{24}, small{17};
+ SDL_Window* w; SDL_Renderer* r; SDL_Surface* canvas; SDL_Renderer* gpu=nullptr;SDL_Texture* gpuFrame=nullptr; bool frameOk=false; int frameFailures=0; bool fatalFrame=false; Font big{38}, medium{24}, small{17};
  fs::path root,themeFile; string theme; int lastConsole=0; int home=0,system=-1,selected=0,offset=0; bool dirty=true,done=false,windowed=false,power=false;
  string status; fs::path coverKey; SDL_Texture* cover=nullptr; int coverW=0,coverH=0; std::vector<fs::path> list; std::map<SDL_JoystickID,SDL_GameController*> pads; pid_t child=-1; int axis=0;
  Menu(SDL_Window* win,SDL_Renderer* ren,SDL_Surface* surface,fs::path p,bool winmode,fs::path preference):w(win),r(ren),canvas(surface),root(std::move(p)),themeFile(std::move(preference)),theme(readTheme(themeFile)),windowed(winmode){loadProfile();for(int i=0;i<SDL_NumJoysticks();i++)connect(i);}
@@ -195,7 +195,7 @@ struct Menu{
 
  void connect(int i){if(SDL_IsGameController(i)){auto* c=SDL_GameControllerOpen(i);if(c){auto id=SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(c));if(pads.count(id))SDL_GameControllerClose(c);else pads[id]=c;}}dirty=true;}
  void closePads(){for(auto& p:pads)SDL_GameControllerClose(p.second);pads.clear();axis=0;}
- void refresh(){if(modern()){libraryStale=true;dashRefresh();return;}if(system>=0){clearCover();list=games(root,systems[system]);ensureVisible();}dirty=true;}
+ void refresh(){if(modern()){libraryStale=true;forceScan=true;dashRefresh();return;}if(system>=0){clearCover();list=games(root,systems[system]);ensureVisible();}dirty=true;}
  void start(std::vector<string> args){
   telemetry::Span span("abrir_aplicativo",true);inputPending=false;
   if(child>0)return;
@@ -290,12 +290,19 @@ struct Menu{
   // The renderer belongs to the canvas, not the window. Present through the
   // native window surface, with no OpenGL/accelerated framebuffer creation.
   frameOk=false;
+  if(gpu&&gpuFrame){
+   int width=0,height=0;SDL_GetRendererOutputSize(gpu,&width,&height);auto dst=viewport(width,height);
+   if(dst.w>0&&dst.h>0&&SDL_UpdateTexture(gpuFrame,nullptr,canvas->pixels,canvas->pitch)==0
+     &&SDL_SetRenderDrawColor(gpu,0,0,0,255)==0&&SDL_RenderClear(gpu)==0&&SDL_RenderCopy(gpu,gpuFrame,nullptr,&dst)==0){
+    SDL_RenderPresent(gpu);frameOk=true;
+   }
+  }else{
   SDL_Surface* target=SDL_GetWindowSurface(w);
   if(target){
    auto dst=viewport(target->w,target->h);
    if(dst.w>0&&dst.h>0&&SDL_FillRect(target,nullptr,SDL_MapRGB(target->format,0,0,0))==0
       &&SDL_BlitScaled(canvas,nullptr,target,&dst)==0&&SDL_UpdateWindowSurface(w)==0)frameOk=true;
-  }
+  }}
   if(frameOk&&inputPending){telemetry::message("time","entrada_ate_quadro",telemetry::elapsed(inputAt));inputPending=false;}
   if(!frameOk){
    telemetry::message("fault","apresentacao");
@@ -308,8 +315,8 @@ struct Menu{
 int main(int argc,char** argv){
  telemetry::init();
  auto started=std::chrono::steady_clock::now();
- bool smoke=false,windowed=false;fs::path previews;int exitStatus=0;
- for(int i=1;i<argc;i++){string a=argv[i];if(a=="--smoke-test"){smoke=windowed=true;}if(a=="--windowed")windowed=true;
+ bool smoke=false,windowed=false,benchmark=false;fs::path previews;int exitStatus=0;
+ for(int i=1;i<argc;i++){string a=argv[i];if(a=="--smoke-test"){smoke=windowed=true;}if(a=="--windowed")windowed=true;if(a=="--benchmark"){benchmark=true;windowed=true;}
   if(a=="--preview"&&i+1<argc){previews=argv[++i];smoke=windowed=true;}}
 
  const char* h=getenv("HOME");fs::path root=fs::path(h?h:".")/"RetroLinux"/"Jogos";if(const char* p=getenv("RETROLINUX_GAMES"))root=p;
@@ -318,6 +325,7 @@ int main(int argc,char** argv){
  // Even SDL's software window renderer can request a 3D framebuffer.
  // Disable it before SDL video is initialised; this hint stays in this process.
  SDL_SetHintWithPriority(SDL_HINT_FRAMEBUFFER_ACCELERATION,"0",SDL_HINT_OVERRIDE);
+ SDL_SetHintWithPriority(SDL_HINT_VIDEO_ALLOW_SCREENSAVER,"1",SDL_HINT_OVERRIDE);
  phase("início SDL");
  if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_GAMECONTROLLER)<0){std::cerr<<SDL_GetError()<<"\n";return 1;}
  phase("SDL pronto");
@@ -328,21 +336,52 @@ int main(int argc,char** argv){
  SDL_Window* w=nullptr;SDL_Rect bounds{};
  const char* mode=getenv("RETROLINUX_WINDOW_MODE");
  if(!windowed&&(!mode||string(mode)!="legacy")&&SDL_GetDisplayBounds(0,&bounds)==0&&bounds.w>0&&bounds.h>0){
-  w=SDL_CreateWindow("RetroLinux",bounds.x,bounds.y,bounds.w,bounds.h,SDL_WINDOW_BORDERLESS);
+  w=SDL_CreateWindow("RetroLinux",bounds.x,bounds.y,bounds.w,bounds.h,SDL_WINDOW_BORDERLESS|SDL_WINDOW_HIDDEN);
   if(w)telemetry::message("time","boot_janela_borderless",telemetry::elapsed(started));
  }
  if(!w)w=SDL_CreateWindow("RetroLinux",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,1280,720,windowed?SDL_WINDOW_RESIZABLE:SDL_WINDOW_FULLSCREEN_DESKTOP);
  if(!w){std::cerr<<SDL_GetError()<<"\n";TTF_Quit();SDL_Quit();return 1;}
  phase("janela criada");
- if(!SDL_GetWindowSurface(w)){std::cerr<<SDL_GetError()<<"\n";SDL_DestroyWindow(w);TTF_Quit();SDL_Quit();return 1;}
+ SDL_ShowWindow(w);if(!smoke)telemetry::message("time","boot_janela_exibida",telemetry::elapsed(started));
+ SDL_Renderer* gpu=nullptr;SDL_Texture* gpuFrame=nullptr;
+ string rendererPref;std::ifstream pref(fs::path(h?h:".")/".config/retrolinux/menu-renderer");pref>>rendererPref;
+ if(!smoke&&!getenv("RETROLINUX_FORCE_CLASSIC")&&rendererPref=="hardware"){
+  auto t=telemetry::Clock::now();gpu=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED);
+  if(gpu)gpuFrame=SDL_CreateTexture(gpu,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,1280,720);
+  if(!gpuFrame&&gpu){SDL_DestroyRenderer(gpu);gpu=nullptr;}
+  telemetry::message("time",gpu?"boot_gpu_ok":"boot_gpu_fallback",telemetry::elapsed(t));
+ }
+ if(!gpu&&!SDL_GetWindowSurface(w)){std::cerr<<SDL_GetError()<<"\n";SDL_DestroyWindow(w);TTF_Quit();SDL_Quit();return 1;}
  phase("superfície nativa criada");
  SDL_Surface* canvas=SDL_CreateRGBSurfaceWithFormat(0,1280,720,32,SDL_PIXELFORMAT_ARGB8888);
  SDL_Renderer* r=canvas?SDL_CreateSoftwareRenderer(canvas):nullptr;
  if(!r){std::cerr<<SDL_GetError()<<"\n";if(canvas)SDL_FreeSurface(canvas);SDL_DestroyWindow(w);TTF_Quit();SDL_Quit();return 1;}
  SDL_SetSurfaceBlendMode(canvas,SDL_BLENDMODE_NONE);
  phase("renderer criado");
- {Menu menu(w,r,canvas,root,windowed,fs::path(h?h:".")/".config"/"retrolinux"/"theme");if(!menu.big.p||!menu.medium.p||!menu.small.p){std::cerr<<TTF_GetError()<<"\n";return 1;}phase("fontes e controles prontos");menu.draw();if(!menu.frameOk)return 1;phase("primeiro quadro desenhado");
+ {Menu menu(w,r,canvas,root,windowed,fs::path(h?h:".")/".config"/"retrolinux"/"theme");menu.gpu=gpu;menu.gpuFrame=gpuFrame;if(!menu.big.p||!menu.medium.p||!menu.small.p){std::cerr<<TTF_GetError()<<"\n";return 1;}phase("fontes e controles prontos");menu.draw();if(!menu.frameOk)return 1;phase("primeiro quadro desenhado");
  if(smoke){
+  // Regression for the exact native state naming reported by the user,
+  // and cache invalidation in a nested library directory.
+  char fixture[]="/tmp/retrolinux-r103-XXXXXX";
+  if(auto* tmp=mkdtemp(fixture)){
+   fs::path base(tmp),rom=base/"Jogos"/"SNES"/"nested"/"Donkey Kong Country (U) (V1.2) [!].smc";
+   fs::create_directories(rom.parent_path());std::ofstream(rom)<<"test";
+   auto state=base/"States"/"Snes9x 2010"/"Donkey Kong Country (U) (V1.2) [!].state.auto";
+   fs::create_directories(state.parent_path());std::ofstream(state)<<"test";
+   auto shot=fs::path(state.string()+".png");std::ofstream(shot)<<"test";
+   auto oldRoot=menu.root;auto oldProfile=menu.activeProfile;auto oldLast=menu.lastGame;auto oldWanted=menu.heroWanted;
+   menu.root=base/"Jogos";menu.activeProfile="default";menu.lastGame=menu.gameKey(2,rom);menu.heroWanted="fixture-r103";
+   menu.requestHeroShot();if(!menu.heroShotTask.valid())return 1;menu.heroShotTask.wait();menu.pollHeroShot();
+   if(menu.heroNative!=shot)return 1;
+   auto cache=base/"cache.tsv";auto list=Menu::indexedGames(menu.root,systems[2],cache,false);
+   if(list.size()!=1||!fs::is_regular_file(cache))return 1;
+   auto cached=Menu::indexedGames(menu.root,systems[2],cache,false);if(cached!=list)return 1;
+   std::ofstream(rom.parent_path()/"second.sfc")<<"test";
+   fs::last_write_time(rom.parent_path(),fs::file_time_type::clock::now()+std::chrono::seconds(2));
+   if(Menu::indexedGames(menu.root,systems[2],cache,false).size()!=2)return 1;
+   menu.root=oldRoot;menu.activeProfile=oldProfile;menu.lastGame=oldLast;menu.heroWanted=oldWanted;menu.heroNative.clear();
+   fs::remove_all(base);
+  }else return 1;
   // Verify scaling, letterboxing, hit-testing and redraw on a resized window.
   int x=640,y=360;if(!logicalPoint(1280,720,x,y)||x!=640||y!=360)return 1;
   x=400;y=300;if(!logicalPoint(800,600,x,y)||x!=640||y!=360)return 1;
@@ -384,10 +423,26 @@ int main(int argc,char** argv){
   menu.move(1,0);menu.activate();if(menu.power||menu.child!=-1||menu.status.empty())return 1;
 
  }
- if(!smoke){std::ifstream uptime("/proc/uptime");double seconds=0;uptime>>seconds;
+ if(benchmark){
+  std::vector<double> times;times.reserve(90);
+  menu.theme="horizonte";menu.screen=2;menu.power=false;
+  for(int i=0;i<90;i++){
+   SDL_Event event;for(int j=0;j<64&&SDL_PollEvent(&event);j++)if(event.type==SDL_QUIT){return 2;}
+   menu.dashIndex=i%consoleCount;menu.dirty=true;
+   auto at=telemetry::Clock::now();menu.draw();
+   if(!menu.frameOk)return 1;
+   times.push_back(std::chrono::duration<double,std::milli>(telemetry::Clock::now()-at).count());
+  }
+  double sum=0;for(auto x:times)sum+=x;std::sort(times.begin(),times.end());
+  std::cout<<"{\"frames\":"<<times.size()<<",\"mean_ms\":"<<sum/times.size()<<",\"p95_ms\":"<<times[85]<<",\"max_ms\":"<<times.back()<<",\"backend\":\""<<(gpu?"hardware":"software")<<"\"}\n";
+  menu.done=true;
+ }
+ if(!smoke&&!benchmark){std::ifstream uptime("/proc/uptime");double seconds=0;uptime>>seconds;
  std::string line;std::ifstream proc("/proc/self/status");while(std::getline(proc,line))if(line.rfind("VmRSS:",0)==0)break;
  std::cerr<<"Menu desenhado: "<<std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count()<<" ms; uptime "<<seconds<<" s; "<<line<<std::endl;}
  auto lastBeat=telemetry::Clock::now()-std::chrono::seconds(2);
- if(!smoke){while(!menu.done){if(telemetry::elapsed(lastBeat)>=1000){char state[64];std::snprintf(state,sizeof(state),"%s tela_%d %d",menu.child>0?"child":"idle",menu.modern()?menu.screen:10+menu.system,int(menu.child));telemetry::message("beat",state);lastBeat=telemetry::Clock::now();}SDL_Event e;if(SDL_WaitEventTimeout(&e,menu.child>0?200:(menu.scanTask.valid()||menu.pictureTask.valid()?50:500))){menu.event(e);for(int n=0;n<64&&SDL_PollEvent(&e);++n)menu.event(e);}menu.poll();menu.pollLibrary();menu.pollPicture();menu.tickDashboard();menu.draw();}}if(menu.fatalFrame)exitStatus=1;}
+ if(!smoke){while(!menu.done){if(telemetry::elapsed(lastBeat)>=1000){char state[64];std::snprintf(state,sizeof(state),"%s tela_%d %d",menu.child>0?"child":"idle",menu.modern()?menu.screen:10+menu.system,int(menu.child));telemetry::message("beat",state);lastBeat=telemetry::Clock::now();}SDL_Event e;if(SDL_WaitEventTimeout(&e,menu.child>0?200:(menu.scanTask.valid()||menu.pictureTask.valid()?50:500))){menu.event(e);for(int n=0;n<64&&SDL_PollEvent(&e);++n)menu.event(e);}menu.poll();if(menu.child<=0){menu.pollLibrary();menu.pollPicture();menu.pollHeroShot();menu.tickDashboard();menu.draw();}}}if(menu.fatalFrame)exitStatus=1;}
+ if(gpuFrame)SDL_DestroyTexture(gpuFrame);
+ if(gpu)SDL_DestroyRenderer(gpu);
  SDL_DestroyRenderer(r);SDL_FreeSurface(canvas);SDL_DestroyWindow(w);TTF_Quit();SDL_Quit();return exitStatus;
 }

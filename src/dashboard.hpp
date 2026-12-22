@@ -13,9 +13,13 @@ std::map<string,Record> history;
 std::set<string> favorites;
 std::map<string,Picture> pictures;
 std::future<std::vector<Entry>> scanTask;
-bool libraryStale=true,scanAgain=false;
+bool libraryStale=true,scanAgain=false,forceScan=false;
 using SurfacePtr=std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)>;
 std::future<SurfacePtr> pictureTask;
+std::future<fs::path> heroShotTask;
+fs::path heroNative;
+string heroShotKey,heroWanted;uint64_t heroGeneration=0;
+
 string picturePending;
 uint64_t pictureClock=0,pictureGeneration=0,pendingGeneration=0;
 size_t pictureBytes=0;
@@ -64,16 +68,62 @@ void loadProfile(){
   std::getline(in,shot,'\t');std::getline(in,state);
   try{history[k]={std::stoll(last),std::stoll(secs),std::stoll(count),decode(shot),decode(state)};}catch(const std::exception&){}
  }
- slide=0;heroSlides.clear();heroCheck={};slideTime=std::chrono::steady_clock::now();
+ slide=0;heroNative.clear();heroWanted=activeProfile+":"+lastGame+":"+std::to_string(++heroGeneration);heroSlides.clear();heroCheck={};slideTime=std::chrono::steady_clock::now();
 }
 string profileName()const{for(auto&p:profiles)if(p.id==activeProfile)return p.name;return "Jogador";}
 string gameKey(int c,const fs::path& f)const{return encode(systems[c].folder+":"+fs::absolute(f).string());}
+// Versioned, disposable cache per console. Directory timestamps detect
+// changes (including nested directories); F5 always rebuilds from disk.
+static std::vector<fs::path> indexedGames(const fs::path& root,const System& sys,const fs::path& cache,bool force){
+ std::error_code ec;auto dir=fs::absolute(root/sys.folder,ec).lexically_normal();if(ec)return games(root,sys);
+ auto inside=[&](const fs::path& p){auto rel=p.lexically_relative(dir);return !rel.empty()&&!rel.is_absolute()&&*rel.begin()!="..";};
+ auto stamp=[](const fs::path& p,std::error_code& error){return std::to_string(fs::last_write_time(p,error).time_since_epoch().count());};
+ auto size=fs::file_size(cache,ec);
+ if(!force&&!ec&&size<=16u*1024u*1024u){
+  std::ifstream f(cache);string line;bool valid=bool(std::getline(f,line))&&line=="RLINDEX1 "+encode(dir.string());
+  bool sawRoot=false,completeIndex=false;std::vector<fs::path> out;
+  while(valid&&std::getline(f,line)){
+   if(line=="END"){completeIndex=true;break;}
+   if(line.size()>16384){valid=false;break;}
+   if(line.rfind("D\t",0)==0){
+    auto sep=line.find('\t',2);if(sep==string::npos){valid=false;break;}
+    fs::path p=decode(line.substr(sep+1));std::error_code e;
+    if(!inside(p)||!fs::is_directory(p,e)||stamp(p,e)!=line.substr(2,sep-2)||e){valid=false;break;}
+    if(p==dir)sawRoot=true;
+   }else if(line.rfind("F\t",0)==0){
+    fs::path p=decode(line.substr(2));auto ext=lower(p.extension().string());
+    if(!inside(p)||std::find(sys.ext.begin(),sys.ext.end(),ext)==sys.ext.end()){valid=false;break;}
+    out.push_back(std::move(p));
+   }else valid=false;
+  }
+  if(valid&&sawRoot&&completeIndex){telemetry::message("time","biblioteca_cache_hit",0);return out;}
+ }
+ ec.clear();std::vector<fs::path> out;
+ string data="RLINDEX1 "+encode(dir.string())+"\n";
+ auto noteDir=[&](const fs::path& p){std::error_code e;auto t=stamp(p,e);if(!e&&data.size()<16u*1024u*1024u)data+="D\t"+t+"\t"+encode(p.string())+"\n";return !e;};
+ bool complete=noteDir(dir);
+ fs::recursive_directory_iterator it(dir,fs::directory_options::skip_permission_denied,ec),end;
+ for(;!ec&&it!=end;it.increment(ec)){
+  std::error_code e;if(it->is_symlink(e))continue;
+  if(it->is_directory(e)){complete=noteDir(it->path())&&complete;continue;}
+  if(!it->is_regular_file(e))continue;
+  auto ext=lower(it->path().extension().string());if(std::find(sys.ext.begin(),sys.ext.end(),ext)==sys.ext.end())continue;
+  out.push_back(it->path());if(data.size()<16u*1024u*1024u)data+="F\t"+encode(it->path().string())+"\n";
+ }
+ if(complete&&!ec&&data.size()<16u*1024u*1024u){
+  fs::create_directories(cache.parent_path(),ec);
+  if(!ec){auto tmp=cache;tmp+=".tmp-"+std::to_string(getpid());std::ofstream f(tmp,std::ios::trunc);f<<data<<"END\n";f.close();
+   if(f){chmod(tmp.c_str(),0600);fs::rename(tmp,cache,ec);}if(ec||!f){ec.clear();fs::remove(tmp,ec);}
+  }
+ }
+ return out;
+}
 void scanLibrary(){
  if(scanTask.valid()){scanAgain=true;return;}
- libraryStale=false;auto path=root;
- try{scanTask=std::async(std::launch::async,[path]{
-  telemetry::Span span("biblioteca_indexar");std::vector<Entry> result;
-  for(int c=0;c<consoleCount;c++)for(auto& f:games(path,systems[c]))
+ libraryStale=false;auto path=root;auto cache=configBase()/"library-cache";bool force=forceScan;forceScan=false;
+ try{scanTask=std::async(std::launch::async,[path,cache,force]{
+  (void)nice(5);telemetry::Span span("biblioteca_indexar");std::vector<Entry> result;
+  for(int c=0;c<consoleCount;c++)for(auto& f:indexedGames(path,systems[c],cache/(systems[c].folder+".tsv"),force))
    result.push_back({c,f,encode(systems[c].folder+":"+fs::absolute(f).string()),lower(f.stem().string())});
   return result;
  });}catch(const std::exception&){libraryStale=true;}
@@ -104,7 +154,7 @@ void libEnsure(){
  libOffset=std::max(0,libOffset);
 }
 void openLibrary(int filter,int origin){
- screen=3;libOrigin=origin;libFilter=filter;libMode=0;libSort=0;favoritesOnly=false;query.clear();toolbar=-1;searching=false;if(libraryStale)scanLibrary();filterLibrary();
+ screen=3;libOrigin=origin;libFilter=filter;libMode=0;libSort=0;favoritesOnly=false;query.clear();toolbar=-1;searching=false;if(!scanTask.valid()||libraryStale)scanLibrary();filterLibrary();
 }
 bool lastEntry(Entry& out)const{
  auto key=decode(lastGame);auto sep=key.find(':');if(sep==string::npos)return false;
@@ -118,9 +168,44 @@ fs::path art(const Entry&e,const string& kind)const{
  if(fs::is_regular_file(p,ec))return p;
  p.replace_extension(".bmp");if(fs::is_regular_file(p,ec))return p;return {};
 }
+void requestHeroShot(){
+ if(heroShotTask.valid()||heroShotKey==heroWanted||lastGame.empty())return;
+ Entry e;if(!lastEntry(e))return;
+ heroShotKey=heroWanted;
+ auto base=root.parent_path();if(activeProfile!="default")base=base/"Perfis"/activeProfile;
+ auto cfg=activeProfile=="default"?configBase().parent_path()/"retroarch/retroarch.cfg":profileBase()/"retroarch.cfg";
+ auto stem=e.file.stem().string();
+ try{heroShotTask=std::async(std::launch::async,[base,cfg,stem]{
+  std::vector<fs::path> dirs{base/"States"};
+  std::ifstream input(cfg);string line;
+  while(std::getline(input,line))if(line.rfind("savestate_directory",0)==0){
+   auto a=line.find('"'),b=line.rfind('"');if(a!=string::npos&&b>a){auto p=fs::path(line.substr(a+1,b-a-1));if(p.is_absolute()&&p!=dirs[0])dirs.push_back(p);}
+  }
+  fs::path best;fs::file_time_type latest=fs::file_time_type::min();
+  for(auto& dir:dirs){
+   std::error_code ec;fs::recursive_directory_iterator it(dir,fs::directory_options::skip_permission_denied,ec),end;
+   for(;!ec&&it!=end;it.increment(ec)){
+    auto p=it->path();auto name=p.filename().string();auto prefix=stem+".state";
+    if(name.rfind(prefix,0)!=0||p.extension()!=".png")continue;
+    auto suffix=name.substr(prefix.size(),name.size()-prefix.size()-4);
+    if(!suffix.empty()&&suffix!=".auto"&&!std::all_of(suffix.begin(),suffix.end(),[](unsigned char c){return std::isdigit(c);}))continue;
+    auto state=p;state.replace_extension("");std::error_code e;
+    if(!it->is_regular_file(e)||it->is_symlink(e)||!fs::is_regular_file(state,e))continue;
+    auto t=fs::last_write_time(p,e);if(!e&&t>latest){latest=t;best=p;}
+   }
+  }return best;
+ });}catch(const std::exception&){}
+}
+void pollHeroShot(){
+ if(heroShotTask.valid()&&heroShotTask.wait_for(std::chrono::seconds(0))==std::future_status::ready){
+  try{auto p=heroShotTask.get();if(heroShotKey==heroWanted){heroNative=std::move(p);heroCheck={};dirty=true;}}catch(const std::exception&){}
+ }
+}
 std::vector<fs::path> slides(const Entry&e)const{
  std::vector<fs::path> out;auto rec=record(e);std::error_code ec;
- if(!rec.shot.empty()&&fs::is_regular_file(rec.shot,ec))out.emplace_back(rec.shot);
+ if(!heroNative.empty()&&fs::is_regular_file(heroNative,ec))out.push_back(heroNative);
+ else if(!rec.state.empty()&&fs::is_regular_file(rec.state+".png",ec))out.emplace_back(rec.state+".png");
+ else if(!rec.shot.empty()&&fs::is_regular_file(rec.shot,ec))out.emplace_back(rec.shot);
  for(auto kind:{"Capas","Artes","Titulos"}){auto p=art(e,kind);if(!p.empty())out.push_back(p);}return out;
 }
 void clearPictures(){for(auto& kv:pictures)if(kv.second.texture)SDL_DestroyTexture(kv.second.texture);pictures.clear();pictureBytes=0;++pictureGeneration;}
@@ -145,7 +230,7 @@ bool drawPicture(const fs::path& file,SDL_Rect area){
   if(!pictureTask.valid()){
    picturePending=k;pendingGeneration=pictureGeneration;
    try{pictureTask=std::async(std::launch::async,[file,low=lowMemory()]()->SurfacePtr{
-    telemetry::Span span("imagem_decodificar");std::error_code ec;auto bytes=fs::file_size(file,ec);
+    (void)nice(5);telemetry::Span span("imagem_decodificar");std::error_code ec;auto bytes=fs::file_size(file,ec);
   bool safe=false;
   if(!ec&&bytes<=8u*1024u*1024u){
    if(lower(file.extension().string())==".bmp")safe=boundedBmp(file);
@@ -176,6 +261,7 @@ bool drawPicture(const fs::path& file,SDL_Rect area){
 }
 void tickDashboard(){
  if(!modern()||screen!=0||child>0||power)return;
+ requestHeroShot();
  auto now=std::chrono::steady_clock::now();
  // Detect images downloaded after returning from a game, even if none existed initially.
  if(now-heroCheck>=std::chrono::seconds(2)){
@@ -198,7 +284,7 @@ std::vector<Tile> settingTiles()const{
  {{48,140,395,115},"Tema da interface","retrolinux-theme"},{{453,140,385,115},"Resolução de tela","arandr"},{{848,140,384,115},"Volume e áudio","pavucontrol"},
  {{48,265,285,115},"Rede e Wi-Fi","nm-connection-editor"},{{343,265,285,115},"Bluetooth","blueman-manager"},{{638,265,594,115},"Controles e RetroArch","retrolinux-emulators --menu"},
  {{48,390,395,115},"Emuladores","retrolinux-emulators"},{{453,390,385,115},"RetroAchievements","retrolinux-achievements"},{{848,390,384,115},"Retomar jogos","retrolinux-resume"},
- {{48,515,285,115},"Hardware e drivers","retrolinux-hardware"},{{343,515,285,115},"Diagnóstico","retrolinux-diagnostics"},{{638,515,285,115},"Biblioteca e artes","retrolinux-art"},{{933,515,299,55},"Energia","energy"}
+ {{48,515,285,115},"Hardware e drivers","retrolinux-hardware"},{{343,515,285,115},"Diagnóstico","retrolinux-diagnostics"},{{638,515,285,55},"Biblioteca e artes","retrolinux-art"},{{638,575,285,55},"Desempenho","retrolinux-performance"},{{933,515,299,55},"Energia","energy"}
  };
  std::error_code ec;if(fs::exists("/run/live/medium/live/filesystem.squashfs",ec)){
   t.back().rect.h=55;t.push_back({{933,575,299,55},"Instalar sistema","retrolinux-install-menu"});

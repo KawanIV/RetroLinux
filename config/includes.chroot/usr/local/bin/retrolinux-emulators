@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import retrolinux_profiles as profiles
 import retrolinux_log as diag
 from retrolinux_capture import Capture
+from retrolinux_performance import LaunchProfile,game_guard
 import re
 from pathlib import Path
 import sys
@@ -146,10 +147,12 @@ def launch_tracked(system, game):
     except OSError:
         pass
     capture=Capture(cfg,pid,game)
-    cfg_args=capture.prepare(args)
+    performance=LaunchProfile(system)
+    cfg_args=performance.prepare(capture.prepare(args))
     diag.log("emuladores","inicio",True,console=system,core=Path(args[-2]).stem,game=Path(game).name,
-             auto_save=profiles.settings(cfg).get("savestate_auto_save")=="true",
+             auto_save=profiles.settings(cfg).get("savestate_auto_save")=="true",performance=performance.mode,performance_override=bool(performance.values),
              video=profiles.settings(cfg).get("video_driver","auto"),audio=profiles.settings(cfg).get("audio_driver","auto"))
+    guard=game_guard()
     try:
         # Do not redirect unfiltered RetroArch logs into persistent diagnostics (credentials).
         detailed=(diag.root()/".detalhado").exists()
@@ -178,21 +181,28 @@ def launch_tracked(system, game):
         diag.log("emuladores","fim",True,console=system,returncode=result.returncode,duration_s=round(time.monotonic()-clock,2))
         if result.returncode == 0:
             try:
-                state=profiles.latest_state(cfg,game)
+                state=profiles.latest_state(cfg,game,pid)
                 native=Path(str(state)+".png") if state else None
-                shot=capture.finish(state,native if native and native.is_file() and native.stat().st_mtime>=started else "")
+                shot=capture.finish(state,native if native and native.is_file() else "")
+                if not shot:
+                    older=profiles.recent_thumbnail(cfg,game,pid=pid)
+                    if older:
+                        from retrolinux_capture import valid_png
+                        if valid_png(Path(older)):
+                            shot=older;diag.log("emuladores","captura_estado_nativa_anterior",True)
                 new_state=bool(state and Path(state).stat().st_mtime>=started)
-                diag.log("emuladores","resultado_estado",True,new_state=new_state,screenshot=bool(shot))
+                diag.log("emuladores","resultado_estado",True,new_state=new_state,state_found=bool(state),native_found=bool(native and native.is_file()),screenshot=bool(shot))
                 profiles.update_history(pid, system, game, time.monotonic()-clock, shot, state)
             except OSError as exc:
                 diag.log("falhas","historico_gravacao",True,error=type(exc).__name__)
             if profiles.read(profiles.base() / "art-auto") == "true":
                 try:
-                    subprocess.Popen(["retrolinux-art", "--one", system, game], start_new_session=True,
+                    subprocess.Popen(["nice","-n","10","retrolinux-art", "--one", system, game], start_new_session=True,
                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 except OSError: diag.log("artes","worker_indisponivel")
     finally:
-        capture.close()
+        capture.close();performance.close()
+        if guard:guard.close()
     return result.returncode
 
 

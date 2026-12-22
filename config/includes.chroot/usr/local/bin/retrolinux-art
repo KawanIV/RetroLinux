@@ -48,8 +48,13 @@ def png_ok(data):
     return False
 
 def fetch(url, limit):
+    from retrolinux_performance import game_active
+    deadline=time.monotonic()+60
+    while game_active():
+        if time.monotonic()>=deadline:return None,"jogo_em_execucao"
+        time.sleep(0.5)
     try:
-        with urlopen(Request(url,headers={"User-Agent":"RetroLinux/0.1-R10.2"}),timeout=8) as response:
+        with urlopen(Request(url,headers={"User-Agent":"RetroLinux/0.1-R10.3"}),timeout=8) as response:
             data=response.read(limit+1)
         return (data,"ok") if len(data)<=limit else (None,"limite")
     except urllib.error.HTTPError as e:
@@ -174,6 +179,7 @@ def _download(system, game, force=False):
                 data,status=fetch(url,LIMIT)
                 if data is not None and not png_ok(data):data=None;status="png_invalido"
                 diag.log("artes","tentativa",console=system,game=stem,kind=kind,label=label,source="github" if "github" in url else "libretro",result=status)
+                if status=="jogo_em_execucao":return found
                 if data is not None:break
                 if status.startswith("rede_") or status in ("TimeoutError","http_429"):network_error=True
             if data is not None:

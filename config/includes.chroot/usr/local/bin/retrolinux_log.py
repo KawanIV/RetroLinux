@@ -10,7 +10,7 @@ import time
 import zipfile
 import tempfile
 
-CHANNELS = ("sistema", "interface", "desempenho", "emuladores", "falhas", "artes")
+CHANNELS = ("sistema", "interface", "desempenho", "emuladores", "falhas", "artes", "benchmark")
 LIMIT = 512 * 1024
 KEEP = 3
 MIN_FREE = 8 * 1024 * 1024

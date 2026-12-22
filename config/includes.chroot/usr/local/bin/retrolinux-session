@@ -63,6 +63,10 @@ chmod 600 "$cfg"
 printf 'Iniciando gerenciador de janelas (DISPLAY=%s).\n' "${DISPLAY:-ausente}"
 # Optional desktop helpers must never block the menu.
 (timeout 3s xset s off -dpms || true) &
+# Propagate X11 activation environment without waiting for services.
+if command -v dbus-update-activation-environment >/dev/null; then
+  (timeout 2s dbus-update-activation-environment --systemd DISPLAY XAUTHORITY || true) &
+fi
 openbox --sm-disable &
 wm=$!
 trap 'kill "$wm" 2>/dev/null || true' EXIT

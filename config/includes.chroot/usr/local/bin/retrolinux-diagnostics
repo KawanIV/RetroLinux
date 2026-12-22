@@ -10,7 +10,7 @@ import retrolinux_log as diag
 import retrolinux_profiles as profiles
 
 def summary():
-    lines=["RetroLinux R10.2 — diagnóstico", "Boot: "+diag.BOOT,
+    lines=["RetroLinux R10.3 — diagnóstico", "Boot: "+diag.BOOT,
            "Destino local: ~/RetroLinux/Diagnosticos",
            "Destino externo: "+(str(diag.external()) if diag.external() else "não selecionado / desconectado")]
     if Path("/run/live/medium/live/filesystem.squashfs").exists():
@@ -20,7 +20,21 @@ def summary():
             r=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=4,text=True,errors="replace")
             lines += ["",cmd[0]]+[diag.scrub(line) for line in r.stdout.splitlines()[:75] if "Serial" not in line]
         except (OSError,subprocess.SubprocessError): lines.append(cmd[0]+": indisponível")
-    for channel in ("interface","desempenho","emuladores","falhas","artes"):
+    # On-demand audit only; never disable drivers or services based on size.
+    try:
+        r=subprocess.run(["systemctl","list-unit-files","--type=service","--state=enabled","--no-pager"],capture_output=True,text=True,timeout=5)
+        lines += ["","Serviços habilitados"]+r.stdout.splitlines()[:100]
+        r=subprocess.run(["dpkg-query","-W","-f=${Installed-Size}\t${Package}\n"],capture_output=True,text=True,timeout=5)
+        packages=[]
+        for line in r.stdout.splitlines():
+            parts=line.split()
+            if len(parts)==2 and parts[0].isdigit():packages.append((int(parts[0]),parts[1]))
+        lines += ["","Maiores pacotes instalados (KiB)"]+[f"{size} {name}" for size,name in sorted(packages,reverse=True)[:25]]
+    except (OSError,subprocess.SubprocessError): pass
+    for p in (Path("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"), Path("/proc/swaps")):
+        try:lines += ["",str(p),diag.scrub(p.read_text().strip())]
+        except OSError:pass
+    for channel in ("interface","desempenho","emuladores","falhas","artes","benchmark"):
         try:
             with (diag.root()/(channel+".log")).open("rb") as f:
                 f.seek(max(0,f.seek(0,2)-24000)); raw=f.read().decode(errors="replace")
@@ -32,7 +46,7 @@ def show():
     import gi
     gi.require_version("Gtk","3.0")
     from gi.repository import Gtk,GLib
-    d=Gtk.Dialog(title="Diagnóstico — RetroLinux R10.2")
+    d=Gtk.Dialog(title="Diagnóstico — RetroLinux R10.3")
     d.set_default_size(930,650)
     d.add_buttons("Voltar",Gtk.ResponseType.CLOSE)
     box=d.get_content_area();box.set_border_width(12);box.set_spacing(8)

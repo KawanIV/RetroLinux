@@ -109,3 +109,6 @@ Não testados: montagem ISO, boot BIOS/UEFI, login automático, sessão gráfica
 
 ## R10.2
 - 30 testes Python, testes shell com mocks e supervisor, checagem sintática C++ com stubs. Não houve build SDL/ISO, renderização real ou benchmark. Roteiro em TESTE-R10.2.md.
+
+## R10.3
+- 33 testes Python aprovados, teste sintático C++ com declarações substitutas e scripts shell de regressão. Validação real da ISO/SDL, perfil de desempenho e benchmark no equipamento alvo pendente.

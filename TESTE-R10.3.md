@@ -1,0 +1,14 @@
+# R10.3 — teste e comparação (antes da R11)
+
+Referência R10.2, VM de 1 vCPU/1973 MiB: boot 24,386 s, primeiro quadro uptime 53,789 s, criação da janela 25,225 s; mediana do menu 24,3 MiB / 0,3% CPU, entradas ao quadro média 6,1 ms e máximo 10 ms (25 observações). Emulação SNES saturou a CPU total em diversas amostras. Não inferir desempenho do hardware real a partir de uma única VM.
+
+1. Compilar GerarISO.cmd e testar com as mesmas condições. Opções: -Compression xz / lz4; -LTO experimental (não ativado por padrão).
+2. Rodar menu e abrir Donkey Kong Country (U) (V1.2) [!].smc em Snes9x 2010; ativar retomada e sair com dois Esc. A miniatura /home/retro/RetroLinux/States/Snes9x 2010/Donkey Kong Country (U) (V1.2) [!].state.auto.png deve aparecer, inclusive quando a gravação ocorreu em uma sessão anterior. Repetir com outro perfil, NES, estado manual e controle. PNG e estado devem ter o mesmo basename. Exportar emuladores.log; state_found/native_found/screenshot distinguem os resultados.
+3. Testar biblioteca, F5, adicionar/remover ROM em subpasta; desligar/religar no sistema instalado ou Live persistente. Ver interface.log biblioteca_cache_hit. Testar trocar perfil, artes e slideshow.
+4. Executar Configurações > Desempenho > Benchmark. Repetir 3 vezes em repouso, primeiro sem teste de disco, depois opcional. Exportar JSON; teste de disco no Live sem persistência mede principalmente overlay/RAM, não o HD físico. Não comparar máquinas diferentes como se fossem iguais.
+5. Ativar Hardware antigo explicitamente e testar jogos e retomada/RetroAchievements. O modo usa overlay, não salva alterações feitas no RetroArch durante o jogo. Compare logs com Automático. Núcleos e opções existentes permanecem.
+6. Ativar aceleração experimental da apresentação SDL, reiniciar sessão, repetir benchmark. Se faltar desempenho/compatibilidade, desative; supervisor retorna ao Clássico/software após falhas repetidas. Comparar boot_janela, boot_janela_exibida, boot_gpu_ok/boot_gpu_fallback e boot_primeiro_quadro. Logs boot_espera informam wchan se permitido.
+7. Confirmar navegador, arquivos, instalação, Bluetooth, Wi-Fi e energia. Conferir diagnóstico e exportação. Testar ZRAM isoladamente com retrolinux.zram=1, se aplicável; não habilitar automaticamente até comparar.
+8. Enviar logs e benchmarks após teste no VirtualBox e equipamento real. Correções e validação final seguem para R11.
+
+Limites: teste sintético de interface não mede FPS de jogo, nem latência elétrica, nem desempenho gráfico bruto; o benchmark não altera CPU governor. A única otimização específica de emulação é o perfil leve opt-in e recomendações de núcleos. Não há ganho real comprovado da nova revisão até compilar e medir. O software/pacote ISO não foi executado no ambiente de preparação, que não tem os headers SDL.

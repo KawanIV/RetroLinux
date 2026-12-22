@@ -1,8 +1,20 @@
-# RetroLinux 0.1 R10.2 — protótipo para computadores antigos
+# RetroLinux 0.1 R10.3 — protótipo para computadores antigos
 
 Distribuição Live baseada no Debian 13 (trixie), arquitetura x86-64/amd64, com uma sessão de jogos em tela cheia. O projeto é um gerador de ISO e não uma ISO previamente compilada. Não contém jogos, BIOS nem ferramentas para conseguir cópias não autorizadas.
 
-## R10.2 — desempenho e captura
+## R10.3 — desempenho, benchmarks e correção de miniaturas
+
+- Screenshot nativo: busca direta em States do perfil ativo, inclusive subdiretórios por núcleo e sufixo .state.auto.png, com fallback para a pasta configurada no RetroArch. O histórico não precisa ter registrado uma imagem anteriormente. Miniaturas de estados anteriores continuam disponíveis; X11 permanece como fallback de captura ao sair. Não altera datas, saves ou configurações de retomada.
+- Criação e exibição da janela instrumentadas separadamente. O SDL não tenta inibir o protetor de tela do menu (a sessão já configura o X11). Ambiente de ativação D-Bus atualizado em segundo plano; supervisor registra canal de espera do menu durante boot. Hipóteses, sem garantia de eliminar os 25 s identificados na R10.2.
+- Índice persistente por console, revalidado por timestamps dos diretórios, incluindo subpastas. F5/Y força nova varredura. Índice limitado a 16 MiB por console, gravado atomicamente, descartável; não contém ROMs. Alterações externas sem atualização de timestamp podem exigir F5.
+- Modo jogo: reduz prioridade dos workers próprios, evita processamento de imagens/índice no thread de interface enquanto o filho estiver aberto. Novos downloads de artes aguardam a saída do jogo por até 60 s; uma transferência já em andamento pode terminar. Nenhum processo externo é suspenso ou morto. Áudio, rede, Bluetooth e controles preservados.
+- Configurações > Desempenho: recomendação automática por CPU/RAM, perfil Hardware antigo opt-in aplica overrides temporários (sem mudar núcleos/saves/Hardcore), Equilibrado/Alta performance/Personalizado preservam preferências e permitem ajuste manual. No perfil antigo, alterações no RetroArch durante o jogo não são salvas automaticamente. Sugestões de núcleos por console; não há tuning específico comprovado para todos os núcleos.
+- Interface: apresentação experimental via SDL acelerada, opcional no próximo login; canvas 2D continua por software. Fallback se inicialização falhar; supervisor mantém fallback Clássico/software em falhas repetidas.
+- Benchmark sob demanda em Configurações > Desempenho: SHA-256, cópia de memória, 90 quadros do menu (média/p95/máximo, backend), teste de arquivo regular temporário de 16 MiB opcional (leitura com cache, escrita sincronizada), informações do hardware, GPU e energia quando disponíveis. Histórico dos últimos 30 e exportação JSON, resultados nos logs. Não é um teste de FPS da emulação nem teste bruto do HD; não usa ROMs.
+- Auditoria de serviços e pacotes em Diagnóstico, CPU governor e swap quando disponíveis. ZRAM da R10.2 continua experimental, opt-in no boot. Não força governor, não remove firmware ou desabilita drivers/segurança. -LTO opcional no GerarISO.cmd; padrão -O2 genérico.
+- Mesmos sete consoles, layout e tema Clássico. Fase visual R11 posterior. Validação gráfica e benchmarks reais após compilação.
+
+## R10.2 — desempenho e captura (histórico)
 
 - Janela principal sem bordas na resolução da tela, evitando a negociação fullscreen do X11. Se falhar, tenta fullscreen anterior; supervisor usa modo anterior junto com Clássico na recuperação. Para teste manual: `RETROLINUX_WINDOW_MODE=legacy retrolinux-menu`.
 - Biblioteca indexada em worker único e cache em memória; F5/Y atualiza explicitamente, retornar do navegador/arquivos invalida o índice. Busca normaliza os nomes uma vez. Sem I/O pesado de indexação no thread de renderização.
@@ -159,8 +171,8 @@ Os doze núcleos são obtidos do servidor oficial Libretro durante a compilaçã
 
 O script constrói um ambiente Debian 13 amd64, instala as ferramentas, baixa os doze núcleos e perfis de controle, compila o menu, monta a ISO, confere suas entradas BIOS e UEFI e verifica o SHA-256 depois de copiá-la para o Windows. Cada execução salva em `dist/<data-hora>-<id>/`:
 
-- RetroLinux-0.1-R10.2-amd64.iso
-- RetroLinux-0.1-R10.2-amd64.iso.sha256
+- RetroLinux-0.1-R10.3-amd64.iso
+- RetroLinux-0.1-R10.3-amd64.iso.sha256
 - build.log
 - docker-build.log
 - boot-report.txt
@@ -210,8 +222,8 @@ sudo bash build.sh
 ```
 
 Saídas esperadas:
-- dist/RetroLinux-0.1-R10.2-amd64.iso
-- dist/RetroLinux-0.1-R10.2-amd64.iso.sha256
+- dist/RetroLinux-0.1-R10.3-amd64.iso
+- dist/RetroLinux-0.1-R10.3-amd64.iso.sha256
 - dist/build.log
 
 O build usa live-build, cria uma área isolada .build e não grava nenhuma unidade física. Se o WSL não permitir montagens ou chroot, execute os mesmos comandos em uma VM Debian. O tempo e o tamanho final variam conforme downloads, drivers e hardware.

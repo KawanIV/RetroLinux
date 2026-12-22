@@ -1,0 +1,120 @@
+#!/usr/bin/python3
+"""Bounded, user-initiated benchmarks. Never touches ROMs or raw disks."""
+import datetime
+import hashlib
+import json
+import os
+import platform
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from pathlib import Path
+import retrolinux_log as diag
+import retrolinux_profiles as profiles
+import retrolinux_performance as perf
+
+def history_path():return profiles.base()/"benchmarks.jsonl"
+def history():
+    try:
+        with history_path().open("rb") as f:
+            f.seek(max(0,f.seek(0,2)-262144));raw=f.read().decode(errors="replace")
+        out=[]
+        for line in raw.splitlines():
+            try:out.append(json.loads(line))
+            except ValueError:pass
+        return out[-30:]
+    except OSError:return []
+
+def record(result):
+    rows=history()+[result]
+    profiles.atomic(history_path(),"".join(json.dumps(x,ensure_ascii=False)+"\n" for x in rows[-30:]))
+    diag.log("benchmark","resultado",True,**{k:v for k,v in result.items() if isinstance(v,(int,float,str)) and k not in ("swap","boot")})
+
+def rate(count,start):return round(count/1048576/max(time.perf_counter()-start,0.000001),2)
+
+def run(disk=False,render=True):
+    data=b"R"* (4*1024*1024);out={"date":datetime.datetime.now().astimezone().isoformat(),"release":"R10.3","cpu":platform.machine(),"logical_cpus":os.cpu_count() or 1,"ram_mib":perf.memory_mib(),"boot":diag.BOOT,"profile":perf.selected()}
+    t=time.perf_counter()
+    count=0
+    while time.perf_counter()-t<0.8:
+        hashlib.sha256(data).digest();count+=len(data)
+    out["sha256_mib_s"]=rate(count,t)
+    dest=bytearray(len(data));t=time.perf_counter();count=0
+    while time.perf_counter()-t<0.5:
+        dest[:]=data;count+=len(data)
+    out["memory_copy_mib_s"]=rate(count,t)
+    try:
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            if line.startswith("model name"):
+                out["cpu_model"]=line.partition(":")[2].strip();break
+    except OSError:pass
+    for name,path in (("governor","/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"),("swap","/proc/swaps")):
+        try:out[name]=Path(path).read_text().strip()[:300]
+        except OSError:pass
+    try:
+        r=subprocess.run(["glxinfo","-B"],capture_output=True,text=True,timeout=5)
+        for line in r.stdout.splitlines():
+            if line.startswith(("OpenGL renderer string:","direct rendering:")):out[line.partition(":")[0]]=line.partition(":")[2].strip()
+    except (OSError,subprocess.SubprocessError):pass
+    # Temporary regular file on the home filesystem; rate is buffered, not raw drive speed.
+    if disk and shutil.disk_usage(Path.home()).free>=80*1048576:
+        try:
+            with tempfile.TemporaryFile(dir=Path.home()) as f:
+                t=time.perf_counter()
+                for _ in range(4):f.write(data)
+                f.flush();os.fsync(f.fileno())
+                out["file_write_sync_mib_s"]=rate(len(data)*4,t)
+                f.seek(0);t=time.perf_counter();count=0
+                while chunk:=f.read(len(data)):count+=len(chunk)
+                out["file_read_buffered_mib_s"]=rate(count,t)
+        except OSError:out["disk_error"]="indisponível"
+    elif disk:out["disk_error"]="espaço livre insuficiente"
+    if render:
+        try:
+            env=os.environ.copy();env.pop("RETROLINUX_DIAG_FD",None)
+            r=subprocess.run(["retrolinux-menu","--benchmark"],env=env,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=75,text=True)
+            if r.returncode==0:out.update({"ui_"+k:v for k,v in json.loads(r.stdout.strip()).items()})
+            else:out["ui_error"]="teste indisponível"
+        except (OSError,ValueError,subprocess.SubprocessError):out["ui_error"]="teste indisponível ou timeout"
+    return out
+
+def display(rows):
+    if not rows:return "Nenhum benchmark executado."
+    return "\n\n".join(json.dumps(x,ensure_ascii=False,indent=2) for x in reversed(rows))
+
+def main():
+    import gi
+    gi.require_version("Gtk","3.0")
+    from gi.repository import Gtk,GLib
+    d=Gtk.Dialog(title="Benchmark — RetroLinux")
+    d.set_default_size(800,550);d.add_button("Voltar",Gtk.ResponseType.CLOSE)
+    box=d.get_content_area();box.set_border_width(12);box.set_spacing(8)
+    status=Gtk.Label(label="Teste curto de CPU, cópia de memória e apresentação SDL. Execute sem jogo aberto.",xalign=0);status.set_line_wrap(True);box.pack_start(status,False,False,0)
+    disk=Gtk.CheckButton(label="Incluir teste de arquivo temporário de 16 MiB (leitura com cache do SO)");box.pack_start(disk,False,False,0)
+    buttons=Gtk.Box(spacing=8);box.pack_start(buttons,False,False,0)
+    start=Gtk.Button(label="Executar benchmark");export=Gtk.Button(label="Exportar histórico JSON");buttons.pack_start(start,False,False,0);buttons.pack_start(export,False,False,0)
+    scroll=Gtk.ScrolledWindow();text=Gtk.TextView();text.set_editable(False);text.set_monospace(True);scroll.add(text);box.pack_start(scroll,True,True,0)
+    text.get_buffer().set_text(display(history()))
+    busy=[False]
+    def finished(msg):
+        busy[0]=False;start.set_sensitive(True);d.set_response_sensitive(Gtk.ResponseType.CLOSE,True);status.set_text(msg);text.get_buffer().set_text(display(history()));return False
+    def go(*_):
+        if busy[0]:return
+        busy[0]=True;start.set_sensitive(False);d.set_response_sensitive(Gtk.ResponseType.CLOSE,False);status.set_text("Executando… aguarde.");test_disk=disk.get_active()
+        def work():
+            try:record(run(test_disk));msg="Teste concluído. FPS de jogos não é medido neste benchmark."
+            except Exception as e:msg="Falha no benchmark: "+type(e).__name__
+            GLib.idle_add(finished,msg)
+        threading.Thread(target=work,daemon=True).start()
+    def save(*_):
+        c=Gtk.FileChooserDialog(title="Exportar histórico",transient_for=d,action=Gtk.FileChooserAction.SAVE)
+        c.add_buttons("Cancelar",Gtk.ResponseType.CANCEL,"Salvar",Gtk.ResponseType.OK);c.set_current_name("RetroLinux-benchmarks.json");c.set_do_overwrite_confirmation(True)
+        code=c.run();path=c.get_filename();c.destroy()
+        if code==Gtk.ResponseType.OK and path:
+            try:profiles.atomic(Path(path),json.dumps(history(),ensure_ascii=False,indent=2)+"\n");status.set_text("Histórico exportado.")
+            except OSError:status.set_text("Falha na exportação.")
+    start.connect("clicked",go);export.connect("clicked",save);d.connect("delete-event",lambda *_:busy[0])
+    d.show_all();d.run();d.destroy()
+if __name__=="__main__":main()

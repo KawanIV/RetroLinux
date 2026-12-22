@@ -58,9 +58,9 @@ class Capture:
         try:
             if not state:return ""
             st=Path(state)
+            if native and Path(native)==Path(str(state)+".png") and valid_png(Path(native)):
+                diag.log("emuladores","captura_estado_nativa",True,new_state=st.stat().st_mtime>=self.started);return native
             if st.stat().st_mtime<self.started:return ""
-            if native and Path(native)==Path(str(state)+".png") and Path(native).stat().st_mtime>=self.started and valid_png(Path(native)):
-                diag.log("emuladores","captura_estado_nativa",True);return native
             if self.tmp is None:return ""
             candidates=[p for p in Path(self.tmp.name).glob("*.png") if valid_png(p) and abs(st.stat().st_mtime-p.stat().st_mtime)<=6 and p.stat().st_mtime>=self.started]
             if not candidates:
