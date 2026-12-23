@@ -1,4 +1,17 @@
-# RetroLinux 0.1 R11.4 — protótipo para computadores antigos
+# RetroLinux 0.1 R11.5 — protótipo para computadores antigos
+
+## R11.5 — usabilidade e regressões (candidato de teste)
+
+- Perfis com galeria de 64 emblemas próprios em pixel art; clique no nome/ícone no cabeçalho abre o perfil ativo. Arquivos antigos de avatar são preservados; os perfis usam o novo arquivo `emblem`.
+
+- Estatísticas por perfil: duração registrada, sessões, jogos distintos, favoritos, ranking, histórico mensal a partir da R11.5 e resumo no menu rápido. Sincronização manual opcional de conquistas e pontos via Web API RetroAchievements; dados em cache, sem serviço residente.
+- Seletores de opção única sobre o submenu, com confirmação explícita e cancelamento.
+- Destaque persistente de mosaicos e transição por cartão central claro.
+- No modo borderless, o cartão permanece durante a abertura do processo, até o foco passar à janela externa (timeout de 15 s); comportamento de terceiros depende do gerenciador de janelas.
+- Apresentação parcial de faixas redimensionadas, com limites alinhados à escala; benchmark de composição e transferência separados.
+- Start + Select reservado ao menu rápido do RetroArch (F10 também); emuladores independentes mantêm seus próprios atalhos.
+- Registro de tentativas de execução antes de carregar o núcleo, falhas e término, com identificador de correlação. N64: opções de resolução interna do Mupen64Plus-Next, conservando configuração automática como padrão.
+- Validar em hardware real antes de promover a revisão estável.
 
 ## R11.4 — desempenho e compatibilidade (candidato de teste)
 - Avatares originais de corpo inteiro, pixel art 64×64 com paleta sombreada e 31 atributos nomeados. Tipos físicos, altura, tons de pele, rosto, olhos, expressões, cabelo, roupas, calçados, acessórios, companheiros, veículos estáticos, fundos e favorito. Itens disponíveis localmente e gratuitos, sem Marketplace ou artes de franquias. O mesmo rasterizador C++ atende painel e Cairo/GTK, com cache limitado; perfis antigos migram de avatar-v2 para avatar-v3 ao salvar.
@@ -232,8 +245,8 @@ Os doze núcleos são obtidos do servidor oficial Libretro durante a compilaçã
 
 O script constrói um ambiente Debian 13 amd64, instala as ferramentas, baixa os doze núcleos e perfis de controle, compila o menu, monta a ISO, confere suas entradas BIOS e UEFI e verifica o SHA-256 depois de copiá-la para o Windows. Cada execução salva em `dist/<data-hora>-<id>/`:
 
-- RetroLinux-0.1-R11.4-amd64.iso
-- RetroLinux-0.1-R11.4-amd64.iso.sha256
+- RetroLinux-0.1-R11.5-amd64.iso
+- RetroLinux-0.1-R11.5-amd64.iso.sha256
 - build.log
 - docker-build.log
 - boot-report.txt
@@ -283,8 +296,8 @@ sudo bash build.sh
 ```
 
 Saídas esperadas:
-- dist/RetroLinux-0.1-R11.4-amd64.iso
-- dist/RetroLinux-0.1-R11.4-amd64.iso.sha256
+- dist/RetroLinux-0.1-R11.5-amd64.iso
+- dist/RetroLinux-0.1-R11.5-amd64.iso.sha256
 - dist/build.log
 
 O build usa live-build, cria uma área isolada .build e não grava nenhuma unidade física. Se o WSL não permitir montagens ou chroot, execute os mesmos comandos em uma VM Debian. O tempo e o tamanho final variam conforme downloads, drivers e hardware.

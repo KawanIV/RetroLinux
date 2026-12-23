@@ -3,13 +3,15 @@ No screenshot mockups: the DrawingArea and the offscreen export call the same fu
 """
 from pathlib import Path
 import math
+from functools import lru_cache
 import retrolinux_profiles as p
-import retrolinux_avatar16 as pixelart
+import retrolinux_emblems as emblem_art
+from retrolinux_stats import duration
 
 PALETTE={"bg":0xf5f6fa,"panel":0xe1e4eb,"white":0xffffff,"text":0x1c2023,"muted":0x525860,
          "green":0x387900,"lime":0x84cc00,"edge":0xbec3cc,"dark":0x192d23,"disabled":0x8b929a}
 LOGO=Path(__file__).resolve().parents[2]/"share/retrolinux/logo.png"
-AVATAR_COUNT=pixelart.COUNTS
+AVATAR_COUNT=64
 GUIDE_SIZE=(760,514)
 ACTIONS=(
  ("continue","Continuar jogando","play"),("save","Salvar estado","save"),("load","Carregar estado","load"),
@@ -52,18 +54,20 @@ def brand(c,x,y,size=32):
     text(c,"Retro",x+size+8,y+size*.70,21,"text",True)
     text(c,"Linux",x+size+63,y+size*.70,21,"green",True)
 def avatar_values(pid=None):
-    return pixelart.values(pid)
+    return emblem_art.load(pid)
+@lru_cache(maxsize=1)
+def emblem_atlas():
+    import cairo
+    return cairo.ImageSurface.create_from_png(str(emblem_art.ATLAS))
 def draw_avatar(c,a,x,y,w,h):
     import cairo
-    raw=bytearray(pixelart.bgra(a));sprite=cairo.ImageSurface.create_for_data(raw,cairo.FORMAT_ARGB32,64,64,64*4)
-    portrait=min(w,h)<=64
+    index=emblem_art.normalize(a)
+    try:sprite=emblem_atlas()
+    except (OSError,cairo.Error):
+        ellipse(c,x+w/2,y+h/2,min(w,h)/2,min(w,h)/2,"dark");return
     size=min(w,h)
-    if size>=128 and not portrait:size=int(size)//64*64
     c.save();c.translate(x+(w-size)/2,y+(h-size)/2);c.rectangle(0,0,size,size);c.clip()
-    if portrait:
-        c.scale(size/34,size/34);c.set_source_surface(sprite,-15,-3)
-    else:
-        c.scale(size/64,size/64);c.set_source_surface(sprite,0,0)
+    c.scale(size/32,size/32);c.set_source_surface(sprite,-(index%8)*32,-(index//8)*32)
     c.get_source().set_filter(cairo.FILTER_NEAREST);c.paint();c.restore()
 def avatar_png(pid=None,size=128,values=None):
     import cairo,io
@@ -100,7 +104,8 @@ def hit(rects,x,y):
     for name,(a,b,w,h) in rects:
         if a<=x<a+w and b<=y<b+h:return name
     return None
-def draw_guide(c,tab="game",selected=0,hardcore=False,name="Jogador",avatar=None,message=""):
+def draw_guide(c,tab="game",selected=0,hardcore=False,name="Jogador",avatar=None,message="",stats=None,session_seconds=None):
+    stats=stats or {}
     W,H=GUIDE_SIZE
     rect(c,0,0,W,H,"bg");rect(c,0,0,W,77,"panel");brand(c,20,20,37)
     text(c,"Menu rápido",206,45,25,"text",True)
@@ -109,9 +114,10 @@ def draw_guide(c,tab="game",selected=0,hardcore=False,name="Jogador",avatar=None
     for i,(key,label) in enumerate((("game","Jogo"),("profile","Perfil"))):
         y=99+i*49;rect(c,18,y,174,43,"green" if tab==key else "white")
         text(c,label,33,y+28,19,"white" if tab==key else "text",True)
-    draw_avatar(c,avatar or [0]*len(AVATAR_COUNT),27,215,156,156)
+    draw_avatar(c,avatar if avatar is not None else 0,27,215,156,156)
     text(c,name,29,395,18,"text",True,158)
     text(c,"Perfil ativo",29,417,15,"muted",False,158)
+    if stats:text(c,duration(stats.get("seconds",0))+" jogados",29,441,15,"muted",False,158)
     for i,(key,label,glyph) in enumerate(rows(tab)):
         y=99+i*43;disabled=hardcore and key in ("save","load");focus=i==selected and not disabled
         rect(c,216,y,522,39,"green" if focus else "panel" if disabled else "white")
@@ -120,7 +126,14 @@ def draw_guide(c,tab="game",selected=0,hardcore=False,name="Jogador",avatar=None
         icon(c,glyph,232,y+8,col);text(c,label,270,y+26,18,col,focus,340)
         if disabled:text(c,"Hardcore",642,y+25,14,"muted",False,90)
     if tab=="profile":
-        text(c,"A troca de perfil acontece após sair do jogo.",216,288,16,"muted",False,522)
+        for i,(label,value) in enumerate((("Tempo de jogo",duration(stats.get("seconds",0))),("Jogos",str(stats.get("games",0))),("Sessões",str(stats.get("sessions",0))))):
+            x=216+i*175;rect(c,x,239,170,62,"white");text(c,label,x+11,259,14,"muted",False,145);text(c,value,x+11,287,21,"green",True,146)
+        for y,label,value in ((323,"Jogo favorito",stats.get("favorite","—")),(348,"Console favorito",stats.get("console","—")),(373,"Último jogo",stats.get("last","—"))):
+            text(c,label,222,y,14,"muted",False,145);text(c,value,370,y,15,"text",False,360)
+        ra=stats.get("ra")
+        text(c,"Conquistas RA",222,400,14,"muted",False,145);text(c,str(ra["achievements"])+" • "+str(ra["hardcore"])+" HC / "+str(ra["softcore"])+" SC" if ra else "Não sincronizado",370,400,15,"text",False,360)
+        if session_seconds is not None:text(c,"Sessão atual: "+duration(session_seconds),222,426,14,"green",True,500)
+        text(c,"A troca de perfil acontece após sair do jogo.",222,448,14,"muted",False,510)
     if message:text(c,message,218,461,14,"muted",False,520)
     rect(c,0,H-48,W,48,"panel")
     ellipse(c,32,H-24,12,12,"green");text(c,"A",27,H-19,15,"white",True)

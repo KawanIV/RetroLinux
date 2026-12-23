@@ -3,6 +3,8 @@
 import ctypes as C
 import os
 import sys
+import time
+from retrolinux_stats import summary
 from pathlib import Path
 import gi
 gi.require_version("Gtk","3.0")
@@ -12,14 +14,14 @@ import retrolinux_ui as ui
 import retrolinux_log as diag
 import retrolinux_surfaces as surface
 if len(sys.argv)==3 and sys.argv[1]=="--render":
-    surface.export_png(sys.argv[2],"guide",name=p.read(p.profile()/"name","Jogador"),avatar=surface.avatar_values())
+    surface.export_png(sys.argv[2],"guide",tab="profile",name=p.read(p.profile()/"name","Jogador"),avatar=surface.avatar_values(),stats=summary())
     sys.exit(0)
 preview=sys.argv[1:]==["--preview"]
 if not preview:
-    fd=int(sys.argv[1]);pid=int(sys.argv[2]);request=Path(sys.argv[3])
+    fd=int(sys.argv[1]);pid=int(sys.argv[2]);request=Path(sys.argv[3]);session_start=float(sys.argv[4]) if len(sys.argv)>4 else time.monotonic()
     os.set_blocking(fd,False)
 else:
-    fd=pid=None;request=None
+    fd=pid=None;request=None;session_start=time.monotonic()
 ui.style()
 def send(cmd):
     if preview:return False
@@ -40,11 +42,11 @@ area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK|Gdk.EventMask.POINTER_MOTION_MAS
 tab="game";current=0;opened=False;message="";modal=False
 settings=p.settings(p.retroarch_config())
 hardcore=settings.get("cheevos_enable")=="true" and settings.get("cheevos_hardcore_mode_enable")=="true"
-name=p.read(p.profile()/"name","Jogador");avatar=surface.avatar_values()
+name=p.read(p.profile()/"name","Jogador");avatar=surface.avatar_values();profile_stats=summary();session_seconds=0
 def redraw():area.queue_draw()
 def draw(w,c):
     c.save();c.scale(w.get_allocated_width()/surface.GUIDE_SIZE[0],w.get_allocated_height()/surface.GUIDE_SIZE[1])
-    surface.draw_guide(c,tab,current,hardcore,name,avatar,message);c.restore();return False
+    surface.draw_guide(c,tab,current,hardcore,name,avatar,message,profile_stats,session_seconds);c.restore();return False
 area.connect("draw",draw)
 def close():
     global opened
@@ -92,8 +94,8 @@ handlers={"continue":close,"save":lambda:command("SAVE_STATE"),"load":lambda:com
           "shot":lambda:command("SCREENSHOT"),"achievements":achievements,"profile":switch,
           "volumeup":lambda:command("VOLUME_UP"),"volumedown":lambda:command("VOLUME_DOWN"),"exit":quit_game}
 def switch_tab(value):
-    global tab,current,message
-    tab=value;current=0;message="";redraw()
+    global tab,current,message,session_seconds
+    session_seconds=max(0,int(time.monotonic()-session_start));tab=value;current=0;message="";redraw()
 def move(delta):
     global current
     entries=surface.rows(tab)
@@ -106,10 +108,10 @@ def activate(key=None):
     if key.startswith("tab:"):switch_tab(key.split(":")[1])
     elif enabled(key) and key in handlers:handlers[key]()
 def toggle():
-    global opened,current,tab,message
+    global opened,current,tab,message,session_seconds
     if opened:close();return
     if not send("PAUSE_TOGGLE"):return
-    opened=True;tab="game";current=0;message="";window.show_all();window.present();redraw()
+    session_seconds=max(0,int(time.monotonic()-session_start));opened=True;tab="game";current=0;message="";window.show_all();window.present();redraw()
     diag.log("emuladores","menu_rapido_aberto")
 def hit_event(w,e):
     return surface.hit(surface.guide_rects(tab),e.x*surface.GUIDE_SIZE[0]/w.get_allocated_width(),e.y*surface.GUIDE_SIZE[1]/w.get_allocated_height())
@@ -144,14 +146,49 @@ key=x.XKeysymToKeycode(display,0xffc7) if display else 0;oldkey=False
 sdl=C.CDLL("libSDL2-2.0.so.0");sdl.SDL_Init.argtypes=[C.c_uint];sdl.SDL_SetHint.argtypes=[C.c_char_p,C.c_char_p]
 sdl.SDL_SetHint(b"SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS",b"1")
 sdl.SDL_GameControllerOpen.restype=C.c_void_p
+sdl.SDL_GameControllerOpen.argtypes=[C.c_int]
 sdl.SDL_GameControllerGetButton.argtypes=[C.c_void_p,C.c_int];sdl.SDL_GameControllerGetButton.restype=C.c_ubyte
 sdl.SDL_GameControllerClose.argtypes=[C.c_void_p]
-pads=[]
-if sdl.SDL_Init(0x2000)==0:
+# The launcher and helper are separate SDL processes: recreate generic
+# mappings here and refresh on hotplug instead of losing Start/Select.
+class GUID(C.Structure):_fields_=[("data",C.c_ubyte*16)]
+sdl.SDL_JoystickOpen.argtypes=[C.c_int];sdl.SDL_JoystickOpen.restype=C.c_void_p
+sdl.SDL_JoystickGetGUID.argtypes=[C.c_void_p];sdl.SDL_JoystickGetGUID.restype=GUID
+sdl.SDL_JoystickGetGUIDString.argtypes=[GUID,C.c_char_p,C.c_int]
+sdl.SDL_GameControllerAddMapping.argtypes=[C.c_char_p]
+sdl.SDL_GameControllerGetAttached.argtypes=[C.c_void_p];sdl.SDL_GameControllerGetAttached.restype=C.c_int
+sdl.SDL_GameControllerGetJoystick.argtypes=[C.c_void_p];sdl.SDL_GameControllerGetJoystick.restype=C.c_void_p
+sdl.SDL_JoystickInstanceID.argtypes=[C.c_void_p];sdl.SDL_JoystickInstanceID.restype=C.c_int
+for f in ("SDL_JoystickNumButtons","SDL_JoystickNumAxes","SDL_JoystickNumHats","SDL_JoystickClose"):
+    getattr(sdl,f).argtypes=[C.c_void_p]
+pads={}
+def refresh_pads():
+    for ident,c in list(pads.items()):
+        if not sdl.SDL_GameControllerGetAttached(c):sdl.SDL_GameControllerClose(c);del pads[ident]
     for i in range(sdl.SDL_NumJoysticks()):
+        if not sdl.SDL_IsGameController(i):
+            j=sdl.SDL_JoystickOpen(i)
+            if j:
+                buttons=sdl.SDL_JoystickNumButtons(j);axes=sdl.SDL_JoystickNumAxes(j);hats=sdl.SDL_JoystickNumHats(j)
+                if buttons>=8 and (axes>=2 or hats):
+                    guid=C.create_string_buffer(33);sdl.SDL_JoystickGetGUIDString(sdl.SDL_JoystickGetGUID(j),guid,33)
+                    mapping=guid.value+b",Controle USB generico,a:b0,b:b1,x:b2,y:b3,"
+                    mapping+=b"back:b8,start:b9," if buttons>=10 else b"back:b6,start:b7,"
+                    if axes>=2:mapping+=b"leftx:a0,lefty:a1,"
+                    if hats:mapping+=b"dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,"
+                    sdl.SDL_GameControllerAddMapping(mapping)
+                sdl.SDL_JoystickClose(j)
         if sdl.SDL_IsGameController(i):
             c=sdl.SDL_GameControllerOpen(i)
-            if c:pads.append(c)
+            if c:
+                ident=sdl.SDL_JoystickInstanceID(sdl.SDL_GameControllerGetJoystick(c))
+                if ident in pads:sdl.SDL_GameControllerClose(c)
+                else:pads[ident]=c;diag.log("emuladores","menu_rapido_controle",device_id=ident)
+    return True
+sdl_ok=sdl.SDL_Init(0x2000)==0
+if sdl_ok:
+    refresh_pads();GLib.timeout_add(1500,refresh_pads)
+diag.log("emuladores","menu_rapido_pronto",True,controllers=len(pads),keyboard=bool(key))
 previous=set()
 def poll():
     global oldkey,previous
@@ -163,7 +200,7 @@ def poll():
         oldkey=down
     sdl.SDL_GameControllerUpdate()
     state=set()
-    for i,c in enumerate(pads):
+    for i,c in pads.items():
         pressed={b for b in (0,1,4,6,11,12,13,14) if sdl.SDL_GameControllerGetButton(c,b)}
         if 4 in pressed and 6 in pressed:state.add((i,99))
         for b in (0,1,11,12,13,14):
@@ -182,6 +219,6 @@ GLib.timeout_add(60,poll)
 try:Gtk.main()
 finally:
     if opened:send("PAUSE_TOGGLE")
-    for c in pads:sdl.SDL_GameControllerClose(c)
+    for c in pads.values():sdl.SDL_GameControllerClose(c)
     sdl.SDL_Quit()
     if display:x.XCloseDisplay(display)

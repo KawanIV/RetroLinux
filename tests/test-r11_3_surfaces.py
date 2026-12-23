@@ -23,19 +23,20 @@ class Surfaces(unittest.TestCase):
     def test_avatar_constrained_and_persistent(self):
         with tempfile.TemporaryDirectory() as h,patch.dict(os.environ,{"HOME":h}):
             p.atomic(p.profile()/"avatar-v2","1 5 -1 7 x 9")
-            a=s.avatar_values();self.assertEqual(a[0],1);self.assertEqual(a[3],0);self.assertEqual(a[12],6);self.assertEqual(len(a),31)
+            self.assertEqual(s.avatar_values(),0)
+            p.atomic(p.profile()/"emblem","63\n");self.assertEqual(s.avatar_values(),63)
             self.assertTrue(s.avatar_png().startswith(b"\x89PNG"))
     def test_render_real_surfaces(self):
         with tempfile.TemporaryDirectory() as h:
             for mode in ("guide","files","browser","webkit"):
                 f=pathlib.Path(h)/(mode+".png");s.export_png(f,mode);self.assertGreater(f.stat().st_size,1000)
-    def test_quick_setting_opt_in(self):
+    def test_quick_setting_opt_out(self):
         with tempfile.TemporaryDirectory() as h:
             env={**os.environ,"HOME":h}
             out=subprocess.check_output([str(BIN/"retrolinux-native"),"list","retrolinux-personalizar"],env=env,text=True)
-            self.assertIn("quick\tMenu rápido (F10 / Start + Select)\tDesativado",out)
-            subprocess.run([str(BIN/"retrolinux-native"),"act","retrolinux-personalizar","quick"],env=env,input="true",text=True,stdout=subprocess.DEVNULL,check=True)
-            self.assertIn("quick 1",(pathlib.Path(h)/".config/retrolinux/profiles/default/ui.conf").read_text())
+            self.assertIn("quick\tMenu rápido (F10 / Start + Select)\tAtivado",out)
+            subprocess.run([str(BIN/"retrolinux-native"),"act","retrolinux-personalizar","quick"],env=env,input="false",text=True,stdout=subprocess.DEVNULL,check=True)
+            self.assertIn("quick 0",(pathlib.Path(h)/".config/retrolinux/profiles/default/ui.conf").read_text())
     def test_web_address_validation(self):
         loader=importlib.machinery.SourceFileLoader("webapp",str(BIN/"retrolinux-webapp"))
         spec=importlib.util.spec_from_loader(loader.name,loader);m=importlib.util.module_from_spec(spec);loader.exec_module(m)

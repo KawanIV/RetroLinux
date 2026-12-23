@@ -4,14 +4,13 @@ gi.require_version("Gtk","3.0")
 from gi.repository import Gtk
 import retrolinux_profiles as p
 import retrolinux_ui as ui
-from retrolinux_surfaces import AVATAR_COUNT,avatar_values
-from retrolinux_avatar16 import FIELDS
+import retrolinux_emblems as art
 import time
 import sys
 ui.style()
 d=Gtk.Dialog(title="Perfis — RetroLinux")
 from retrolinux_ui import decorate_dialog
-decorate_dialog(d,"Personalizar avatar")
+decorate_dialog(d,"Perfis e emblemas")
 d.set_default_size(760,600);d.set_position(Gtk.WindowPosition.CENTER)
 d.add_buttons("Voltar",Gtk.ResponseType.CLOSE)
 box=d.get_content_area();box.set_border_width(18);box.set_spacing(10)
@@ -20,18 +19,19 @@ name=Gtk.Entry();name.set_max_length(32);name.set_placeholder_text("Nome do joga
 body=Gtk.Box(spacing=20);box.pack_start(body,True,True,0)
 avatar=Gtk.Image();avatar.set_size_request(224,224);avatar.get_style_context().add_class("rl-avatar");body.pack_start(avatar,True,True,0)
 scroll=Gtk.ScrolledWindow();scroll.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC);scroll.set_min_content_width(320);body.pack_start(scroll,True,True,0)
-grid=Gtk.Grid(column_spacing=12,row_spacing=8);grid.set_valign(Gtk.Align.START);scroll.add(grid)
-values=[]
-labels=tuple(group+" — "+label for group,label,_ in FIELDS)
+grid=Gtk.FlowBox();grid.set_selection_mode(Gtk.SelectionMode.SINGLE);grid.set_min_children_per_line(6);grid.set_max_children_per_line(8);grid.set_row_spacing(4);grid.set_column_spacing(4);grid.set_valign(Gtk.Align.START);scroll.add(grid)
+from gi.repository import GdkPixbuf
+atlas=GdkPixbuf.Pixbuf.new_from_file(str(art.ATLAS))
+def bitmap(n,size):
+    tile=atlas.new_subpixbuf((n%8)*32,(n//8)*32,32,32)
+    return tile.scale_simple(size,size,GdkPixbuf.InterpType.NEAREST)
+for i,label in enumerate(art.names()):
+    item=Gtk.FlowBoxChild();item.add(Gtk.Image.new_from_pixbuf(bitmap(i,44)));item.set_tooltip_text(label);grid.add(item)
 def update_avatar(*_):
-    if len(values)==len(FIELDS):avatar.set_from_pixbuf(ui.smooth_avatar_pixbuf([max(0,c.get_active()) for c in values]))
-for i,label in enumerate(labels):
-    grid.attach(Gtk.Label(label=label,xalign=0),0,i,1,1)
-    c=Gtk.ComboBoxText()
-    options=FIELDS[i][2]
-    for n,label_text in enumerate(options):c.append(str(n),label_text)
-    c.set_active(0);grid.attach(c,1,i,1,1);values.append(c);c.connect("changed",update_avatar)
-update_avatar()
+    selected=grid.get_selected_children()
+    if selected:avatar.set_from_pixbuf(bitmap(selected[0].get_index(),224))
+grid.connect("selected-children-changed",update_avatar)
+grid.select_child(grid.get_child_at_index(0));update_avatar()
 
 def refresh():
     combo.remove_all()
@@ -42,7 +42,7 @@ def selected(*_):
     pid=combo.get_active_id()
     if not pid:return
     name.set_text(p.read(p.profile(pid)/"name","Jogador"))
-    for c,v in zip(values,avatar_values(pid)):c.set_active(v)
+    grid.select_child(grid.get_child_at_index(art.load(pid)))
     update_avatar()
 combo.connect("changed",selected)
 def perform(fn):
@@ -54,7 +54,7 @@ def save():
     if not pid:return
     text=name.get_text().strip()
     if not text or any(ord(c)<32 for c in text):raise ValueError("Informe um nome válido.")
-    p.atomic(p.profile(pid)/"name",text+"\n");p.atomic(p.profile(pid)/"avatar-v3"," ".join(str(max(0,c.get_active())) for c in values)+"\n")
+    p.atomic(p.profile(pid)/"name",text+"\n");selected=grid.get_selected_children();art.save(pid,selected[0].get_index() if selected else art.load(pid))
     p.select(pid);refresh()
 def remove():
     pid=combo.get_active_id()

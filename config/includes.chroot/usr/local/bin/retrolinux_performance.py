@@ -7,6 +7,7 @@ import hashlib
 import retrolinux_profiles as profiles
 
 MODES={"auto":"Automático","legacy":"Hardware antigo","balanced":"Equilibrado","quality":"Alta performance","custom":"Personalizado"}
+N64_RESOLUTIONS={"auto":"Automática (núcleo)","320x240":"320 × 240 (leve)","640x480":"640 × 480"}
 DISPLAY_MODES={"inherit":"Usar configuração global","original":"Proporção original","fit":"Ajustar ao monitor","integer":"Escala inteira","stretch":"Preencher (deforma)"}
 def game_path(key):
     return profiles.profile()/"game-options"/(hashlib.sha256(key.encode()).hexdigest()+".json")
@@ -55,7 +56,7 @@ def launch_tuning(system, game=None):
     # Keep gaming controls free of these shortcuts, even on migrated profiles.
     out={"video_fullscreen_x":"0","video_fullscreen_y":"0","input_toggle_fullscreen":"nul","input_mute_toggle":"nul",
          "input_toggle_fast_forward":"nul","input_hold_fast_forward":"nul",
-         "input_netplay_flip_players":"nul"}
+         "input_netplay_flip_players":"nul","input_quit_gamepad_combo":"0","input_menu_toggle_gamepad_combo":"0"}
     if system=="N64":
         out.update({"input_player1_l_x_minus":"left","input_player1_l_x_plus":"right",
                     "input_player1_l_y_minus":"up","input_player1_l_y_plus":"down",
@@ -74,17 +75,35 @@ def launch_tuning(system, game=None):
     return out
 
 class LaunchProfile:
-    def __init__(self,system,game=None):
+    def __init__(self,system,game=None,core=""):
         requested=game_options(profiles.key(system,game)).get("performance","inherit") if game else "inherit"
         if requested not in MODES:requested=selected()
         self.mode=effective(requested);self.values=tuning(self.mode,system) if requested in ("auto","legacy") else {};self.values.update(launch_tuning(system,game));self.tmp=None
+        self.n64_resolution="auto"
+        if system=="N64" and core=="mupen64plus_next_libretro":
+            value=profiles.read(profiles.base()/"n64-resolution","auto")
+            if value in N64_RESOLUTIONS:self.n64_resolution=value
     def prepare(self,args):
         if not self.values:return args
         # Explicit per-launch override; do not persist preferences applied here.
         try:
             self.tmp=tempfile.TemporaryDirectory(prefix="retrolinux-performance-")
             path=Path(self.tmp.name)/"performance.cfg"
+            if self.n64_resolution!="auto":
+                # RetroArch's dedicated core options path; copy only options, never saves.
+                import re
+                cfg=profiles.retroarch_config()
+                selected=profiles.settings(cfg).get("core_options_path","")
+                source=Path(selected).expanduser() if selected else cfg.parent/"retroarch-core-options.cfg"
+                old=profiles.read(source)
+                old=re.sub(r'^mupen64plus-43screensize\s*=.*\n?', '',old,flags=re.M)
+                option=path.parent/"core-options.cfg"
+                profiles.atomic(option,old.rstrip()+"\nmupen64plus-43screensize = \""+self.n64_resolution+"\"\n")
+                self.values["core_options_path"]=str(option)
+                self.values["game_specific_options"]="false"
             profiles.atomic(path, "".join(f'{k} = "{v}"\n' for k,v in self.values.items())+'config_save_on_exit = "false"\n')
+            if "--appendconfig" in args:
+                args=list(args);i=args.index("--appendconfig")+1;args[i]+="|"+str(path);return args
             return args[:3]+["--appendconfig",str(path)]+args[3:]
         except OSError:
             self.close();return args

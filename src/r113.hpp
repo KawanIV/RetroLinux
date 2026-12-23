@@ -1,6 +1,7 @@
 // Native R11.3 screens: all use the same SDL renderer, focus and navigation.
 struct NativeRow{string key,label,value,description,kind;};
-std::vector<NativeRow> nativeRows;
+std::vector<NativeRow> nativeRows,nativeOptions;
+int nativeOption=0,nativeOptionOffset=0;bool nativeTaskIsChoice=false;
 std::future<string> nativeTask;
 string nativePage,nativeTitle,nativeText,nativeKey;
 int nativeOrigin=1,nativeOriginIndex=0,nativeOffset=0;
@@ -20,30 +21,42 @@ static string nativeRun(string page,string key,string value){
 }
 void requestNative(string key="",string val=""){
  if(nativeTask.valid())return;
- auto page=nativePage;nativeTask=std::async(std::launch::async,[page,key,val]{return nativeRun(page,key,val);});dirty=true;
+ nativeTaskIsChoice=key.rfind("@choices:",0)==0;auto page=nativePage;nativeTask=std::async(std::launch::async,[page,key,val]{return nativeRun(page,key,val);});dirty=true;
 }
 void pollNative(){
  if(!nativeTask.valid()||nativeTask.wait_for(std::chrono::milliseconds(0))!=std::future_status::ready)return;
- auto result=nativeTask.get();nativeRows.clear();std::istringstream f(result);string l;
- while(std::getline(f,l)){std::istringstream r(l);NativeRow x;std::getline(r,x.key,'\t');std::getline(r,x.label,'\t');std::getline(r,x.value,'\t');std::getline(r,x.description,'\t');std::getline(r,x.kind,'\t');if(!x.label.empty())nativeRows.push_back(x);}
+ auto result=nativeTask.get();bool choices=nativeTaskIsChoice;nativeTaskIsChoice=false;if(choices&&!nativeChoosing){dirty=true;return;}auto& rows=choices?nativeOptions:nativeRows;rows.clear();std::istringstream f(result);string l;
+ while(std::getline(f,l)){std::istringstream r(l);NativeRow x;std::getline(r,x.key,'\t');std::getline(r,x.label,'\t');std::getline(r,x.value,'\t');std::getline(r,x.description,'\t');std::getline(r,x.kind,'\t');if(!x.label.empty())rows.push_back(x);}
+ if(choices){
+  nativeOption=0;nativeOptionOffset=0;for(int i=0;i<int(rows.size());i++)if(rows[i].value=="Atual"){nativeOption=i;break;}
+  nativeOptionOffset=std::max(0,nativeOption-5);dirty=true;return;
+ }
  if(nativeRows.empty())nativeRows.push_back({"","Serviço indisponível","","Não foi possível consultar o sistema.",""});
- if(screen!=7)return;dashIndex=std::clamp(dashIndex,0,int(nativeRows.size())-1);nativeOffset=std::clamp(nativeOffset,0,std::max(0,int(nativeRows.size())-8));if(nativePage=="retrolinux-personalizar"){loadUI();auto t=readLine(themeFile);if(t=="classic")theme=t;}dirty=true;
+ if(screen!=7)return;if(nativePage=="retrolinux-achievements")statsCache.clear();if(nextFrame&&tileMotion){SDL_DestroyTexture(nextFrame);nextFrame=nullptr;}dashIndex=std::clamp(dashIndex,0,int(nativeRows.size())-1);nativeOffset=std::clamp(nativeOffset,0,std::max(0,int(nativeRows.size())-8));if(nativePage=="retrolinux-personalizar"){loadUI();auto t=readLine(themeFile);if(t=="classic")theme=t;}dirty=true;
 }
 SDL_Rect nativeRow(int i)const{return {88,174+55*i,610,51};}
+ SDL_Rect nativeDropdown()const{int n=std::clamp(int(nativeOptions.size()),1,6);int h=44*n+12;int y=nativeRow(std::clamp(nativeChoiceIndex-nativeOffset,0,7)).y+51;return {286,std::min(y,618-h),412,h};}
+ SDL_Rect nativeOptionRect(int i)const{auto q=nativeDropdown();return {q.x+6,q.y+6+44*i,q.w-12,42};}
+ void closeNativeChoice(){nativeChoosing=false;nativeOptions.clear();dirty=true;}
+ void confirmNativeChoice(){if(nativeTask.valid()||nativeOptions.empty())return;auto x=nativeOptions[nativeOption];if(x.key.rfind("option:",0)!=0)return;auto k=nativeChoiceKey;closeNativeChoice();requestNative(k,x.key.substr(7));if(nativePage=="arandr"&&k=="screen-mode")resolutionPending=millis()+15000;}
+ bool nativeClick(int x,int y){if(nativeChoosing){if(!nativeTask.valid())for(int i=0;i<6&&nativeOptionOffset+i<int(nativeOptions.size());i++)if(contains(nativeOptionRect(i),x,y)){nativeOption=nativeOptionOffset+i;confirmNativeChoice();return true;}if(!contains(nativeDropdown(),x,y))closeNativeChoice();return true;}return false;}
+ 
 void openNative(const string& page,const string& title){
  if(nativeTask.valid()){status="Aguarde a operação anterior.";return;}
  beginTileMotion();nativeOrigin=screen;nativeOriginIndex=dashIndex;nativePage=page;nativeTitle=title;nativeRows.clear();screen=7;dashIndex=nativeOffset=0;nativeEditing=false;nativeChoosing=false;requestNative();
 }
 void nativeMove(int dx,int dy){
  if(nativeEditing||nativeTask.valid()||nativeRows.empty())return;
+ if(nativeChoosing){if(!nativeOptions.empty()&&dy){nativeOption=std::clamp(nativeOption+dy,0,int(nativeOptions.size())-1);if(nativeOption<nativeOptionOffset)nativeOptionOffset=nativeOption;if(nativeOption>=nativeOptionOffset+6)nativeOptionOffset=nativeOption-5;dirty=true;}return;}
  if(dy){dashIndex=std::clamp(dashIndex+dy,0,int(nativeRows.size())-1);if(dashIndex<nativeOffset)nativeOffset=dashIndex;if(dashIndex>=nativeOffset+8)nativeOffset=dashIndex-7;}
  (void)dx;
 }
 void activateNative(){
  if(nativeTask.valid()||nativeRows.empty())return;
+ if(nativeChoosing){confirmNativeChoice();return;}
  auto x=nativeRows[dashIndex];if(x.key.empty())return;
- if(x.kind=="choice"){nativeChoosing=true;nativeChoiceKey=x.key;nativeChoiceIndex=dashIndex;dashIndex=nativeOffset=0;requestNative("@choices:"+x.key);}
- else if(x.kind=="option"){nativeChoosing=false;dashIndex=nativeChoiceIndex;nativeOffset=std::max(0,dashIndex-7);requestNative(nativeChoiceKey,x.key.substr(7));}
+ if(x.kind=="choice"){nativeChoosing=true;nativeChoiceKey=x.key;nativeChoiceIndex=dashIndex;nativeOptions.clear();nativeOption=nativeOptionOffset=0;requestNative("@choices:"+x.key);playTone(1);dirty=true;}
+ 
  else if(x.kind=="text"||x.kind=="secret"){nativeEditing=true;nativeSecret=x.kind=="secret";nativeText.clear();nativeKey=x.key;SDL_StartTextInput();}
  else if(x.kind=="launch"){
   if(x.key=="retroarch")start({"retrolinux-emulators","--menu"});
@@ -108,19 +121,26 @@ bool nativeInput(const SDL_Event& e){
  }return e.type==SDL_CONTROLLERBUTTONDOWN;
 }
 void drawNative(){
- txt(r,titleFont.p,nativeChoosing?nativeTitle+" / Selecione uma opção":nativeTitle,88,105,hzText,1100);
+ txt(r,titleFont.p,nativeTitle,88,105,hzText,1100);
  fill(r,{712,174,480,437},hzPanel);
  if(nativeTask.valid())txt(r,small.p,"Consultando sistema…",100,185,hzMuted);
  if(nativeRows.empty())return;
- for(int i=0;i<8&&nativeOffset+i<int(nativeRows.size());i++){auto& x=nativeRows[nativeOffset+i];auto q=nativeRow(i);bool sel=dashIndex==nativeOffset+i;fill(r,q,sel?rlGreen:rlWhite);txt(r,small.p,x.label,q.x+16,q.y+15,sel?rlWhite:hzText,345);txt(r,small.p,x.value,q.x+370,q.y+15,sel?rlWhite:hzMuted,222);}
+ for(int i=0;i<8&&nativeOffset+i<int(nativeRows.size());i++){auto& x=nativeRows[nativeOffset+i];auto q=nativeRow(i);bool sel=dashIndex==nativeOffset+i;fill(r,q,sel?rlGreen:rlWhite);txt(r,small.p,x.label,q.x+16,q.y+15,sel?rlWhite:hzText,345);txt(r,small.p,x.value,q.x+343,q.y+15,sel?rlWhite:hzMuted,226);if(x.kind=="choice"){int cx=q.x+588,cy=q.y+25;auto c=sel?rlWhite:hzMuted;SDL_SetRenderDrawColor(r,c.r,c.g,c.b,255);SDL_RenderDrawLine(r,cx-5,cy-2,cx,cy+3);SDL_RenderDrawLine(r,cx,cy+3,cx+5,cy-2);}}
  auto& x=nativeRows[std::clamp(dashIndex,0,int(nativeRows.size())-1)];
- txt(r,medium.p,nativeChoosing?"Escolher opção":"Configuração atual",736,196,hzText,440);
+ txt(r,medium.p,"Configuração atual",736,196,hzText,440);
  txt(r,compactFont.p,x.label,736,262,hzText,440);
  txt(r,medium.p,x.value,736,306,rlGreen,440);
  // Word-wrap descriptions in a bounded number of lines.
  std::istringstream words(x.description);string w,line;int y=380;
  while(words>>w){int a=0,b=0;string c=line.empty()?w:line+" "+w;TTF_SizeUTF8(small.p,c.c_str(),&a,&b);if(a>420&&!line.empty()){txt(r,small.p,line,736,y,hzMuted,430);y+=29;line=w;}else line=c;}if(!line.empty())txt(r,small.p,line,736,y,hzMuted,430);
  if(nativeEditing){fill(r,{735,502,430,80},rlWhite);txt(r,small.p,nativeSecret?string(nativeText.size(),'*'):nativeText+" |",749,517,hzText,400);txt(r,small.p,"Enter: salvar  •  Esc: cancelar",749,552,hzMuted,400);}
+ if(nativeChoosing){
+  auto q=nativeDropdown();SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_BLEND);fill(r,{q.x+5,q.y+6,q.w,q.h},{22,32,19,85});SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_NONE);
+  fill(r,q,hzEdge);fill(r,{q.x+2,q.y+2,q.w-4,q.h-4},rlWhite);
+  if(nativeOptions.empty())txt(r,small.p,nativeTask.valid()?"Carregando opções…":"Nenhuma opção disponível",q.x+15,q.y+15,hzMuted,q.w-28);
+  for(int i=0;i<6&&nativeOptionOffset+i<int(nativeOptions.size());i++){auto& o=nativeOptions[nativeOptionOffset+i];auto a=nativeOptionRect(i);bool sel=nativeOptionOffset+i==nativeOption;fill(r,a,sel?rlGreen:rlWhite);auto c=sel?rlWhite:hzMuted;circle(r,a.x+19,a.y+21,8,c);circle(r,a.x+19,a.y+21,6,sel?rlGreen:rlWhite);if(o.value=="Atual")circle(r,a.x+19,a.y+21,4,sel?rlWhite:rlGreen);txt(r,small.p,o.label,a.x+36,a.y+11,sel?rlWhite:hzText,a.w-48);}
+  if(nativeOptions.size()>6){int y=q.y+6+int((q.h-24)*double(nativeOptionOffset)/std::max(1,int(nativeOptions.size())-6));fill(r,{q.x+q.w-4,y,3,12},rlGreen);}
+ }
  if(resolutionPending&&millis()<resolutionPending)txt(r,small.p,"F2: manter resolução em até 15 segundos",735,568,rlGreen,450);
 }
 struct AppEntry{string name,url,icon,engine;};
@@ -155,52 +175,34 @@ void drawApps(){
  if(appEditing&&appStage==2){fill(r,{340,240,600,210},hzPanel);txt(r,medium.p,"Instalar aplicativo • escolher motor",365,265,hzText);for(int i=0;i<2;i++){fill(r,{365,315+45*i,550,42},appEngine==i?rlGreen:rlWhite);txt(r,small.p,i?"Firefox (app independente)":"WebKit (app leve)",380,326+45*i,appEngine==i?rlWhite:hzText);}txt(r,small.p,"Enter / A: confirmar  •  Esc / B: cancelar",365,415,hzMuted);}
  else if(appEditing){fill(r,{340,250,600,190},hzPanel);txt(r,medium.p,appStage?"Endereço do site":"Nome do aplicativo",365,270,hzText);fill(r,{365,335,550,54},rlWhite);txt(r,medium.p,appText+" |",380,346,hzText,521);txt(r,small.p,"Enter: continuar  •  Esc: cancelar",365,406,hzMuted);if(appEditIndex>=5&&appStage==0)txt(r,small.p,"F2: excluir   F5 / F8: mover",365,430,hzMuted);}
 }
-// Original 64x64 layered 16-bit avatars. Every option has a descriptive name.
-avatar16::Values avEdit{};
-int avatarProfileIndex=0,avatarOffset=0;string avatarEditingId;bool avatarChoosing=false;int avatarOption=0;
-SDL_Rect avatarRow(int i)const{return {88,169+i*47,608,43};}
-static int avatarCount(int i){return int(avatar16::fields[std::clamp(i,0,avatar16::field_count-1)].options.size());}
-void openAvatar(){beginTileMotion();avatarProfileIndex=dashIndex;avatarEditingId=profiles[dashIndex].id;avEdit=avatar16::load(configBase()/"profiles"/avatarEditingId);screen=8;dashIndex=avatarOffset=0;avatarChoosing=false;}
-void avatarMove(int dx,int dy){
- if(avatarChoosing){avatarOption=std::clamp(avatarOption+dx+dy*4,0,avatarCount(dashIndex)-1);}
- else{dashIndex=std::clamp(dashIndex+dy,0,avatar16::field_count-1);if(dashIndex<avatarOffset)avatarOffset=dashIndex;if(dashIndex>=avatarOffset+9)avatarOffset=dashIndex-8;if(dx>0){avatarChoosing=true;avatarOption=avEdit[dashIndex];}}
- dirty=true;
+// Single-choice gallery. The 64 icons share a single 256x256 texture.
+int avatarProfileIndex=0;string avatarEditingId="default";bool avatarChoosing=false;
+SDL_Rect avatarOptionRect(int i)const{return {88+(i%8)*78,133+(i/8)*62,72,58};}
+void openAvatar(){
+ if(dashIndex<0||dashIndex>=int(profiles.size()))return;
+ beginTileMotion();avatarProfileIndex=dashIndex;avatarEditingId=profiles[dashIndex].id;screen=8;dashIndex=emblemValue(avatarEditingId);dirty=true;
 }
-void activateAvatar(){if(avatarChoosing){avEdit[dashIndex]=avatarOption;avatarChoosing=false;}else{avatarChoosing=true;avatarOption=avEdit[dashIndex];}dirty=true;}
-SDL_Rect avatarOptionRect(int i)const{return {720+(i%4)*119,185+(i/4)*180,115,174};}
+void avatarMove(int dx,int dy){int row=dashIndex/8,col=dashIndex%8;dashIndex=std::clamp(row+dy,0,7)*8+std::clamp(col+dx,0,7);dirty=true;}
+void activateAvatar(){saveAvatar();}
 void saveAvatar(){
- string out;for(auto v:avEdit)out+=std::to_string(v)+" ";
- if(!writeLocal(configBase()/"profiles"/avatarEditingId/"avatar-v3",out+"\n")){notify("Não foi possível salvar o avatar");return;}
- clearAvatarTextures();screen=5;dashIndex=avatarProfileIndex;notify("Avatar salvo");
+ if(!validProfile(avatarEditingId)||dashIndex<0||dashIndex>=64)return;
+ if(!writeLocal(configBase()/"profiles"/avatarEditingId/"emblem",std::to_string(dashIndex)+"\n")){notify("Não foi possível salvar o emblema");return;}
+ avatarCache[avatarEditingId]=dashIndex;screen=5;dashIndex=avatarProfileIndex;notify("Emblema salvo");dirty=true;
 }
 void drawAvatarEditor(){
- auto current=std::clamp(dashIndex,0,avatar16::field_count-1);
- auto& field=avatar16::fields[current];
- txt(r,titleFont.p,field.group,88,101,hzText,605);
- txt(r,small.p,"Opção "+std::to_string(current+1)+" de "+std::to_string(avatar16::field_count)+"  •  Role para explorar",90,138,hzMuted,600);
- for(int i=0;i<9&&avatarOffset+i<avatar16::field_count;i++){
-  int idx=avatarOffset+i;auto& f=avatar16::fields[idx];auto q=avatarRow(i);bool focus=idx==current;
-  fill(r,q,focus?rlGreen:rlWhite);
-  string label=f.label;if(label=="Tipo"||label=="Cor"||label=="Estilo"||label=="Volume")label=string(f.group)+" • "+label;
-  txt(r,small.p,label,q.x+14,q.y+12,focus?rlWhite:hzText,300);
-  txt(r,small.p,f.options[avEdit[idx]],q.x+316,q.y+12,focus?rlWhite:hzMuted,275);
+ int selected=std::clamp(dashIndex,0,63),current=emblemValue(avatarEditingId);
+ txt(r,titleFont.p,"Escolha seu emblema",88,88,hzText,620);
+ for(int i=0;i<64;i++){
+  auto q=avatarOptionRect(i);bool focus=i==selected;
+  if(focus){fill(r,{q.x-2,q.y-2,q.w+4,q.h+4},hzLime);fill(r,q,rlGreen);}
+  else fill(r,q,rlWhite);
+  emblem(i,{q.x+9,q.y+1,54,54});
+  if(i==current){circle(r,q.x+q.w-8,q.y+q.h-8,6,focus?rlWhite:rlGreen);circle(r,q.x+q.w-8,q.y+q.h-8,3,focus?rlGreen:rlWhite);}
  }
- fill(r,{698,169,4,419},hzEdge);fill(r,{698,169+int(419.*avatarOffset/avatar16::field_count),4,std::max(26,419*9/avatar16::field_count)},rlGreen);
- fill(r,{708,138,484,477},hzPanel);
- if(avatarChoosing){
-  txt(r,small.p,string(field.group)+" / "+field.label,725,151,hzText,450);
-  for(int i=0;i<avatarCount(current);i++){auto a=avEdit;a[current]=i;auto q=avatarOptionRect(i);fill(r,q,i==avatarOption?hzLime:rlWhite);
-   pixelAvatar(a,{q.x+3,q.y+3,q.w-6,119});
-   string label=field.options[i];int tw=0,th=0;TTF_SizeUTF8(small.p,label.c_str(),&tw,&th);auto split=label.rfind(' ');
-   if(tw>q.w-10&&split!=string::npos){centerText(small.p,label.substr(0,split),{q.x+3,q.y+122,q.w-6,24},hzText);centerText(small.p,label.substr(split+1),{q.x+3,q.y+145,q.w-6,24},hzText);}
-   else centerText(small.p,label,{q.x+3,q.y+125,q.w-6,37},hzText);}
-  txt(r,small.p,"A: confirmar  •  B: cancelar",728,568,hzText,450);
- }else{
-  // Checkerboard for transparency; the sprite stays crisp at six native pixels.
-  SDL_Rect preview{758,149,384,384};
-  for(int y=0;y<12;y++)for(int x=0;x<12;x++)fill(r,{preview.x+x*32,preview.y+y*32,32,32},(x+y)%2?SDL_Color{217,222,226,255}:SDL_Color{235,238,241,255});
-  pixelAvatar(avEdit,preview);
-  centerText(small.p,"Pixel art 16-bit  •  corpo inteiro",{724,536,452,28},hzText);
-  fill(r,{745,570,410,38},rlGreen);centerText(small.p,"Salvar avatar (F / X)",{745,570,410,38},rlWhite);
- }
+ fill(r,{754,133,438,492},hzPanel);
+ centerText(small.p,"Prévia do perfil",{778,151,390,28},hzMuted);
+ emblem(selected,{829,187,288,288});
+ centerText(medium.p,emblems::names[selected],{770,486,406,34},hzText);
+ centerText(small.p,selected==current?"Emblema atual":"Emblema "+std::to_string(selected+1)+" de 64",{770,532,406,20},hzMuted);
+ fill(r,{835,554,320,50},rlGreen);centerText(small.p,"Salvar emblema",{835,554,320,50},rlWhite);
 }

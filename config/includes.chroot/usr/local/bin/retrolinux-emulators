@@ -18,6 +18,7 @@ import subprocess
 import time
 import threading
 import resource
+import uuid
 
 # Primeiro núcleo = padrão (preserva desempenho da R04).
 SYSTEMS = {
@@ -137,7 +138,10 @@ def launch_tracked(system, game):
             diag.log("falhas","config_retroarch_recuperada",True)
         profiles.backup_config(retroarch_config())
     except OSError:pass
-    args = game_args(system, game)
+    try:args = game_args(system, game)
+    except (OSError,RuntimeError) as exc:
+        diag.log("emuladores","falha_preparacao",True,console=system,game=Path(game).name,error=type(exc).__name__,detail=str(exc))
+        raise
     pid = profiles.active()
     cfg = retroarch_config()
     started = time.time()
@@ -148,11 +152,11 @@ def launch_tracked(system, game):
     except OSError:
         pass
     capture=Capture(cfg,pid,game)
-    performance=LaunchProfile(system,game)
+    performance=LaunchProfile(system,game,Path(args[-2]).stem)
     cfg_args=performance.prepare(capture.prepare(args))
     diag.log("emuladores","inicio",True,console=system,core=Path(args[-2]).stem,game=Path(game).name,
              auto_save=profiles.settings(cfg).get("savestate_auto_save")=="true",performance=performance.mode,performance_override=bool(performance.values),
-             video=profiles.settings(cfg).get("video_driver","auto"),audio=profiles.settings(cfg).get("audio_driver","auto"))
+             video=profiles.settings(cfg).get("video_driver","auto"),audio=profiles.settings(cfg).get("audio_driver","auto"),n64_resolution=performance.n64_resolution,quick=__import__("retrolinux_ui").preferences(pid)["quick"],game_display=profiles.read(profiles.base()/"game-display","original"),game_mode=profiles.read(profiles.base()/"game-mode","false"))
     guard=game_guard()
     quick=None;quick_tmp=None;quick_enabled=False;request=None
     try:
@@ -177,11 +181,14 @@ def launch_tracked(system, game):
             cfg_args=["gamemoderun",*cfg_args]
         usage_start=resource.getrusage(resource.RUSAGE_CHILDREN)
         launch_env=os.environ.copy();launch_env.setdefault("MESA_SHADER_CACHE_MAX_SIZE","256M")
-        proc=subprocess.Popen(cfg_args,env=launch_env,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,**options)
+        try:proc=subprocess.Popen(cfg_args,env=launch_env,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,**options)
+        except OSError as exc:
+            diag.log("emuladores","falha_execucao",True,console=system,error=type(exc).__name__);raise
+        diag.log("emuladores","processo_iniciado",True,console=system,pid=proc.pid)
         if quick_enabled:
             try:
                 fd=proc.stdin.fileno()
-                quick=subprocess.Popen(["/usr/local/bin/retrolinux-quick",str(fd),str(proc.pid),str(request)],pass_fds=(fd,),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                quick=subprocess.Popen(["/usr/local/bin/retrolinux-quick",str(fd),str(proc.pid),str(request),str(clock)],pass_fds=(fd,),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             except OSError:diag.log("emuladores","menu_rapido_indisponivel",True)
         capture.start(proc)
         def collect():
@@ -315,11 +322,17 @@ def main():
         launch_menu()
     elif args.launch:
         system, game = args.launch
+        os.environ["RETROLINUX_LAUNCH_ID"]=uuid.uuid4().hex
+        if not diag.log("emuladores","solicitacao",True,console=system,game=Path(game).name):
+            print("RetroLinux: não foi possível persistir o diagnóstico do jogo.",file=sys.stderr)
         if system in ("PS2","PS3","Xbox360"):
             os.execvp("retrolinux-modern",["retrolinux-modern",system,game])
         if system not in SYSTEMS:
             parser.error("Console inválido.")
-        sys.exit(launch_tracked(system, game))
+        try:sys.exit(launch_tracked(system, game))
+        except (OSError,RuntimeError,ValueError) as exc:
+            diag.log("emuladores","falha_lancamento",True,console=system,game=Path(game).name,error=type(exc).__name__)
+            raise
     else:
         show()
 

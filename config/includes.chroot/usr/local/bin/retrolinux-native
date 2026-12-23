@@ -14,7 +14,7 @@ def command(*args, timeout=4):
     except subprocess.TimeoutExpired: raise RuntimeError("Tempo limite excedido")
 def script(n): return runpy.run_path(str(HERE/n),run_name="native_backend")
 def row(key,label,value="",desc="",kind=""):
-    if not kind and key in {"game-performance","game-resolution","resume","theme","ui-mode","boot","sounds","slides","notifications","quick","volume","interval","performance","menu-renderer","game-display","game-mode","controller-mode","mute","wifi","power","joy","ra","hardcore","auto","NES","MegaDrive","SNES","PS1","N64","MasterSystem","Saturn"}:kind="choice"
+    if not kind and key in {"game-performance","game-resolution","screen-mode","n64-resolution","resume","theme","ui-mode","boot","sounds","slides","notifications","quick","volume","interval","performance","menu-renderer","game-display","game-mode","controller-mode","mute","wifi","power","joy","ra","hardcore","auto","NES","MegaDrive","SNES","PS1","N64","MasterSystem","Saturn"}:kind="choice"
     print("\t".join(str(x).replace("\t"," ").replace("\n"," ") for x in (key,label,value,desc,kind)))
 def choice(path,options,default):
     old=p.read(path,default); return options[(options.index(old)+1)%len(options)] if old in options else options[0]
@@ -46,6 +46,8 @@ def options(page,k):
     if page=="retrolinux-emulators":
         m=script(page)
         if k in m["SYSTEMS"]:return [(c,l) for c,l in m["SYSTEMS"][k][1] if m["core_path"](c).is_file()]
+    if k=="screen-mode" and page=="arandr":return [(m,m) for m in dict.fromkeys(resolution()[2])]
+    if k=="n64-resolution":return list(perf.N64_RESOLUTIONS.items())
     if k=="performance":return list(perf.MODES.items())
     if k=="menu-renderer":return [("software","Software (compatibilidade)"),("hardware","Acelerado")]
     if k=="controller-mode":return [("auto","Detectar automaticamente"),("generic","USB genérico – eixos 0/1 (experimental)") ]
@@ -57,8 +59,15 @@ def options(page,k):
     if k in toggles:return [("true","Ativado"),("false","Desativado")]
     return []
 def select_rows(page,k):
+    import io,contextlib
+    output=io.StringIO()
+    with contextlib.redirect_stdout(output):rows(page)
+    current=next((l.split("\t")[2] for l in output.getvalue().splitlines() if l.split("\t")[0]==k),"")
     for val,label in options(page,k):
-        row("option:"+val,label,"","Confirmar esta opção.","option")
+        match=current.casefold() in {val.casefold(),label.casefold()} or (val=="true" and current.lower() in ("yes","enabled","ativado")) or (val=="false" and current.lower() in ("no","disabled","desativado"))
+        if k=="volume":match=current.rstrip("%")==val
+        if k=="interval":match=current.split()[0:1]==[val]
+        row("option:"+val,label,"Atual" if match else "","Confirmar esta opção.","option")
 
 def rows(page):
     if page.startswith("game:"):
@@ -66,7 +75,7 @@ def rows(page):
     elif page=="arandr":
         name,current,modes=resolution()
         row("confirm","Manter resolução",current,"Confirma a alteração antes do retorno automático em 15 segundos.")
-        for m in modes: row("mode:"+m,m,"Atual" if m==current else "Selecionar", "Tela "+name+" • confirmação automática de segurança.")
+        row("screen-mode","Resolução da tela",current,"Tela "+name+" • confirme em 15 segundos para manter.")
     elif page=="retrolinux-emulators":
         m=script(page); choices=m["read_choices"](m["config_path"]())
         for key,(label,cores) in m["SYSTEMS"].items(): row(key,label,dict(cores)[choices[key]],"Selecione o núcleo desejado na lista.")
@@ -77,12 +86,12 @@ def rows(page):
         row("theme","Tema",p.read(BASE/"theme","horizonte"),"Alterar entre Horizonte e clássico.")
         row("ui-mode","Animações",p.read(BASE/"ui-mode","auto"),"Alterna automático, completo, leve e máximo desempenho.")
         opts=dict(x.split(maxsplit=1) for x in p.read(p.profile()/"ui.conf").splitlines() if len(x.split(maxsplit=1))==2)
-        for k,l,d in [("boot","Animação inicial","1"),("sounds","Sons","1"),("slides","Imagens automáticas","1"),("notifications","Notificações","1"),("quick","Menu rápido (F10 / Start + Select)","0"),("volume","Volume do menu","70"),("interval","Intervalo de imagens","6")]:
+        for k,l,d in [("boot","Animação inicial","1"),("sounds","Sons","1"),("slides","Imagens automáticas","1"),("notifications","Notificações","1"),("quick","Menu rápido (F10 / Start + Select)","1"),("volume","Volume do menu","70"),("interval","Intervalo de imagens","6")]:
             v=opts.get(k,d);row(k,l,("Ativado" if v=="1" else "Desativado") if k not in ("volume","interval") else v,"Personalização por perfil.")
     elif page=="retrolinux-performance":
         row("performance","Modo dos jogos",perf.MODES[perf.selected()],"O modo legado desativa efeitos custosos apenas na execução.")
         row("menu-renderer","Renderizador do menu",p.read(BASE/"menu-renderer","software"),"A mudança será aplicada ao reiniciar a sessão.")
-        row("game-display","Resolução dos jogos",p.read(BASE/"game-display","original"),"Escolha como a imagem é escalada na resolução do monitor.");row("game-mode","GameMode",p.read(BASE/"game-mode","false"),"Prioriza jogos temporariamente, sem overclock.");row("bench","Benchmark","Executar","Mede CPU, memória, disco e interface.","launch");row("calibrate","Recalibrar hardware","Executar","Reavalia recursos disponíveis e restaura modo automático.");row("browser-update","Atualizar navegadores","Abrir","Atualiza Firefox e WebKit após instalação.","launch");row("system-update","Atualizar sistema","Abrir","Atualiza pacotes Debian após instalação.","launch");row("steam-install","Steam","Instalar / abrir","Instalação opcional; exige hardware compatível.","launch")
+        row("game-display","Resolução dos jogos",p.read(BASE/"game-display","original"),"Escolha como a imagem é escalada na resolução do monitor.");row("n64-resolution","Resolução interna N64",p.read(BASE/"n64-resolution","auto"),"Aplicado apenas ao Mupen64Plus-Next; automático mantém o núcleo original.");row("game-mode","GameMode",p.read(BASE/"game-mode","false"),"Prioriza jogos temporariamente, sem overclock.");row("bench","Benchmark","Executar","Mede CPU, memória, disco e interface.","launch");row("calibrate","Recalibrar hardware","Executar","Reavalia recursos disponíveis e restaura modo automático.");row("browser-update","Atualizar navegadores","Abrir","Atualiza Firefox e WebKit após instalação.","launch");row("system-update","Atualizar sistema","Abrir","Atualiza pacotes Debian após instalação.","launch");row("steam-install","Steam","Instalar / abrir","Instalação opcional; exige hardware compatível.","launch")
     elif page=="pavucontrol":
         row("volume","Volume",command("pactl","get-sink-volume","@DEFAULT_SINK@").split("/")[1].strip(),"Escolha o volume desejado na lista.")
         row("mute","Silenciar",command("pactl","get-sink-mute","@DEFAULT_SINK@").split(":")[-1].strip(),"Alternar som.")
@@ -114,6 +123,9 @@ def rows(page):
         row("hardcore","Modo Hardcore",c.get("cheevos_hardcore_mode_enable","false"),"Incompatível com retomada por savestate.")
         row("username","Usuário",c.get("cheevos_username","Não conectado"),"Nome da conta.","text")
         row("password","Senha","••••••","Senha armazenada na configuração RetroArch.","secret")
+        row("ra-web-key","Chave Web API","••••••" if p.read(p.profile()/"ra-web-key") else "Não configurada","Chave Web API do RetroAchievements; usada somente ao sincronizar estatísticas.","secret")
+        from retrolinux_stats import ra_cache
+        ra=ra_cache();row("ra-sync","Sincronizar estatísticas","Atualizar" if ra else "Não sincronizado","Busca conquistas e pontos da conta, de forma manual. Pode demorar alguns segundos.")
         row("logout","Desconectar conta","","Remove credenciais deste perfil.")
     elif page=="retrolinux-hardware":
         row("","Processador",next((x.split(":",1)[1].strip() for x in p.read(Path("/proc/cpuinfo")).splitlines() if x.startswith("model name")),""),"CPU detectada")
@@ -140,8 +152,8 @@ def act(page,k,v):
     if opts and v not in dict(opts):raise RuntimeError("Escolha uma opção válida.")
     if page.startswith("game:") and k in ("game-performance","game-resolution"):
         perf.save_game_option(page[5:],"performance" if k=="game-performance" else "display",v)
-    elif page=="arandr" and k.startswith("mode:"):
-        name,old,modes=resolution(); mode=k[5:]
+    elif page=="arandr" and (k=="screen-mode" or k.startswith("mode:")):
+        name,old,modes=resolution(); mode=v if k=="screen-mode" else k[5:]
         if mode not in modes: raise RuntimeError("Resolução inválida")
         # External independent rollback; keep only after user confirms.
         token=BASE/"resolution-confirm";token.parent.mkdir(parents=True,exist_ok=True); token.unlink(missing_ok=True)
@@ -197,7 +209,15 @@ def act(page,k,v):
         m=script("retrolinux-achievements");path=p.retroarch_config();old=p.read(path);c=m["read_settings"](old)
         enabled=c.get("cheevos_enable")=="true";hardcore=c.get("cheevos_hardcore_mode_enable")=="true"
         username=c.get("cheevos_username",""); notifications=c.get("cheevos_visibility_unlock","true")=="true"
-        if k=="logout":updates=m["changes"](c,False,"","",False,notifications,True)
+        if k=="ra-web-key":
+            if v and not re.fullmatch(r"[A-Za-z0-9_-]{8,128}",v.strip()):raise ValueError("Chave Web API inválida.")
+            p.atomic(p.profile()/"ra-web-key",v.strip()+"\n");return
+        if k=="ra-sync":
+            from retrolinux_stats import sync
+            sync();return
+        if k=="logout":
+            (p.profile()/"ra-web-key").unlink(missing_ok=True);(p.profile()/"ra-stats.tsv").unlink(missing_ok=True)
+            updates=m["changes"](c,False,"","",False,notifications,True)
         elif k=="username":
             updates=m["changes"](c,False,v.strip(),"",hardcore,notifications)
         elif k=="password":
@@ -225,7 +245,7 @@ def act(page,k,v):
         fn=dest/("RetroLinux-diagnostico-"+time.strftime("%Y%m%d-%H%M%S")+".zip")
         import retrolinux_log as log
         try: summary=script("retrolinux-diagnostics")["summary"]()
-        except Exception: summary="RetroLinux R11.4 — diagnóstico"
+        except Exception: summary="RetroLinux R11.5 — diagnóstico"
         log.export(fn,summary)
         row("", "Exportado", str(fn), "Arquivo de diagnóstico.")
 if __name__=="__main__":

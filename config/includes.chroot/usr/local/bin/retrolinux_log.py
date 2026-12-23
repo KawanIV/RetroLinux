@@ -52,13 +52,13 @@ def append_at(directory, channel, payload, critical=False):
         directory.mkdir(mode=0o700,parents=True,exist_ok=True)
         if shutil.disk_usage(directory).free < MIN_FREE:
             return False
-        lock=directory/".lock"
+        lock=directory/(".emuladores.lock" if channel=="emuladores" else ".lock")
         with lock.open("a") as f:
-            for i in range(5 if critical else 1):
+            for i in range(25 if critical else 1):
                 try:
                     fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB);break
                 except BlockingIOError:
-                    if not critical or i==4:return False
+                    if not critical or i==24:return False
                     time.sleep(0.02)
             path=directory/(channel+".log")
             if path.exists() and path.stat().st_size+len(payload)>LIMIT:
@@ -79,6 +79,8 @@ def log(channel,event,critical=False,**fields):
     if channel not in CHANNELS: return False
     record={"timestamp":datetime.datetime.now().astimezone().isoformat(timespec="milliseconds"),
             "boot":BOOT,"uptime_s":round(time.monotonic(),3),"event":scrub(event)}
+    launch_id=os.environ.get("RETROLINUX_LAUNCH_ID","")
+    if channel=="emuladores" and re.fullmatch(r"[a-f0-9]{32}",launch_id):record["launch_id"]=launch_id
     record.update({k:(v if isinstance(v,(int,float,bool)) else scrub(v)) for k,v in fields.items()})
     payload=(json.dumps(record,ensure_ascii=False,separators=(",",":"))+"\n").encode()
     ok=append_at(root(),channel,payload,critical)

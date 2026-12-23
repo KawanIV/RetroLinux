@@ -2,6 +2,7 @@
 #include "telemetry.hpp"
 #include "avatars.hpp"
 #include "avatar16.hpp"
+#include "emblems.hpp"
 #include <SDL_ttf.h>
 #include <SDL_image.h>
 #include <set>
@@ -13,6 +14,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <ctime>
 #include <fstream>
 #include <cstdlib>
 #include <cstring>
@@ -20,6 +22,7 @@
 #include <iostream>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <future>
 #include <thread>
 #include <tuple>
@@ -66,6 +69,21 @@ template<class Copy> bool presentLayout(int width,int height,Copy copy){
     !band({0,0,1280,1},{0,0,width,dst.y})||
     !band({0,719,1280,1},{0,dst.y+dst.h,width,height-dst.y-dst.h}))return false;
  return copy({0,0,1280,720},dst);
+}
+// Integral source/destination stripe boundaries avoid resampling seams.
+bool presentScaledDamage(SDL_Surface* canvas,SDL_Surface* target,SDL_Window* window,int first,int last){
+ if(last<first)return true;
+ auto v=viewport(target->w,target->h);if(v.h<=0||v.w<=0)return false;
+ int step=720/std::gcd(720,v.h);first=(first/step)*step;int end=std::min(720,((last+1+step-1)/step)*step);
+ int y=v.y+first*v.h/720,h=(end-first)*v.h/720;
+ SDL_Rect source{0,first,1280,end-first},dest{v.x,y,v.w,h};
+ if(SDL_BlitScaled(canvas,&source,target,&dest)!=0)return false;
+ auto copy=[&](SDL_Rect src,SDL_Rect dst){return dst.w<=0||dst.h<=0||SDL_BlitScaled(canvas,&src,target,&dst)==0;};
+ if(!copy({0,first,1,end-first},{0,y,v.x,h})||!copy({1279,first,1,end-first},{v.x+v.w,y,target->w-v.x-v.w,h}))return false;
+ int top=y,bottom=y+h;
+ if(first==0){if(!copy({0,0,1280,1},{0,0,target->w,v.y}))return false;top=0;}
+ if(end==720){if(!copy({0,719,1280,1},{0,v.y+v.h,target->w,target->h-v.y-v.h}))return false;bottom=target->h;}
+ SDL_Rect update{0,top,target->w,bottom-top};return SDL_UpdateWindowSurfaceRects(window,&update,1)==0;
 }
 bool logicalPoint(int width,int height,int& x,int& y){
  auto q=viewport(width,height);
@@ -231,7 +249,7 @@ struct Menu{
   startNow(std::move(args));
  }
  void startNow(std::vector<string> args){
-  endMotion();if(audio){SDL_CloseAudioDevice(audio);audio=0;}
+  if(!launchWaiting)endMotion();if(audio){SDL_CloseAudioDevice(audio);audio=0;}
   clearPictures();clearAvatarTextures();clearTexts();presented.clear();forcePresent=true;
   if(args[0]=="retrolinux-app")libraryStale=true;
   // Apply the native theme only to settings and applications, never RetroArch.
@@ -239,12 +257,12 @@ struct Menu{
    args.insert(args.begin(),"retrolinux-themed");
   }
   std::vector<char*> argv;for(auto& a:args)argv.push_back(a.data());argv.push_back(nullptr);
-  comboStart=comboSelect=comboUsed=false;closePads();if(SDL_GetWindowFlags(w)&SDL_WINDOW_FULLSCREEN)SDL_MinimizeWindow(w);pid_t p=-1;
+  comboStart=comboSelect=comboUsed=false;closePads();if(SDL_GetWindowFlags(w)&SDL_WINDOW_FULLSCREEN){SDL_MinimizeWindow(w);launchWaiting=false;endMotion();}pid_t p=-1;
   posix_spawnattr_t attr;int rc=posix_spawnattr_init(&attr);
   if(rc==0){sigset_t signals;sigemptyset(&signals);sigaddset(&signals,SIGPIPE);posix_spawnattr_setsigdefault(&attr,&signals);posix_spawnattr_setflags(&attr,POSIX_SPAWN_SETSIGDEF);rc=posix_spawnp(&p,argv[0],nullptr,&attr,argv.data(),environ);posix_spawnattr_destroy(&attr);}
-  if(rc!=0){status="Não foi possível abrir o aplicativo.";restore();return;}child=p;char childState[64];std::snprintf(childState,sizeof(childState),"child tela_%d %d",modern()?screen:10+system,int(child));telemetry::message("beat",childState);status.clear();
+  if(rc!=0){launchWaiting=false;endMotion();status="Não foi possível abrir o aplicativo.";restore();return;}child=p;char childState[64];std::snprintf(childState,sizeof(childState),"child tela_%d %d",modern()?screen:10+system,int(child));telemetry::message("beat",childState);status.clear();
  }
- void restore(){forcePresent=true;SDL_RestoreWindow(w);SDL_ShowWindow(w);SDL_RaiseWindow(w);SDL_SetWindowInputFocus(w);for(int i=0;i<SDL_NumJoysticks();i++)connect(i);SDL_FlushEvents(SDL_KEYDOWN,SDL_KEYUP);SDL_FlushEvents(SDL_CONTROLLERAXISMOTION,SDL_CONTROLLERBUTTONUP);dirty=true;}
+ void restore(){launchWaiting=false;endMotion();forcePresent=true;SDL_RestoreWindow(w);SDL_ShowWindow(w);SDL_RaiseWindow(w);SDL_SetWindowInputFocus(w);for(int i=0;i<SDL_NumJoysticks();i++)connect(i);SDL_FlushEvents(SDL_KEYDOWN,SDL_KEYUP);SDL_FlushEvents(SDL_CONTROLLERAXISMOTION,SDL_CONTROLLERBUTTONUP);dirty=true;}
  void poll(){if(child<=0)return;int st=0;pid_t p=waitpid(child,&st,WNOHANG);if(p==child){telemetry::Span span("retorno_aplicativo",true);telemetry::message("exit","aplicativo",WIFEXITED(st)?WEXITSTATUS(st):128+WTERMSIG(st));child=-1;if(!WIFEXITED(st)||WEXITSTATUS(st)!=0){notify("Aplicativo encerrado com erro");}if(!WIFEXITED(st)||WEXITSTATUS(st)!=0)status="Aplicativo encerrado com erro. Confira os arquivos e a configuração.";reloadTheme();if(modern())dashRefresh();ensureVisible();restore();}}
  void move(int dx,int dy){
   if(dx||dy)playTone(0);
@@ -283,7 +301,7 @@ struct Menu{
  void event(const SDL_Event& e){
   if(child<=0&&(e.type==SDL_KEYDOWN||e.type==SDL_CONTROLLERBUTTONDOWN||e.type==SDL_MOUSEBUTTONDOWN)){inputAt=telemetry::Clock::now();inputPending=true;}
   telemetry::Span span("evento");
-  if(child>0)return;
+  if(child>0){if(launchWaiting&&e.type==SDL_WINDOWEVENT&&e.window.event==SDL_WINDOWEVENT_FOCUS_LOST){launchWaiting=false;endMotion();telemetry::message("time","janela_app_foco",millis()-launchAt);}return;}
   if(e.type==SDL_CONTROLLERBUTTONDOWN){usingPad=true;}else if(e.type==SDL_KEYDOWN||e.type==SDL_MOUSEBUTTONDOWN){usingPad=false;}
   if(!pendingLaunch.empty()||bootMotion){if((e.type==SDL_KEYDOWN&&e.key.keysym.sym==SDLK_ESCAPE)||(e.type==SDL_CONTROLLERBUTTONDOWN&&e.cbutton.button==SDL_CONTROLLER_BUTTON_B)){pendingLaunch.clear();endMotion();dirty=true;}return;}
   if(e.type==SDL_QUIT){if(windowed)done=true;return;}
@@ -306,7 +324,7 @@ struct Menu{
    else if(x>=48&&x<1232&&y>=150&&y<150+8*57){int n=offset+(y-150)/57;if(n<int(list.size())){selected=n;activate();}}
   }
  }
- void draw(){if(child>0||!dirty)return;telemetry::Span span("quadro");auto frameClock=telemetry::Clock::now();dirty=false;if(modern()){if(!(nextFrame&&motionDuration>0&&!bootMotion))dashDraw();}else{
+ void draw(){if((child>0&&!launchWaiting)||!dirty)return;telemetry::Span span("quadro");auto frameClock=telemetry::Clock::now();dirty=false;if(modern()){if(!(nextFrame&&motionDuration>0&&!bootMotion))dashDraw();}else{
   fill(r,{0,0,1280,720},dark);
   txt(r,big.p,system<0?"RetroLinux":systems[system].name,48,35,ink);
   txt(r,small.p,pads.empty()?"Teclado / mouse":"Controle conectado",985,54,dim,250);
@@ -330,13 +348,13 @@ struct Menu{
    for(int i=0;i<3;i++){auto q=powerRect(i);fill(r,q,selected==i?rlGreen:hzPanel);icon(r,i==0?"back":i==1?"refresh":"power",q.x+18,q.y+12,40,selected==i?rlWhite:hzText,selected==i?rlGreen:hzPanel);txt(r,medium.p,labels[i],q.x+78,q.y+17,selected==i?rlWhite:hzText);}
    txt(r,small.p,powerConfirm?"A / Enter: confirmar   •   B / Esc: cancelar":"A / Enter: selecionar   •   B / Esc: voltar",400,560,hzMuted,490);
   }
-  drawFocus();drawMotion();if(!bootMotion)drawToast();
-  SDL_RenderPresent(r);
+  drawFocus();drawMotion();if(!bootMotion&&!launchWaiting)drawToast();
+  SDL_RenderPresent(r);lastComposeMs=telemetry::elapsed(frameClock);auto transferStart=telemetry::Clock::now();
   // The renderer belongs to the canvas, not the window. Present through the
   // native window surface, with no OpenGL/accelerated framebuffer creation.
   frameOk=false;
   // Detect damaged scanlines; retain full presentation for scaled software output.
-  const size_t stride=1280*4;int first=720,last=-1;SDL_Surface* target=gpu?nullptr:SDL_GetWindowSurface(w);bool canDamage=gpu||(target&&target->w==1280&&target->h==720);
+  const size_t stride=1280*4;int first=720,last=-1;SDL_Surface* target=gpu?nullptr:SDL_GetWindowSurface(w);bool canDamage=gpu||target;
   if(canDamage&&presented.size()!=stride*720){presented.resize(stride*720);forcePresent=true;}
   if(canDamage)for(int y=0;y<720;y++){auto* src=static_cast<unsigned char*>(canvas->pixels)+y*canvas->pitch;auto* dst=presented.data()+y*stride;if(forcePresent||std::memcmp(src,dst,stride)!=0){first=std::min(first,y);last=y;std::memcpy(dst,src,stride);}}
   SDL_Rect damage{0,first,1280,last-first+1};
@@ -347,12 +365,12 @@ struct Menu{
    }
   }else{
   if(target){
-   if(target->w==1280&&target->h==720&&!forcePresent&&lastTargetW==target->w&&lastTargetH==target->h){
-    if(last<first)frameOk=true;else{auto dst=damage;frameOk=SDL_BlitScaled(canvas,&damage,target,&dst)==0&&SDL_UpdateWindowSurfaceRects(w,&damage,1)==0;}
+   if(!forcePresent&&lastTargetW==target->w&&lastTargetH==target->h){
+    frameOk=presentScaledDamage(canvas,target,w,first,last);
    }else if(presentLayout(target->w,target->h,[&](SDL_Rect src,SDL_Rect dst){return SDL_BlitScaled(canvas,&src,target,&dst)==0;})&&SDL_UpdateWindowSurface(w)==0)frameOk=true;
    lastTargetW=target->w;lastTargetH=target->h;
   }}
-  if(frameOk&&inputPending){telemetry::message("time","entrada_ate_quadro",telemetry::elapsed(inputAt));inputPending=false;}
+  lastTransferMs=telemetry::elapsed(transferStart);if(frameOk&&inputPending){telemetry::message("time","entrada_ate_quadro",telemetry::elapsed(inputAt));inputPending=false;}
   if(!frameOk){
    telemetry::message("fault","apresentacao");
    std::cerr<<"Falha ao apresentar quadro: "<<SDL_GetError()<<std::endl;
@@ -488,18 +506,32 @@ int main(int argc,char** argv){
    menu.libFilter=-1;menu.libMode=0;menu.libSort=1;menu.filterLibrary();
    if(!save("04-biblioteca-lista",3))return 1;
    menu.libMode=1;menu.libSort=0;menu.filterLibrary();if(!save("05-biblioteca-capas",3))return 1;
-   if(!save("06-perfis",5)||!save("07-conquistas",4))return 1;
+   if(!save("06-perfis",5))return 1;
+   menu.openStats();if(menu.screen!=9||!save("06b-estatisticas",9))return 1;
+   menu.dashBack();if(menu.screen!=5)return 1;
+   if(!save("07-conquistas",4))return 1;
    menu.power=true;menu.selected=0;if(!save("08-energia",0))return 1;menu.power=false;
    menu.loadApps();if(!save("10-apps",6))return 1;
    auto nativeSave=[&](const char* file,const char* page,const char* title){menu.nativePage=page;menu.nativeTitle=title;menu.screen=7;menu.dashIndex=menu.nativeOffset=0;menu.requestNative();menu.nativeTask.wait();menu.pollNative();return save(file,7);};
    if(!nativeSave("11-config-emuladores","retrolinux-emulators","Emuladores"))return 1;
+   menu.dashIndex=5;menu.activateNative();menu.nativeTask.wait();menu.pollNative();if(!save("11b-emuladores-opcoes",7,5))return 1;menu.closeNativeChoice();
    if(!nativeSave("12-config-resolucao","arandr","Resolução de tela"))return 1;
+   menu.dashIndex=1;menu.activateNative();menu.nativeTask.wait();menu.pollNative();if(!save("12b-resolucao-opcoes",7,1))return 1;menu.closeNativeChoice();
    if(!nativeSave("13-config-personalizacao","retrolinux-personalizar","Personalização"))return 1;
    if(!nativeSave("14-config-desempenho","retrolinux-performance","Desempenho"))return 1;
-   menu.avEdit={1,2,0,2,1,1,2,1,0,1,1,1,2,3,2,1,3,1,2,7,1,2,0,0,0,3,1,0,2,0,1};if(!save("15-avatar",8))return 1;
-   menu.avatarChoosing=true;menu.avatarOption=2;menu.avatarOffset=10;if(!save("16-avatar-escolhas",8,12))return 1;menu.avatarChoosing=false;menu.avatarOffset=0;
+   menu.avatarEditingId="default";if(!save("15-avatar",8,0))return 1;
+   if(!save("16-avatar-escolhas",8,23))return 1;
+   menu.screen=0;menu.dashIndex=0;int ww,hh;SDL_GetWindowSize(w,&ww,&hh);auto v=viewport(ww,hh);
+   SDL_Event profileClick{};profileClick.type=SDL_MOUSEBUTTONDOWN;profileClick.button.button=SDL_BUTTON_LEFT;profileClick.button.x=v.x+1150*v.w/1280;profileClick.button.y=v.y+32*v.h/720;
+   if(!menu.dashEvent(profileClick)||menu.screen!=5||menu.profiles[menu.dashIndex].id!=menu.activeProfile)return 1;
+   menu.openAvatar();if(menu.screen!=8)return 1;menu.dashBack();if(menu.screen!=5)return 1;
    menu.appEditing=true;menu.appStage=2;menu.appEngine=0;if(!save("17-app-motor",6))return 1;menu.appEditing=false;
-   menu.nativePage="retrolinux-performance";menu.nativeTitle="Resolução dos jogos";menu.screen=7;menu.nativeChoosing=true;menu.requestNative("@choices:game-display");menu.nativeTask.wait();menu.pollNative();if(!save("18-lista-opcoes",7))return 1;menu.nativeChoosing=false;
+   if(!nativeSave("18a-desempenho","retrolinux-performance","Desempenho"))return 1;
+   menu.dashIndex=2;menu.activateNative();menu.nativeTask.wait();menu.pollNative();if(!save("18-lista-opcoes",7,2))return 1;menu.closeNativeChoice();
+   menu.dashIndex=3;menu.activateNative();menu.nativeTask.wait();menu.pollNative();if(!save("18b-n64-opcoes",7,3))return 1;menu.closeNativeChoice();
+   // Use the exact same input/render path to verify a modal closes without applying.
+   menu.dashIndex=2;menu.activateNative();menu.nativeTask.wait();menu.pollNative();menu.nativeMove(0,1);menu.dashBack();if(menu.nativeChoosing||menu.dashIndex!=2)return 1;
+   menu.screen=0;menu.dashIndex=4;menu.windowed=false;menu.uiMode="full";menu.dirty=true;menu.draw();menu.focusStart=menu.millis()-140;menu.dirty=true;menu.draw();if(SDL_SaveBMP(canvas,(previews/"21-foco-bloco.bmp").c_str())!=0)return 1;menu.beginTileMotion();menu.motionStart=menu.millis()-100;menu.dirty=true;menu.draw();if(SDL_SaveBMP(canvas,(previews/"20a-abertura-inicio.bmp").c_str())!=0)return 1;menu.motionStart=menu.millis()-240;menu.dirty=true;menu.draw();if(SDL_SaveBMP(canvas,(previews/"20-abertura-centro.bmp").c_str())!=0)return 1;menu.endMotion();menu.screen=0;menu.dashIndex=1;menu.dirty=true;menu.draw();menu.dashActivate();menu.motionStart=menu.millis()-365;menu.dirty=true;menu.draw();if(SDL_SaveBMP(canvas,(previews/"20c-abertura-final.bmp").c_str())!=0)return 1;menu.endMotion();menu.windowed=true;
    menu.appEditing=true;menu.appStage=0;menu.appText="Meu aplicativo";menu.usingPad=true;if(!save("19-teclado",6))return 1;menu.appEditing=false;menu.usingPad=false;
 
    menu.theme="classic";menu.system=-1;menu.home=0;if(!save("09-classico",0))return 1;
@@ -530,26 +562,26 @@ int main(int argc,char** argv){
 
  }
  if(benchmark){
-  std::vector<double> times;times.reserve(90);
+  std::vector<double> times,compose,transfer;times.reserve(90);
   menu.theme="horizonte";menu.screen=2;menu.power=false;
   for(int i=0;i<90;i++){
    SDL_Event event;for(int j=0;j<64&&SDL_PollEvent(&event);j++)if(event.type==SDL_QUIT){return 2;}
    menu.dashIndex=i%consoleCount;menu.dirty=true;
    auto at=telemetry::Clock::now();menu.draw();
    if(!menu.frameOk)return 1;
-   times.push_back(std::chrono::duration<double,std::milli>(telemetry::Clock::now()-at).count());
+   times.push_back(std::chrono::duration<double,std::milli>(telemetry::Clock::now()-at).count());compose.push_back(menu.lastComposeMs);transfer.push_back(menu.lastTransferMs);
   }
   double sum=0;for(auto x:times)sum+=x;std::sort(times.begin(),times.end());
   std::vector<double> anim;menu.windowed=false;menu.screen=0;menu.dirty=true;menu.draw();menu.dashTab(1);for(int i=0;i<30;i++){auto at=telemetry::Clock::now();menu.motionStart=menu.millis()-i*12;menu.dirty=true;menu.draw();anim.push_back(std::chrono::duration<double,std::milli>(telemetry::Clock::now()-at).count());}menu.endMotion();
   std::sort(anim.begin(),anim.end());double aSum=0;int missed=0;for(double v:anim){aSum+=v;if(v>16.67)missed++;}
-  std::cout<<"{\"frames\":"<<times.size()<<",\"mean_ms\":"<<sum/times.size()<<",\"p50_ms\":"<<times[45]<<",\"p95_ms\":"<<times[85]<<",\"p99_ms\":"<<times[89]<<",\"max_ms\":"<<times.back()<<",\"animation_mean_ms\":"<<aSum/anim.size()<<",\"animation_p95_ms\":"<<anim[28]<<",\"animation_over_16ms\":"<<missed<<",\"backend\":\""<<(gpu?"hardware":"software")<<"\"}\n";
+  std::sort(compose.begin(),compose.end());std::sort(transfer.begin(),transfer.end());std::cout<<"{\"composition_p95_ms\":"<<compose[85]<<",\"transfer_p95_ms\":"<<transfer[85]<<",\"frames\":"<<times.size()<<",\"mean_ms\":"<<sum/times.size()<<",\"p50_ms\":"<<times[45]<<",\"p95_ms\":"<<times[85]<<",\"p99_ms\":"<<times[89]<<",\"max_ms\":"<<times.back()<<",\"animation_mean_ms\":"<<aSum/anim.size()<<",\"animation_p95_ms\":"<<anim[28]<<",\"animation_over_16ms\":"<<missed<<",\"backend\":\""<<(gpu?"hardware":"software")<<"\"}\n";
   menu.done=true;
  }
  if(!smoke&&!benchmark){std::ifstream uptime("/proc/uptime");double seconds=0;uptime>>seconds;
  std::string line;std::ifstream proc("/proc/self/status");while(std::getline(proc,line))if(line.rfind("VmRSS:",0)==0)break;
  std::cerr<<"Menu desenhado: "<<std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count()<<" ms; uptime "<<seconds<<" s; "<<line<<std::endl;}
  auto lastBeat=telemetry::Clock::now()-std::chrono::seconds(2);
- if(!smoke){while(!menu.done){if(telemetry::elapsed(lastBeat)>=1000){char state[64];std::snprintf(state,sizeof(state),"%s tela_%d %d",menu.child>0?"child":"idle",menu.modern()?menu.screen:10+menu.system,int(menu.child));telemetry::message("beat",state);lastBeat=telemetry::Clock::now();}SDL_Event e;if(SDL_WaitEventTimeout(&e,menu.child>0?200:(menu.motionActive()?menu.motionInterval():menu.nativeTask.valid()||menu.scanTask.valid()||menu.pictureTask.valid()?50:500))){menu.event(e);for(int n=0;n<64&&SDL_PollEvent(&e);++n)menu.event(e);}menu.poll();if(menu.child<=0){menu.pollNative();menu.pollLibrary();menu.pollPicture();menu.pollHeroShot();menu.tickDashboard();menu.tickMotion();menu.tickToast();menu.draw();}}}if(menu.fatalFrame)exitStatus=1;}
+ if(!smoke){while(!menu.done){if(telemetry::elapsed(lastBeat)>=1000){char state[64];std::snprintf(state,sizeof(state),"%s tela_%d %d",menu.child>0?"child":"idle",menu.modern()?menu.screen:10+menu.system,int(menu.child));telemetry::message("beat",state);lastBeat=telemetry::Clock::now();}SDL_Event e;if(SDL_WaitEventTimeout(&e,menu.child>0?(menu.launchWaiting?100:200):(menu.motionActive()?menu.motionInterval():menu.nativeTask.valid()||menu.scanTask.valid()||menu.pictureTask.valid()?50:500))){menu.event(e);for(int n=0;n<64&&SDL_PollEvent(&e);++n)menu.event(e);}menu.poll();if(menu.launchWaiting&&menu.child>0){if(menu.millis()-menu.launchAt>=15000){menu.launchWaiting=false;menu.endMotion();telemetry::message("time","janela_app_timeout",15000);}else{menu.dirty=true;menu.draw();}}if(menu.child<=0){menu.pollNative();menu.pollLibrary();menu.pollPicture();menu.pollHeroShot();menu.tickDashboard();menu.tickMotion();menu.tickToast();menu.draw();}}}if(menu.fatalFrame)exitStatus=1;}
  if(gpuFrame)SDL_DestroyTexture(gpuFrame);
  if(gpu)SDL_DestroyRenderer(gpu);
  SDL_DestroyRenderer(r);SDL_FreeSurface(canvas);SDL_DestroyWindow(w);TTF_Quit();SDL_Quit();return exitStatus;

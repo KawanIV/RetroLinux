@@ -85,7 +85,7 @@ def create(name):
         "aspect_ratio_index": "0", "audio_driver": "pulse",
         "input_autodetect_enable": "true", "input_joypad_driver": "udev",
         "joypad_autoconfig_dir": "/usr/share/libretro/autoconfig",
-        "input_quit_gamepad_combo": "4", "input_menu_toggle": "f1",
+        "input_quit_gamepad_combo": "0", "input_menu_toggle": "f1",
         "input_exit_emulator": "escape", "savestate_auto_save": "false",
         "savestate_auto_load": "false", "savestate_thumbnail_enable": "true",
         "sort_savefiles_enable": "true", "sort_savestates_enable": "true",
@@ -95,6 +95,7 @@ def create(name):
     }
     atomic(retroarch_config(pid), "".join(f'{k} = "{v}"\n' for k, v in cfg.items()))
     atomic(p / "name", name + "\n")
+    atomic(p / "created-at", str(int(time.time())) + "\n")
     select(pid)
     return pid
 
@@ -128,6 +129,10 @@ def update_history(pid, system, game, elapsed, screenshot="", state="", new_laun
     h[k] = (int(time.time()), seconds + max(0, int(elapsed)), count + int(new_launch), image, saved)
     atomic(profile(pid) / "history.tsv", "".join(f"{k}\t{last}\t{seconds}\t{count}\t{img}\t{saved}\n" for k,(last,seconds,count,img,saved) in h.items()))
     atomic(profile(pid) / "last-game", k + "\n")
+    try:
+        from retrolinux_stats import record_month
+        record_month(pid,elapsed)
+    except (OSError,ValueError,OverflowError):pass
 
 def settings(cfg):
     out = {}
