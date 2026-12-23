@@ -39,7 +39,7 @@ def brand():
     try:logo=Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(file),32,32,True))
     except Exception:logo=Gtk.Image.new_from_icon_name("applications-games-symbolic",Gtk.IconSize.DIALOG)
     row.pack_start(logo,False,False,0)
-    label=Gtk.Label();label.set_markup('<b><i>Retro<span foreground="#377900">Linux</span></i></b> <small>R11.2</small>')
+    label=Gtk.Label();label.set_markup('<b><i>Retro<span foreground="#377900">Linux</span></i></b> <small>R11.3</small>')
     row.pack_start(label,False,False,0)
     return row
 
@@ -53,10 +53,8 @@ def header(title,profile=False):
     if profile:
         user=Gtk.Label(label=p.read(p.profile()/"name","Jogador"));user.set_ellipsize(3);user.set_max_width_chars(16)
         row.pack_end(user,False,False,0)
-        raw=p.read(p.profile()/"avatar").split()
-        try:v=[int(raw[i]) for i in range(5)]
-        except (ValueError,IndexError):v=[0]*5
-        image=Gtk.Image.new_from_pixbuf(avatar_pixbuf(v,32));row.pack_end(image,False,False,0)
+        from retrolinux_surfaces import avatar_values
+        image=Gtk.Image.new_from_pixbuf(smooth_avatar_pixbuf(avatar_values(),40));row.pack_end(image,False,False,0)
     return row
 
 def decorate_dialog(dialog,title):
@@ -72,3 +70,10 @@ def avatar_pixbuf(v,size=224):
     import retrolinux_avatar as art
     src=GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(art.rgb(v)),GdkPixbuf.Colorspace.RGB,False,8,art.SIZE,art.SIZE,art.SIZE*3)
     return src.scale_simple(size,size,GdkPixbuf.InterpType.NEAREST)
+
+def smooth_avatar_pixbuf(values,size=224):
+    from retrolinux_surfaces import avatar_png
+    from gi.repository import GdkPixbuf
+    loader=GdkPixbuf.PixbufLoader.new_with_type("png")
+    loader.write(avatar_png(size=size,values=values));loader.close()
+    return loader.get_pixbuf()

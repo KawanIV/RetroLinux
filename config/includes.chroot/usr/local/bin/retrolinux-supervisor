@@ -50,6 +50,18 @@ def sample(pid,previous,elapsed):
         total=sum(cpu)-sum(prior); idle=cpu[3]+cpu[4]-prior[3]-prior[4]
         if total>0: mem["cpu_pct"]=round(100*(total-idle)/total,1)
     previous["cpu"]=cpu
+    for ln in stat[1:]:
+        fields=ln.split()
+        if not fields or not fields[0][3:].isdigit() or not fields[0].startswith("cpu"):continue
+        values=list(map(int,fields[1:9]));key="core_"+fields[0];old=previous.get(key);previous[key]=values
+        if old:
+            total=sum(values)-sum(old)
+            if total>0:mem[key]=round(100*(total-values[3]-values[4]+old[3]+old[4])/total,1)
+    for line in read("/proc/vmstat").splitlines():
+        key,_,value=line.partition(" ")
+        if key in ("pgmajorfault","pswpin","pswpout","oom_kill","pgfault"):mem[key]=int(value)
+    for f in Path("/sys/block").glob("zram*/mm_stat"):
+        mem[f.parent.name]=read(f).strip()[:200]
     try: mem["disk_free_mib"]=shutil.disk_usage(Path.home()).free//1048576
     except OSError: pass
     for kind in ("cpu","memory","io"):
@@ -81,7 +93,11 @@ def sample(pid,previous,elapsed):
             old=previous.get(ident,ticks); previous[ident]=ticks; seen.add(ident)
             rss=int(fields.get("VmRSS","0").split()[0]); peak=int(fields.get("VmHWM","0").split()[0])
             diag.log("desempenho","processo",name=name,pid=p,rss_kib=rss,peak_kib=peak,
-                     cpu_pct=round(100*(ticks-old)/os.sysconf("SC_CLK_TCK")/max(elapsed,0.1),1))
+                     cpu_pct=round(100*(ticks-old)/os.sysconf("SC_CLK_TCK")/max(elapsed,0.1),1),
+                     threads=fields.get("Threads","").strip(),swap=fields.get("VmSwap","").strip(),
+                     voluntary_ctx=fields.get("voluntary_ctxt_switches","").strip(),
+                     involuntary_ctx=fields.get("nonvoluntary_ctxt_switches","").strip(),
+                     io=read(f"/proc/{p}/io").replace("\n"," ")[:240])
         except (IndexError,ValueError,OSError): pass
     for k in list(previous):
         if isinstance(k,tuple) and k not in seen: previous.pop(k,None)
@@ -113,8 +129,8 @@ def run(menu):
     while not STOP:
         rd,wr=os.pipe2(os.O_NONBLOCK|os.O_CLOEXEC)
         env=os.environ.copy(); env["RETROLINUX_DIAG_FD"]=str(wr)
-        if failures and not safe:
-            env["RETROLINUX_WINDOW_MODE"]="legacy" if failures%2 else "borderless"
+        if not safe:
+            env["RETROLINUX_WINDOW_MODE"]="borderless" if failures%2 else "legacy"
         if safe:
             env["RETROLINUX_FORCE_CLASSIC"]="1"
             env["RETROLINUX_WINDOW_MODE"]="legacy"
@@ -181,7 +197,7 @@ def run(menu):
             if now-last>=threshold and not warned:
                 warned=True;diag.log("falhas","menu_sem_resposta",True,seconds=round(now-last),mode=mode,action=last_action)
             # Recover earlier only for an observed startup stall; no game exists yet.
-            if mode=="boot" and now-start>=45 and len(descendants(proc.pid))==1:
+            if mode=="boot" and now-start>=25 and len(descendants(proc.pid))==1:
                 diag.log("falhas","boot_timeout_r11",True,seconds=round(now-start),action=last_action)
                 proc.terminate()
                 try:proc.wait(timeout=4)

@@ -5,7 +5,7 @@ CXXFLAGS += -flto
 endif
 SDL_FLAGS := $(shell pkg-config --cflags --libs sdl2 SDL2_ttf SDL2_image 2>/dev/null)
 all: retrolinux-menu
-retrolinux-menu: src/main.cpp src/dashboard.hpp src/telemetry.hpp src/visuals.hpp src/sounds.hpp src/avatars.hpp
+retrolinux-menu: src/main.cpp src/dashboard.hpp src/telemetry.hpp src/visuals.hpp src/sounds.hpp src/avatars.hpp src/r113.hpp
 	$(CXX) $(CXXFLAGS) $< -o $@ $(SDL_FLAGS)
 test: retrolinux-menu
 	bash tests/test.sh ./retrolinux-menu
@@ -27,6 +27,8 @@ test: retrolinux-menu
 	python3 -B tests/test-r11.py
 	bash tests/test-r11_1.sh
 	python3 -B tests/test-r11_2.py
+	python3 -B tests/test-r11_3.py
+	python3 -B tests/test-r11_3_surfaces.py
 	bash tests/test-watchdog.sh
 preview: retrolinux-menu
 	SDL_VIDEODRIVER=dummy ./retrolinux-menu --preview dist/preview

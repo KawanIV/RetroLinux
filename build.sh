@@ -28,7 +28,7 @@ lb config --chroot-squashfs-compression-type "$compression" --mode debian --dist
   --binary-image iso-hybrid --bootloaders "syslinux grub-efi" \
   --archive-areas "main contrib non-free non-free-firmware" \
   --apt-recommends false --apt-indices false --debian-installer none \
-  --bootappend-live "boot=live components username=retro hostname=retrolinux locales=pt_BR.UTF-8 keyboard-layouts=br persistence quiet loglevel=3 systemd.show_status=false live-config.nocomponents=sudo" \
+  --bootappend-live "boot=live components username=retro hostname=retrolinux locales=pt_BR.UTF-8 keyboard-layouts=br persistence quiet splash loglevel=3 systemd.show_status=false live-config.nocomponents=sudo" \
   --iso-application "RetroLinux" --iso-publisher "RetroLinux Project" --iso-volume "RETROLINUX"
 cp -a "$project/config/." config/
 chmod +x config/hooks/live/*.hook.chroot config/includes.chroot/usr/local/bin/* config/includes.chroot/usr/local/libexec/*
@@ -41,10 +41,10 @@ bash "$project/scripts/verify-live-image.sh" "$work/binary/live/filesystem.squas
 shopt -s nullglob
 isos=("$work"/*.iso)
 (( ${#isos[@]} == 1 )) || { echo "Não foi encontrada exatamente uma ISO."; exit 1; }
-cp "${isos[0]}" "$project/dist/RetroLinux-0.1-R11.2-amd64.iso"
+cp "${isos[0]}" "$project/dist/RetroLinux-0.1-R11.3-amd64.iso"
 # Check that both requested boot entries are actually present.
-xorriso -indev "$project/dist/RetroLinux-0.1-R11.2-amd64.iso" -report_el_torito plain 2>&1 | tee "$project/dist/boot-report.txt"
+xorriso -indev "$project/dist/RetroLinux-0.1-R11.3-amd64.iso" -report_el_torito plain 2>&1 | tee "$project/dist/boot-report.txt"
 grep -Eq 'El Torito boot img.*BIOS' "$project/dist/boot-report.txt"
 grep -Eq 'El Torito boot img.*UEFI' "$project/dist/boot-report.txt"
-(cd "$project/dist" && sha256sum RetroLinux-0.1-R11.2-amd64.iso > RetroLinux-0.1-R11.2-amd64.iso.sha256)
+(cd "$project/dist" && sha256sum RetroLinux-0.1-R11.3-amd64.iso > RetroLinux-0.1-R11.3-amd64.iso.sha256)
 echo "ISO gerada em $project/dist/"

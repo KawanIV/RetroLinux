@@ -18,7 +18,8 @@ class R07(unittest.TestCase):
             self.assertEqual(mime.count(type_ + "=xarchiver.desktop;"), 2)
         app = (CONFIG / "usr/local/bin/retrolinux-app").read_text()
         self.assertIn('"rar", "RAR", "7z", "7Z"', app)
-        self.assertIn('"clicked", open_archive', app)
+        self.assertIn('actions["archives"]=open_archive', app)
+        self.assertIn('subprocess.Popen(["xarchiver",filename]',app)
 
     def test_preflight_and_diagnostics(self):
         install = (CONFIG / "usr/local/bin/retrolinux-install").read_text()

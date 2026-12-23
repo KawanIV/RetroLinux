@@ -54,7 +54,7 @@ def fetch(url, limit):
         if time.monotonic()>=deadline:return None,"jogo_em_execucao"
         time.sleep(0.5)
     try:
-        with urlopen(Request(url,headers={"User-Agent":"RetroLinux/0.1-R11.2"}),timeout=8) as response:
+        with urlopen(Request(url,headers={"User-Agent":"RetroLinux/0.1-R11.3"}),timeout=8) as response:
             data=response.read(limit+1)
         return (data,"ok") if len(data)<=limit else (None,"limite")
     except urllib.error.HTTPError as e:
@@ -266,6 +266,13 @@ def show():
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--one",nargs=2)
+    parser.add_argument("--all",action="store_true")
     a=parser.parse_args()
     if a.one: download(*a.one)
+    elif a.all:
+        extensions={".nes",".fds",".zip",".md",".gen",".smd",".bin",".sfc",".smc",".cue",".chd",".pbp",".m3u",".iso",".sms",".sg",".n64",".z64",".v64",".ccd"}
+        root=Path.home()/"RetroLinux/Jogos"
+        for system in SYSTEMS:
+            for f in (root/system).rglob("*"):
+                if f.is_file() and not f.is_symlink() and f.suffix.lower() in extensions: download(system,f,force=True)
     else: show()

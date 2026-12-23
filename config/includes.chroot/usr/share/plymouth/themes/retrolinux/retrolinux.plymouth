@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=RetroLinux
+Description=RetroLinux boot loading
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/retrolinux
+ScriptFile=/usr/share/plymouth/themes/retrolinux/retrolinux.script
