@@ -8,19 +8,22 @@ import retrolinux_ui as ui
 class R11(unittest.TestCase):
     def test_preferences_per_profile(self):
         with tempfile.TemporaryDirectory() as t,patch.dict(os.environ,{"HOME":t}):
-            prefs=ui.preferences();self.assertEqual(prefs["quick"],"0")
-            prefs["volume"]="15";ui.save(prefs)
+            prefs=ui.preferences();self.assertEqual(prefs["quick"],"1")
+            prefs["volume"]="15";prefs["quick"]="0";ui.save(prefs)
             self.assertEqual(ui.preferences()["volume"],"15")
+            self.assertEqual(ui.preferences()["quick"],"0")
             other=profiles.create("B")
             self.assertEqual(ui.preferences()["volume"],"70")
+            self.assertEqual(ui.preferences()["quick"],"1")
             profiles.select("default")
             self.assertEqual(ui.preferences()["volume"],"15")
+            self.assertEqual(ui.preferences()["quick"],"0")
     def test_preferences_corrupt_values(self):
         with tempfile.TemporaryDirectory() as t,patch.dict(os.environ,{"HOME":t}):
             profiles.atomic(profiles.profile()/"ui.conf","volume 999\ninterval 0\nquick yes\nsounds 0\n")
             self.assertEqual(ui.preferences()["volume"],"70")
             self.assertEqual(ui.preferences()["interval"],"6")
-            self.assertEqual(ui.preferences()["quick"],"0")
+            self.assertEqual(ui.preferences()["quick"],"1")
             self.assertEqual(ui.preferences()["sounds"],"0")
     def test_visitor_isolation(self):
         with tempfile.TemporaryDirectory() as t,patch.dict(os.environ,{"HOME":t}):

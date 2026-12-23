@@ -5,7 +5,9 @@ class Revision(unittest.TestCase):
  def test_viewport_area_and_input(self):
   # Compile the real geometry code in isolation: requires no SDL development headers.
   s=(ROOT/'src/main.cpp').read_text()
-  geom=s[s.index('bool contains('):s.index('const SDL_Color ink')]
+  # Keep the geometry-only fixture independent from SDL surface operations.
+  geom=(s[s.index('bool contains('):s.index('bool presentScaledDamage(')]
+        +s[s.index('bool logicalPoint('):s.index('const SDL_Color ink')])
   code='''#include <cstdint>
 #include <cassert>
 #include <array>
