@@ -51,6 +51,16 @@ SDL_Rect viewport(int width,int height){
  else h=int(std::int64_t(width)*720/1280);
  return {(width-w)/2,(height-h)/2,w,h};
 }
+// The logical layout remains proportional; extend the theme itself into unused screen space.
+template<class Copy> bool presentLayout(int width,int height,Copy copy){
+ auto dst=viewport(width,height);if(dst.w<=0||dst.h<=0)return false;
+ auto band=[&](SDL_Rect source,SDL_Rect target){return target.w<=0||target.h<=0||copy(source,target);};
+ if(!band({0,0,1,720},{0,dst.y,dst.x,dst.h})||
+    !band({1279,0,1,720},{dst.x+dst.w,dst.y,width-dst.x-dst.w,dst.h})||
+    !band({0,0,1280,1},{0,0,width,dst.y})||
+    !band({0,719,1280,1},{0,dst.y+dst.h,width,height-dst.y-dst.h}))return false;
+ return copy({0,0,1280,720},dst);
+}
 bool logicalPoint(int width,int height,int& x,int& y){
  auto q=viewport(width,height);
  if(!contains(q,x,y))return false;
@@ -200,10 +210,20 @@ struct Menu{
  void refresh(){if(modern()){libraryStale=true;forceScan=true;dashRefresh();return;}if(system>=0){clearCover();list=games(root,systems[system]);ensureVisible();}dirty=true;}
  void start(std::vector<string> args){
   telemetry::Span span("abrir_aplicativo",true);inputPending=false;
-  if(child>0)return;
+  if(child>0||!pendingLaunch.empty())return;
+  if(modern()&&uiMode!="max"&&!windowed&&args[0]!="systemctl"){
+   beginTileMotion();if(motionDuration){pendingLaunch=std::move(args);dirty=true;return;}
+  }
+  startNow(std::move(args));
+ }
+ void startNow(std::vector<string> args){
   endMotion();if(audio){SDL_CloseAudioDevice(audio);audio=0;}
-  std::vector<char*> argv;for(auto& a:args)argv.push_back(a.data());argv.push_back(nullptr);
   if(args[0]=="retrolinux-app")libraryStale=true;
+  // Apply the native theme only to settings and applications, never RetroArch.
+  if(modern()&&args[0]!="systemctl"&&!(args[0]=="retrolinux-emulators"&&args.size()>1&&(args[1]=="--launch"||args[1]=="--menu"))){
+   args.insert(args.begin(),"retrolinux-themed");
+  }
+  std::vector<char*> argv;for(auto& a:args)argv.push_back(a.data());argv.push_back(nullptr);
   comboStart=comboSelect=comboUsed=false;closePads();SDL_MinimizeWindow(w);pid_t p=-1;
   posix_spawnattr_t attr;int rc=posix_spawnattr_init(&attr);
   if(rc==0){sigset_t signals;sigemptyset(&signals);sigaddset(&signals,SIGPIPE);posix_spawnattr_setsigdefault(&attr,&signals);posix_spawnattr_setflags(&attr,POSIX_SPAWN_SETSIGDEF);rc=posix_spawnp(&p,argv[0],nullptr,&attr,argv.data(),environ);posix_spawnattr_destroy(&attr);}
@@ -249,6 +269,7 @@ struct Menu{
   if(child<=0&&(e.type==SDL_KEYDOWN||e.type==SDL_CONTROLLERBUTTONDOWN||e.type==SDL_MOUSEBUTTONDOWN)){inputAt=telemetry::Clock::now();inputPending=true;}
   telemetry::Span span("evento");
   if(child>0)return;
+  if(!pendingLaunch.empty()||bootMotion){if((e.type==SDL_KEYDOWN&&e.key.keysym.sym==SDLK_ESCAPE)||(e.type==SDL_CONTROLLERBUTTONDOWN&&e.cbutton.button==SDL_CONTROLLER_BUTTON_B)){pendingLaunch.clear();endMotion();dirty=true;}return;}
   if(e.type==SDL_QUIT){if(windowed)done=true;return;}
   if(e.type==SDL_WINDOWEVENT){if(e.window.event==SDL_WINDOWEVENT_EXPOSED||e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED||e.window.event==SDL_WINDOWEVENT_RESTORED)dirty=true;return;}
   if(e.type==SDL_CONTROLLERDEVICEADDED){connect(e.cdevice.which);return;}
@@ -269,7 +290,7 @@ struct Menu{
    else if(x>=48&&x<1232&&y>=150&&y<150+8*57){int n=offset+(y-150)/57;if(n<int(list.size())){selected=n;activate();}}
   }
  }
- void draw(){if(child>0||!dirty)return;telemetry::Span span("quadro");dirty=false;if(modern())dashDraw();else{
+ void draw(){if(child>0||!dirty)return;telemetry::Span span("quadro");auto frameClock=telemetry::Clock::now();dirty=false;if(modern())dashDraw();else{
   fill(r,{0,0,1280,720},dark);
   txt(r,big.p,system<0?"RetroLinux":systems[system].name,48,35,ink);
   txt(r,small.p,pads.empty()?"Teclado / mouse":"Controle conectado",985,54,dim,250);
@@ -293,23 +314,20 @@ struct Menu{
    for(int i=0;i<3;i++){auto q=powerRect(i);fill(r,q,selected==i?rlGreen:hzPanel);icon(r,i==0?"back":i==1?"refresh":"power",q.x+18,q.y+12,40,selected==i?rlWhite:hzText,selected==i?rlGreen:hzPanel);txt(r,medium.p,labels[i],q.x+78,q.y+17,selected==i?rlWhite:hzText);}
    txt(r,small.p,powerConfirm?"A / Enter: confirmar   •   B / Esc: cancelar":"A / Enter: selecionar   •   B / Esc: voltar",400,560,hzMuted,490);
   }
-  drawMotion();drawToast();
+  drawFocus();drawMotion();if(!bootMotion)drawToast();
   SDL_RenderPresent(r);
   // The renderer belongs to the canvas, not the window. Present through the
   // native window surface, with no OpenGL/accelerated framebuffer creation.
   frameOk=false;
   if(gpu&&gpuFrame){
-   int width=0,height=0;SDL_GetRendererOutputSize(gpu,&width,&height);auto dst=viewport(width,height);
-   if(dst.w>0&&dst.h>0&&SDL_UpdateTexture(gpuFrame,nullptr,canvas->pixels,canvas->pitch)==0
-     &&SDL_SetRenderDrawColor(gpu,0,0,0,255)==0&&SDL_RenderClear(gpu)==0&&SDL_RenderCopy(gpu,gpuFrame,nullptr,&dst)==0){
+   int width=0,height=0;SDL_GetRendererOutputSize(gpu,&width,&height);if(SDL_UpdateTexture(gpuFrame,nullptr,canvas->pixels,canvas->pitch)==0
+     &&presentLayout(width,height,[&](SDL_Rect src,SDL_Rect dst){return SDL_RenderCopy(gpu,gpuFrame,&src,&dst)==0;})){
     SDL_RenderPresent(gpu);frameOk=true;
    }
   }else{
   SDL_Surface* target=SDL_GetWindowSurface(w);
   if(target){
-   auto dst=viewport(target->w,target->h);
-   if(dst.w>0&&dst.h>0&&SDL_FillRect(target,nullptr,SDL_MapRGB(target->format,0,0,0))==0
-      &&SDL_BlitScaled(canvas,nullptr,target,&dst)==0&&SDL_UpdateWindowSurface(w)==0)frameOk=true;
+   if(presentLayout(target->w,target->h,[&](SDL_Rect src,SDL_Rect dst){return SDL_BlitScaled(canvas,&src,target,&dst)==0;})&&SDL_UpdateWindowSurface(w)==0)frameOk=true;
   }}
   if(frameOk&&inputPending){telemetry::message("time","entrada_ate_quadro",telemetry::elapsed(inputAt));inputPending=false;}
   if(!frameOk){
@@ -318,6 +336,7 @@ struct Menu{
    dirty=true;
    if(++frameFailures>=3){fatalFrame=true;done=true;}
   }else frameFailures=0;
+  frameCostMs=std::clamp(int(telemetry::elapsed(frameClock)),0,1000);
  }
 };
 int main(int argc,char** argv){
@@ -367,7 +386,7 @@ int main(int argc,char** argv){
  if(!r){std::cerr<<SDL_GetError()<<"\n";if(canvas)SDL_FreeSurface(canvas);SDL_DestroyWindow(w);TTF_Quit();SDL_Quit();return 1;}
  SDL_SetSurfaceBlendMode(canvas,SDL_BLENDMODE_NONE);
  phase("renderer criado");
- {Menu menu(w,r,canvas,root,windowed,fs::path(h?h:".")/".config"/"retrolinux"/"theme");menu.gpu=gpu;menu.gpuFrame=gpuFrame;if(!menu.big.p||!menu.medium.p||!menu.small.p){std::cerr<<TTF_GetError()<<"\n";return 1;}phase("fontes e controles prontos");menu.draw();if(!menu.frameOk)return 1;phase("primeiro quadro desenhado");if(!smoke&&!benchmark)menu.beginBoot();
+ {Menu menu(w,r,canvas,root,windowed,fs::path(h?h:".")/".config"/"retrolinux"/"theme");menu.gpu=gpu;menu.gpuFrame=gpuFrame;if(!menu.big.p||!menu.medium.p||!menu.small.p){std::cerr<<TTF_GetError()<<"\n";return 1;}phase("fontes e controles prontos");if(!smoke&&!benchmark)menu.beginBoot();menu.draw();if(!menu.frameOk)return 1;phase("primeiro quadro desenhado");if(const char* ready=getenv("RETROLINUX_LOADING_READY")){std::ofstream f(ready);f<<"ready\n";}
  if(smoke){
   // Regression for the exact native state naming reported by the user,
   // and cache invalidation in a nested library directory.
@@ -395,6 +414,9 @@ int main(int argc,char** argv){
   int x=640,y=360;if(!logicalPoint(1280,720,x,y)||x!=640||y!=360)return 1;
   x=400;y=300;if(!logicalPoint(800,600,x,y)||x!=640||y!=360)return 1;
   x=400;y=10;if(logicalPoint(800,600,x,y))return 1;
+  for(auto dimensions:{std::array<int,2>{2560,1080},std::array<int,2>{800,600},std::array<int,2>{1920,1080}}){
+   long long area=0;if(!presentLayout(dimensions[0],dimensions[1],[&](SDL_Rect,SDL_Rect d){area+=1LL*d.w*d.h;return d.x>=0&&d.y>=0&&d.x+d.w<=dimensions[0]&&d.y+d.h<=dimensions[1];})||area!=1LL*dimensions[0]*dimensions[1])return 1;
+  }
   SDL_SetWindowSize(w,800,600);menu.dirty=true;menu.draw();if(!menu.frameOk)return 1;
   if(!previews.empty()){
    std::error_code err;fs::create_directories(previews,err);if(err)return 1;

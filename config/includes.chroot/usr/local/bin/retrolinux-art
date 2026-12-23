@@ -54,7 +54,7 @@ def fetch(url, limit):
         if time.monotonic()>=deadline:return None,"jogo_em_execucao"
         time.sleep(0.5)
     try:
-        with urlopen(Request(url,headers={"User-Agent":"RetroLinux/0.1-R11.1"}),timeout=8) as response:
+        with urlopen(Request(url,headers={"User-Agent":"RetroLinux/0.1-R11.2"}),timeout=8) as response:
             data=response.read(limit+1)
         return (data,"ok") if len(data)<=limit else (None,"limite")
     except urllib.error.HTTPError as e:

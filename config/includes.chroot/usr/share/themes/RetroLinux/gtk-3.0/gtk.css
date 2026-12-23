@@ -1,0 +1,34 @@
+
+    window, dialog { background-color:#e9ebf0; color:#1c2023; }
+    headerbar, .titlebar { background-image:none; background-color:#dfe3eb; color:#1c2023; border-radius:0; }
+    button { background-image:none; background-color:#f5f6fa; color:#1c2023; border-radius:0; border:1px solid #bfc3cc; box-shadow:none; padding:7px 12px; }
+    button:hover, button:focus, button:checked, button.suggested-action {background-color:#377900;color:white; border-color:#84cc00;}
+    button:disabled {color:#717782;background-color:#dfe3eb;}
+    entry, combobox button, spinbutton {background-image:none; background-color:#f5f6fa; border-radius:0; color:#1c2023;}
+    entry:focus, combobox:focus {border-color:#377900;}
+    selection, row:selected {background-color:#377900;color:white;}
+    .rl-heading {background-color:#377900;color:white;padding:12px;font-size:20px;font-weight:bold;}
+    .rl-avatar {background-color:#e7eee1;}
+    .rl-header {background-color:#dfe3eb;border-bottom:1px solid #bfc3cc;padding:10px;}
+    .rl-title {font-size:19px;font-weight:bold;}
+    .rl-sidebar {background-color:#e0ebd5;padding:12px;}
+    .rl-guide {background-color:#f5f6fa;}
+    .rl-guide button {min-height:30px; padding:5px 12px; text-shadow:none;border-color:#d1d6df;}
+    .rl-guide .rl-sidebar button {margin-bottom:5px;}
+    .rl-guide .rl-sidebar button.rl-section-active {background-color:#377900;color:white;border-color:#377900;}
+    .rl-footer {background-color:#dfe3eb;padding:10px;}
+    .rl-toolbar {background-color:#dfe3eb;}
+    .rl-toolbar button {background-color:#377900;color:white;border-color:#377900;font-weight:bold;padding:5px 12px;}
+    .rl-toolbar button:hover,.rl-toolbar button:focus {background-color:#659b00;border-color:#84cc00;}
+    .rl-guide button:hover:not(:focus):not(.rl-section-active) {background-color:#e0ebd5;color:#27323c;border-color:#b8c6af;}
+    .rl-guide button:focus {background-color:#377900;color:white; border:1px solid #84cc00;}
+    .rl-guide button:disabled {color:#717782;background-color:#dfe3eb;}
+
+    .view, treeview, textview, textview text {background-color:#f5f6fa;color:#1c2023;}
+    treeview:selected, .view:selected, menuitem:hover, modelbutton:hover {background-color:#377900;color:#ffffff;}
+    menu, popover, toolbar, notebook, notebook > header {background-color:#dfe3eb;color:#1c2023;}
+    progressbar progress, scale highlight {background-color:#377900;border-color:#377900;}
+    switch:checked {background-color:#377900;border-color:#377900;}
+    check:checked, radio:checked {background-color:#377900;color:#fff;border-color:#377900;}
+    scrollbar slider {background-color:#a7b39c;min-width:9px;min-height:9px;}
+    button {transition: background-color 100ms ease-out, border-color 100ms ease-out;}

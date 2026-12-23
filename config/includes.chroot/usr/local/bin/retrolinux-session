@@ -15,6 +15,21 @@ else
 fi
 printf '\n=== RetroLinux session: %s ===\n' "$(date -Iseconds)"
 printf 'Uptime na sessão: %s\n' "$(cut -d ' ' -f1 /proc/uptime)"
+# Independent loader starts before preparation/SDL; it stops on the first rendered frame.
+loading_dir=""; loading_pid=""; wm_dir=""
+cleanup_loading(){
+  if [ -n "$loading_pid" ] && grep -aq retrolinux-loading "/proc/$loading_pid/cmdline" 2>/dev/null; then kill "$loading_pid" 2>/dev/null || true; fi
+  if [ -n "$loading_dir" ]; then rm -rf -- "$loading_dir"; fi
+  if [ -n "$wm_dir" ]; then rm -rf -- "$wm_dir"; fi
+}
+trap cleanup_loading EXIT
+if [ -n "${DISPLAY:-}" ] && [ "${RETROLINUX_FORCE_CLASSIC:-}" = "" ] && [ "$(cat "$HOME/.config/retrolinux/theme" 2>/dev/null || echo horizonte)" != classic ]; then
+  loading_dir=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/retrolinux-loading.XXXXXX") || loading_dir=""
+  if [ -n "$loading_dir" ]; then
+    RETROLINUX_LOADING_READY="$loading_dir/ready"; export RETROLINUX_LOADING_READY
+    /usr/local/bin/retrolinux-loading "$RETROLINUX_LOADING_READY" & loading_pid=$!
+  fi
+fi
 mkdir -p "$base/Jogos/NES" "$base/Jogos/MegaDrive" "$base/Jogos/SNES" "$base/Jogos/PS1" "$base/Jogos/MasterSystem" "$base/Jogos/N64" "$base/Jogos/Saturn" "$base/BIOS" "$base/Saves" "$base/States" "$base/Downloads" "$HOME/.config/retroarch" "$HOME/.config"
 for console in NES MegaDrive SNES PS1 MasterSystem N64 Saturn; do mkdir -p "$base/Capas/$console" "$base/Artes/$console" "$base/Titulos/$console" || true; done
 # Firefox respeita a pasta de Downloads da sessão.
@@ -67,18 +82,24 @@ printf 'Iniciando gerenciador de janelas (DISPLAY=%s).\n' "${DISPLAY:-ausente}"
 if command -v dbus-update-activation-environment >/dev/null; then
   (timeout 2s dbus-update-activation-environment --systemd DISPLAY XAUTHORITY || true) &
 fi
-openbox --sm-disable &
+wm_dir=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/retrolinux-wm.XXXXXX") || wm_dir=""
+if [ -n "$wm_dir" ] && /usr/local/bin/retrolinux-window-theme "$wm_dir/rc.xml"; then
+  RETROLINUX_WM_RC="$wm_dir/rc.xml"; export RETROLINUX_WM_RC
+  openbox --sm-disable --config-file "$RETROLINUX_WM_RC" &
+else
+  openbox --sm-disable &
+fi
 wm=$!
 # Give the window manager a bounded opportunity to publish its EWMH root property.
 if command -v xprop >/dev/null && [ -n "${DISPLAY:-}" ]; then
   timeout 2s sh -c 'until xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q "window id"; do sleep 0.1; done' || true
 fi
-trap 'kill "$wm" 2>/dev/null || true' EXIT
+trap 'kill "$wm" 2>/dev/null || true; cleanup_loading' EXIT
 lxpolkit &
 (timeout 8s pulseaudio --start || true) &
 # The launcher uses a CPU-only offscreen canvas and native window surface.
 # No SDL renderer environment variables are passed to games or other children.
 /usr/local/bin/retrolinux-supervisor /usr/local/bin/retrolinux-menu &
 supervisor=$!
-trap 'kill "$supervisor" "$wm" 2>/dev/null || true' EXIT HUP INT TERM
+trap 'kill "$supervisor" "$wm" 2>/dev/null || true; cleanup_loading' EXIT HUP INT TERM
 wait "$supervisor"

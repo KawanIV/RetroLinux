@@ -15,7 +15,7 @@ choice=$(zenity --list --radiolist --title="Tema da interface — RetroLinux" \
   --text="Escolha o visual do menu. A mudança aparece ao voltar." \
   --width=520 --height=270 --column="Selecionar" --column="Identificador" \
   --column="Tema" --hide-column=2 --print-column=2 \
-  "$h" horizonte "RetroLinux R11.1 — interface clara" \
+  "$h" horizonte "RetroLinux R11.2 — interface clara" \
   "$c" classic "Clássico — grade original") || exit 0
 case "$choice" in horizonte|classic) ;; *) exit 0 ;; esac
 mkdir -p "$dir"
@@ -23,3 +23,5 @@ tmp=$(mktemp "$dir/theme.XXXXXX")
 trap 'rm -f "$tmp"' EXIT HUP INT TERM
 printf '%s\n' "$choice" > "$tmp"
 mv -f "$tmp" "$file"
+
+[ -z "${RETROLINUX_WM_RC:-}" ] || retrolinux-refresh-window-theme >/dev/null 2>&1 &

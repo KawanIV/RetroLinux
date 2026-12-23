@@ -1,0 +1,3 @@
+#!/bin/sh
+[ -n "${RETROLINUX_WM_RC:-}" ] || exit 0
+retrolinux-window-theme "$RETROLINUX_WM_RC" && openbox --reconfigure

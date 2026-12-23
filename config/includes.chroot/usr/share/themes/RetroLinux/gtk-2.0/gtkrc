@@ -1,0 +1,13 @@
+style "retrolinux" {
+  bg[NORMAL] = "#e9ebf0"
+  bg[PRELIGHT] = "#d2e6bf"
+  bg[ACTIVE] = "#dfe3eb"
+  bg[SELECTED] = "#377900"
+  fg[NORMAL] = "#1c2023"
+  fg[SELECTED] = "#ffffff"
+  base[NORMAL] = "#f5f6fa"
+  base[SELECTED] = "#377900"
+  text[NORMAL] = "#1c2023"
+  text[SELECTED] = "#ffffff"
+}
+class "*" style "retrolinux"

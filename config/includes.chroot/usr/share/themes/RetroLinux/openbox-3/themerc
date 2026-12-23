@@ -1,0 +1,40 @@
+window.active.title.bg: flat solid
+window.active.title.bg.color: #dfe3eb
+window.inactive.title.bg: flat solid
+window.inactive.title.bg.color: #e9ebf0
+window.active.label.bg: parentrelative
+window.inactive.label.bg: parentrelative
+window.active.label.text.color: #1c2023
+window.inactive.label.text.color: #59616b
+window.active.button.unpressed.bg: parentrelative
+window.active.button.unpressed.image.color: #377900
+window.inactive.button.unpressed.bg: parentrelative
+window.inactive.button.unpressed.image.color: #59616b
+window.active.button.pressed.bg: flat solid
+window.active.button.pressed.bg.color: #377900
+window.active.button.pressed.image.color: #ffffff
+window.inactive.button.pressed.bg: flat solid
+window.inactive.button.pressed.bg.color: #c1c8d1
+window.inactive.button.pressed.image.color: #1c2023
+window.active.border.color: #aeb8b0
+window.inactive.border.color: #c1c8d1
+window.active.client.color: #e9ebf0
+window.inactive.client.color: #e9ebf0
+window.active.handle.bg: flat solid
+window.active.handle.bg.color: #dfe3eb
+window.inactive.handle.bg: flat solid
+window.inactive.handle.bg.color: #e9ebf0
+window.handle.width: 2
+border.width: 1
+padding.width: 5
+padding.height: 3
+menu.title.bg: flat solid
+menu.title.bg.color: #377900
+menu.title.text.color: #ffffff
+menu.items.bg: flat solid
+menu.items.bg.color: #f5f6fa
+menu.items.text.color: #1c2023
+menu.items.active.bg: flat solid
+menu.items.active.bg.color: #377900
+menu.items.active.text.color: #ffffff
+menu.items.disabled.text.color: #717782

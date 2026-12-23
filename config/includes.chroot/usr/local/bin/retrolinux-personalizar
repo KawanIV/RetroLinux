@@ -1,11 +1,12 @@
 #!/usr/bin/python3
 import gi
+import os,subprocess
 gi.require_version("Gtk","3.0")
 from gi.repository import Gtk
 import retrolinux_ui as ui
 import retrolinux_profiles as p
 ui.style()
-d=Gtk.Dialog(title="Interface e personalização — RetroLinux R11.1")
+d=Gtk.Dialog(title="Interface e personalização — RetroLinux R11.2")
 from retrolinux_ui import decorate_dialog
 decorate_dialog(d,"Interface e personalização")
 d.set_default_size(560,440);d.set_position(Gtk.WindowPosition.CENTER)
@@ -16,8 +17,8 @@ def combo(row,label,options,current):
     c=Gtk.ComboBoxText()
     for k,v in options:c.append(k,v)
     c.set_active_id(current);grid.attach(c,1,row,1,1);return c
-theme=combo(0,"Tema",[("horizonte","RetroLinux R11.1"),("classic","Clássico")],p.read(p.base()/"theme","horizonte"))
-mode=combo(1,"Modo da interface",[("auto","Automático"),("full","Completo (até 60 FPS)"),("light","Leve (até 30 FPS)"),("max","Desempenho máximo")],p.read(p.base()/"ui-mode","auto"))
+theme=combo(0,"Tema",[("horizonte","RetroLinux R11.2"),("classic","Clássico")],p.read(p.base()/"theme","horizonte"))
+mode=combo(1,"Modo da interface",[("auto","Automático"),("full","Completo (até 60 FPS)"),("light","Leve (até 40 FPS)"),("max","Desempenho máximo")],p.read(p.base()/"ui-mode","auto"))
 prefs=ui.preferences()
 checks={}
 for row,k,label in [(2,"boot","Animação de inicialização"),(3,"slides","Slideshow automático"),(5,"sounds","Sons da interface"),(7,"notifications","Notificações"),(8,"quick","Menu rápido experimental (F9 / Start + Select)")]:
@@ -38,6 +39,8 @@ while True:
             p.atomic(p.base()/"theme",(theme.get_active_id() or "horizonte")+"\n")
             p.atomic(p.base()/"ui-mode",(mode.get_active_id() or "auto")+"\n")
             ui.save({**{k:str(int(c.get_active())) for k,c in checks.items()},"interval":str(interval.get_value_as_int()),"volume":str(int(vol.get_value()))})
+            if os.environ.get("RETROLINUX_WM_RC"):
+                subprocess.Popen(["retrolinux-refresh-window-theme"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         except OSError as exc:
             m=Gtk.MessageDialog(transient_for=d,message_type=Gtk.MessageType.ERROR,buttons=Gtk.ButtonsType.OK,text=str(exc));m.run();m.destroy();continue
     break

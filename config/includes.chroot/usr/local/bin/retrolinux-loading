@@ -1,0 +1,43 @@
+#!/usr/bin/python3
+"""Small graphical splash, shown only while the launcher is actually preparing."""
+import os
+import sys
+import time
+from pathlib import Path
+import gi
+gi.require_version("Gtk","3.0")
+from gi.repository import Gtk, GLib, Gdk
+import retrolinux_ui as ui
+ready=Path(sys.argv[1])
+if ready.exists():sys.exit(0)
+ui.style()
+w=Gtk.Window(title="RetroLinux — carregamento")
+w.set_decorated(False);w.set_keep_above(True);w.set_accept_focus(False)
+w.set_skip_taskbar_hint(True);w.set_skip_pager_hint(True)
+screen=Gdk.Screen.get_default()
+if screen:
+    w.set_default_size(screen.get_width(),screen.get_height());w.move(0,0)
+w.fullscreen()
+outer=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=18)
+outer.set_halign(Gtk.Align.CENTER);outer.set_valign(Gtk.Align.CENTER)
+w.add(outer)
+logo=Path(__file__).resolve().parents[2]/"share/retrolinux/logo.png"
+from gi.repository import GdkPixbuf
+try:outer.pack_start(Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(logo),104,104,True)),False,False,0)
+except GLib.Error:pass
+title=Gtk.Label();title.set_markup('<span size="xx-large" weight="bold">Retro<span foreground="#377900">Linux</span></span>')
+outer.pack_start(title,False,False,0)
+outer.pack_start(Gtk.Label(label="Preparando o sistema…"),False,False,0)
+bar=Gtk.ProgressBar();bar.set_size_request(280,8);bar.set_pulse_step(.06)
+outer.pack_start(bar,False,False,0)
+started=time.monotonic()
+def update():
+    if ready.exists() or time.monotonic()-started>=180:
+        Gtk.main_quit()
+        return False
+    bar.pulse()
+    return True
+w.connect("destroy",lambda *_:Gtk.main_quit())
+w.show_all()
+GLib.timeout_add(120,update)
+Gtk.main()

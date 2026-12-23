@@ -26,6 +26,7 @@ test: retrolinux-menu
 	python3 -B tests/test-r10_3.py
 	python3 -B tests/test-r11.py
 	bash tests/test-r11_1.sh
+	python3 -B tests/test-r11_2.py
 	bash tests/test-watchdog.sh
 preview: retrolinux-menu
 	SDL_VIDEODRIVER=dummy ./retrolinux-menu --preview dist/preview
