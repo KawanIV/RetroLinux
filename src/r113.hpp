@@ -38,7 +38,7 @@ SDL_Rect nativeRow(int i)const{return {88,174+55*i,610,51};}
  SDL_Rect nativeDropdown()const{int n=std::clamp(int(nativeOptions.size()),1,6);int h=44*n+12;int y=nativeRow(std::clamp(nativeChoiceIndex-nativeOffset,0,7)).y+51;return {286,std::min(y,618-h),412,h};}
  SDL_Rect nativeOptionRect(int i)const{auto q=nativeDropdown();return {q.x+6,q.y+6+44*i,q.w-12,42};}
  void closeNativeChoice(){nativeChoosing=false;nativeOptions.clear();dirty=true;}
- void confirmNativeChoice(){if(nativeTask.valid()||nativeOptions.empty())return;auto x=nativeOptions[nativeOption];if(x.key.rfind("option:",0)!=0)return;auto k=nativeChoiceKey;closeNativeChoice();requestNative(k,x.key.substr(7));if(nativePage=="arandr"&&k=="screen-mode")resolutionPending=millis()+15000;}
+ void confirmNativeChoice(){if(nativeTask.valid()||nativeOption<0||nativeOption>=int(nativeOptions.size()))return;auto x=nativeOptions[nativeOption];if(x.key.rfind("option:",0)!=0)return;auto k=nativeChoiceKey;closeNativeChoice();requestNative(k,x.key.substr(7));if(nativePage=="arandr"&&k=="screen-mode")resolutionPending=millis()+15000;}
  bool nativeClick(int x,int y){if(nativeChoosing){if(!nativeTask.valid())for(int i=0;i<6&&nativeOptionOffset+i<int(nativeOptions.size());i++)if(contains(nativeOptionRect(i),x,y)){nativeOption=nativeOptionOffset+i;confirmNativeChoice();return true;}if(!contains(nativeDropdown(),x,y))closeNativeChoice();return true;}return false;}
  
 void openNative(const string& page,const string& title){
@@ -52,7 +52,7 @@ void nativeMove(int dx,int dy){
  (void)dx;
 }
 void activateNative(){
- if(nativeTask.valid()||nativeRows.empty())return;
+ if(nativeTask.valid()||dashIndex<0||dashIndex>=int(nativeRows.size()))return;
  if(nativeChoosing){confirmNativeChoice();return;}
  auto x=nativeRows[dashIndex];if(x.key.empty())return;
  if(x.kind=="choice"){nativeChoosing=true;nativeChoiceKey=x.key;nativeChoiceIndex=dashIndex;nativeOptions.clear();nativeOption=nativeOptionOffset=0;requestNative("@choices:"+x.key);playTone(1);dirty=true;}

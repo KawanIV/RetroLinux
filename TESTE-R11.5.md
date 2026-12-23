@@ -22,3 +22,9 @@ Não confundir os testes de lançamento simulados com emulação real.
 - Em Conquistas, vincule uma conta e, opcionalmente, informe a chave Web API para sincronizar. O cache deve permanecer disponível offline, sem conter a chave.
 - Histórico anterior preserva os totais, mas sem inventar datas de criação ou distribuição mensal. O tempo é a duração aproximada de sessões concluídas, incluindo pausas.
 - Execute `python3 -B tests/test-profile-stats.py` para testar agregação, isolamento, fronteira de mês e sincronização simulada.
+
+## Hotfix de compilação — prévias sem servidor gráfico
+- `make preview` usa o backend nativo real em HOME temporário, com monitor e presença dos núcleos simulados exclusivamente no teste.
+- Seletores são localizados pela chave da opção, não pelo índice fixo.
+- Cenário negativo: resposta de serviço indisponível deve gerar saída controlada (1), nunca SIGSEGV.
+- Os auxiliares de teste ficam em `tests/`, fora do sistema Live.

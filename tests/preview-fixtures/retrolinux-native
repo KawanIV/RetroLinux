@@ -1,0 +1,15 @@
+#!/usr/bin/python3
+"""Build-only fixture: use the real settings backend with simulated core files."""
+import runpy,sys
+from pathlib import Path
+from unittest.mock import patch
+root=Path(__file__).resolve().parents[2]
+bin=root/'config/includes.chroot/usr/local/bin'
+sys.path.insert(0,str(bin))
+original=Path.is_file
+def exists(path):
+    if path.parent==Path('/usr/lib/retrolinux/cores') and path.name.endswith('_libretro.so'):
+        return True
+    return original(path)
+with patch.object(Path,'is_file',exists):
+    runpy.run_path(str(bin/'retrolinux-native'),run_name='__main__')

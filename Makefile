@@ -38,7 +38,7 @@ test: retrolinux-menu
 	python3 -B tests/test-emblems.py
 	bash tests/test-watchdog.sh
 preview: retrolinux-menu
-	SDL_VIDEODRIVER=dummy ./retrolinux-menu --preview dist/preview
+	bash tests/preview.sh ./retrolinux-menu dist/preview
 clean:
 	rm -f retrolinux-menu
 .PHONY: all test preview clean

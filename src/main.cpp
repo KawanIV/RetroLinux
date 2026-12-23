@@ -498,6 +498,7 @@ int main(int argc,char** argv){
    std::error_code err;fs::create_directories(previews,err);if(err)return 1;
    menu.previewData=true;menu.theme="horizonte";menu.scanLibrary();if(menu.scanTask.valid()){menu.scanTask.wait();menu.pollLibrary();}
    auto save=[&](const char* name,int screen,int index=0){
+    std::cerr<<"Prévia: "<<name<<std::endl;
     menu.screen=screen;menu.dashIndex=index;menu.endMotion();
     for(int i=0;i<24;i++){menu.dirty=true;menu.draw();if(!menu.frameOk)return false;if(!menu.pictureTask.valid())break;menu.pictureTask.wait();menu.pollPicture();}
     return SDL_SaveBMP(canvas,(previews/(string(name)+".bmp")).c_str())==0;
@@ -512,11 +513,19 @@ int main(int argc,char** argv){
    if(!save("07-conquistas",4))return 1;
    menu.power=true;menu.selected=0;if(!save("08-energia",0))return 1;menu.power=false;
    menu.loadApps();if(!save("10-apps",6))return 1;
-   auto nativeSave=[&](const char* file,const char* page,const char* title){menu.nativePage=page;menu.nativeTitle=title;menu.screen=7;menu.dashIndex=menu.nativeOffset=0;menu.requestNative();menu.nativeTask.wait();menu.pollNative();return save(file,7);};
+   auto nativeSave=[&](const char* file,const char* page,const char* title){menu.nativePage=page;menu.nativeTitle=title;menu.screen=7;menu.dashIndex=menu.nativeOffset=0;menu.requestNative();if(!menu.nativeTask.valid())return false;menu.nativeTask.wait();menu.pollNative();return save(file,7);};
+   auto previewChoice=[&](const string& key){
+    auto it=std::find_if(menu.nativeRows.begin(),menu.nativeRows.end(),[&](const auto& row){return row.key==key&&row.kind=="choice";});
+    if(it==menu.nativeRows.end()){std::cerr<<"Prévia: opção indisponível: "<<key<<std::endl;return false;}
+    menu.dashIndex=int(it-menu.nativeRows.begin());menu.nativeOffset=std::max(0,menu.dashIndex-7);menu.activateNative();
+    if(!menu.nativeTask.valid()||!menu.nativeChoosing){std::cerr<<"Prévia: não foi possível abrir "<<key<<std::endl;return false;}
+    menu.nativeTask.wait();menu.pollNative();
+    if(menu.nativeOptions.empty()){std::cerr<<"Prévia: lista vazia: "<<key<<std::endl;return false;}return true;
+   };
    if(!nativeSave("11-config-emuladores","retrolinux-emulators","Emuladores"))return 1;
-   menu.dashIndex=5;menu.activateNative();menu.nativeTask.wait();menu.pollNative();if(!save("11b-emuladores-opcoes",7,5))return 1;menu.closeNativeChoice();
+   if(!previewChoice("N64")||!save("11b-emuladores-opcoes",7,menu.dashIndex))return 1;menu.closeNativeChoice();
    if(!nativeSave("12-config-resolucao","arandr","Resolução de tela"))return 1;
-   menu.dashIndex=1;menu.activateNative();menu.nativeTask.wait();menu.pollNative();if(!save("12b-resolucao-opcoes",7,1))return 1;menu.closeNativeChoice();
+   if(!previewChoice("screen-mode")||!save("12b-resolucao-opcoes",7,menu.dashIndex))return 1;menu.closeNativeChoice();
    if(!nativeSave("13-config-personalizacao","retrolinux-personalizar","Personalização"))return 1;
    if(!nativeSave("14-config-desempenho","retrolinux-performance","Desempenho"))return 1;
    menu.avatarEditingId="default";if(!save("15-avatar",8,0))return 1;
@@ -527,10 +536,10 @@ int main(int argc,char** argv){
    menu.openAvatar();if(menu.screen!=8)return 1;menu.dashBack();if(menu.screen!=5)return 1;
    menu.appEditing=true;menu.appStage=2;menu.appEngine=0;if(!save("17-app-motor",6))return 1;menu.appEditing=false;
    if(!nativeSave("18a-desempenho","retrolinux-performance","Desempenho"))return 1;
-   menu.dashIndex=2;menu.activateNative();menu.nativeTask.wait();menu.pollNative();if(!save("18-lista-opcoes",7,2))return 1;menu.closeNativeChoice();
-   menu.dashIndex=3;menu.activateNative();menu.nativeTask.wait();menu.pollNative();if(!save("18b-n64-opcoes",7,3))return 1;menu.closeNativeChoice();
+   if(!previewChoice("game-display")||!save("18-lista-opcoes",7,menu.dashIndex))return 1;menu.closeNativeChoice();
+   if(!previewChoice("n64-resolution")||!save("18b-n64-opcoes",7,menu.dashIndex))return 1;menu.closeNativeChoice();
    // Use the exact same input/render path to verify a modal closes without applying.
-   menu.dashIndex=2;menu.activateNative();menu.nativeTask.wait();menu.pollNative();menu.nativeMove(0,1);menu.dashBack();if(menu.nativeChoosing||menu.dashIndex!=2)return 1;
+   if(!previewChoice("game-display"))return 1;int selection=menu.dashIndex;menu.nativeMove(0,1);menu.dashBack();if(menu.nativeChoosing||menu.dashIndex!=selection)return 1;
    menu.screen=0;menu.dashIndex=4;menu.windowed=false;menu.uiMode="full";menu.dirty=true;menu.draw();menu.focusStart=menu.millis()-140;menu.dirty=true;menu.draw();if(SDL_SaveBMP(canvas,(previews/"21-foco-bloco.bmp").c_str())!=0)return 1;menu.beginTileMotion();menu.motionStart=menu.millis()-100;menu.dirty=true;menu.draw();if(SDL_SaveBMP(canvas,(previews/"20a-abertura-inicio.bmp").c_str())!=0)return 1;menu.motionStart=menu.millis()-240;menu.dirty=true;menu.draw();if(SDL_SaveBMP(canvas,(previews/"20-abertura-centro.bmp").c_str())!=0)return 1;menu.endMotion();menu.screen=0;menu.dashIndex=1;menu.dirty=true;menu.draw();menu.dashActivate();menu.motionStart=menu.millis()-365;menu.dirty=true;menu.draw();if(SDL_SaveBMP(canvas,(previews/"20c-abertura-final.bmp").c_str())!=0)return 1;menu.endMotion();menu.windowed=true;
    menu.appEditing=true;menu.appStage=0;menu.appText="Meu aplicativo";menu.usingPad=true;if(!save("19-teclado",6))return 1;menu.appEditing=false;menu.usingPad=false;
 

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Only this read-only query is permitted in the build fixture.
+[ "$#" -eq 1 ] && [ "$1" = "--query" ] || exit 1
+printf 'DP-1 connected primary 1280x720+0+0\n   1280x720 60.00*+\n   1920x1080 60.00\n   1024x768 60.00\n'
