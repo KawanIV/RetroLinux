@@ -14,6 +14,7 @@ def command(*args, timeout=4):
     except subprocess.TimeoutExpired: raise RuntimeError("Tempo limite excedido")
 def script(n): return runpy.run_path(str(HERE/n),run_name="native_backend")
 def row(key,label,value="",desc="",kind=""):
+    if not kind and key in {"game-performance","game-resolution","resume","theme","ui-mode","boot","sounds","slides","notifications","quick","volume","interval","performance","menu-renderer","game-display","game-mode","controller-mode","mute","wifi","power","joy","ra","hardcore","auto","NES","MegaDrive","SNES","PS1","N64","MasterSystem","Saturn"}:kind="choice"
     print("\t".join(str(x).replace("\t"," ").replace("\n"," ") for x in (key,label,value,desc,kind)))
 def choice(path,options,default):
     old=p.read(path,default); return options[(options.index(old)+1)%len(options)] if old in options else options[0]
@@ -37,28 +38,53 @@ def resolution():
                     if "*" in l: current=a[0]
             return name, current, modes
     raise RuntimeError("Nenhuma tela conectada")
+def options(page,k):
+    # Values are allowlisted and applied only after an explicit selection.
+    toggles=("resume","boot","sounds","slides","notifications","quick","mute","wifi","power","joy","ra","hardcore","auto","game-mode")
+    if page.startswith("game:"):
+        return ([("inherit","Usar configuração global"),*perf.MODES.items()] if k=="game-performance" else list(perf.DISPLAY_MODES.items()) if k=="game-resolution" else [])
+    if page=="retrolinux-emulators":
+        m=script(page)
+        if k in m["SYSTEMS"]:return [(c,l) for c,l in m["SYSTEMS"][k][1] if m["core_path"](c).is_file()]
+    if k=="performance":return list(perf.MODES.items())
+    if k=="menu-renderer":return [("software","Software (compatibilidade)"),("hardware","Acelerado")]
+    if k=="controller-mode":return [("auto","Detectar automaticamente"),("generic","USB genérico – eixos 0/1 (experimental)") ]
+    if k=="game-display":return [("original","Proporção original"),("fit","Ajustar ao monitor"),("integer","Escala inteira"),("stretch","Preencher (deforma)")]
+    if k=="theme":return [("horizonte","Horizonte"),("classic","Clássico")]
+    if k=="ui-mode":return [("auto","Automático"),("full","Completo"),("light","Leve"),("max","Máximo desempenho")]
+    if k=="volume":return [(str(i),str(i)+"%") for i in range(0,101,10)]
+    if k=="interval":return [(str(i),str(i)+" segundos") for i in range(3,16)]
+    if k in toggles:return [("true","Ativado"),("false","Desativado")]
+    return []
+def select_rows(page,k):
+    for val,label in options(page,k):
+        row("option:"+val,label,"","Confirmar esta opção.","option")
+
 def rows(page):
-    if page=="arandr":
+    if page.startswith("game:"):
+        g=perf.game_options(page[5:]);row("game-performance","Desempenho",g.get("performance","inherit"),"Perfil exclusivo deste jogo.");row("game-resolution","Resolução",g.get("display","inherit"),"Escala exclusiva deste jogo.")
+    elif page=="arandr":
         name,current,modes=resolution()
         row("confirm","Manter resolução",current,"Confirma a alteração antes do retorno automático em 15 segundos.")
         for m in modes: row("mode:"+m,m,"Atual" if m==current else "Selecionar", "Tela "+name+" • confirmação automática de segurança.")
     elif page=="retrolinux-emulators":
         m=script(page); choices=m["read_choices"](m["config_path"]())
-        for key,(label,cores) in m["SYSTEMS"].items(): row(key,label,dict(cores)[choices[key]],"Enter / A alterna os núcleos instalados para este console.")
+        for key,(label,cores) in m["SYSTEMS"].items(): row(key,label,dict(cores)[choices[key]],"Selecione o núcleo desejado na lista.")
+        for label in ("PS2 — PCSX2","PS3 — RPCS3","Xbox 360 — Xenia"):row("",label,"Emulador independente","Hardware compatível e configuração inicial necessários.")
     elif page=="retrolinux-resume":
         _,c=cfg(); row("resume","Retomar automaticamente","Ativado" if c.get("savestate_auto_save")=="true" and c.get("savestate_auto_load")=="true" else "Desativado","Salva e restaura o estado ao sair normalmente; depende do núcleo.")
     elif page=="retrolinux-personalizar":
         row("theme","Tema",p.read(BASE/"theme","horizonte"),"Alterar entre Horizonte e clássico.")
         row("ui-mode","Animações",p.read(BASE/"ui-mode","auto"),"Alterna automático, completo, leve e máximo desempenho.")
         opts=dict(x.split(maxsplit=1) for x in p.read(p.profile()/"ui.conf").splitlines() if len(x.split(maxsplit=1))==2)
-        for k,l,d in [("boot","Animação inicial","1"),("sounds","Sons","1"),("slides","Imagens automáticas","1"),("notifications","Notificações","1"),("quick","Menu rápido (F9 / Start + Select)","0"),("volume","Volume do menu","70"),("interval","Intervalo de imagens","6")]:
+        for k,l,d in [("boot","Animação inicial","1"),("sounds","Sons","1"),("slides","Imagens automáticas","1"),("notifications","Notificações","1"),("quick","Menu rápido (F10 / Start + Select)","0"),("volume","Volume do menu","70"),("interval","Intervalo de imagens","6")]:
             v=opts.get(k,d);row(k,l,("Ativado" if v=="1" else "Desativado") if k not in ("volume","interval") else v,"Personalização por perfil.")
     elif page=="retrolinux-performance":
         row("performance","Modo dos jogos",perf.MODES[perf.selected()],"O modo legado desativa efeitos custosos apenas na execução.")
         row("menu-renderer","Renderizador do menu",p.read(BASE/"menu-renderer","software"),"A mudança será aplicada ao reiniciar a sessão.")
-        row("bench","Benchmark","Executar","Mede CPU, memória, disco e interface.","launch")
+        row("game-display","Resolução dos jogos",p.read(BASE/"game-display","original"),"Escolha como a imagem é escalada na resolução do monitor.");row("game-mode","GameMode",p.read(BASE/"game-mode","false"),"Prioriza jogos temporariamente, sem overclock.");row("bench","Benchmark","Executar","Mede CPU, memória, disco e interface.","launch");row("calibrate","Recalibrar hardware","Executar","Reavalia recursos disponíveis e restaura modo automático.");row("browser-update","Atualizar navegadores","Abrir","Atualiza Firefox e WebKit após instalação.","launch");row("system-update","Atualizar sistema","Abrir","Atualiza pacotes Debian após instalação.","launch");row("steam-install","Steam","Instalar / abrir","Instalação opcional; exige hardware compatível.","launch")
     elif page=="pavucontrol":
-        row("volume","Volume",command("pactl","get-sink-volume","@DEFAULT_SINK@").split("/")[1].strip(),"A aumenta em 5%; esquerda diminui.")
+        row("volume","Volume",command("pactl","get-sink-volume","@DEFAULT_SINK@").split("/")[1].strip(),"Escolha o volume desejado na lista.")
         row("mute","Silenciar",command("pactl","get-sink-mute","@DEFAULT_SINK@").split(":")[-1].strip(),"Alternar som.")
         for l in command("pactl","list","short","sinks").splitlines():
             a=l.split()
@@ -79,7 +105,7 @@ def rows(page):
             if len(a)==3: row("bt:"+a[1],a[2],"Conectar","Emparelhar/dispositivo conhecido.")
     elif page=="retrolinux-emulators --menu":
         _,c=cfg()
-        row("joy","Autoconfiguração",c.get("input_autodetect_enable","true"),"Detecta controles automaticamente.")
+        row("controller-mode","Perfil do controle",p.read(BASE/"controller-mode","auto"),"Tente USB genérico se a autoconfiguração falhar.");row("joy","Autoconfiguração",c.get("input_autodetect_enable","true"),"Detecta controles automaticamente.")
         for dev in sorted(Path("/dev/input").glob("js*")): row("",str(dev),"Detectado","Controle conectado.")
         row("retroarch","Mapeamento avançado","Abrir RetroArch","Configuração de botões do emulador.","launch")
     elif page=="retrolinux-achievements":
@@ -110,7 +136,11 @@ def rows(page):
         row("install","Instalar no computador","Abrir instalador","O instalador solicita confirmação antes de alterar discos.","launch")
     else: row("","Configuração indisponível","","Nenhuma alteração foi realizada.")
 def act(page,k,v):
-    if page=="arandr" and k.startswith("mode:"):
+    opts=options(page,k)
+    if opts and v not in dict(opts):raise RuntimeError("Escolha uma opção válida.")
+    if page.startswith("game:") and k in ("game-performance","game-resolution"):
+        perf.save_game_option(page[5:],"performance" if k=="game-performance" else "display",v)
+    elif page=="arandr" and k.startswith("mode:"):
         name,old,modes=resolution(); mode=k[5:]
         if mode not in modes: raise RuntimeError("Resolução inválida")
         # External independent rollback; keep only after user confirms.
@@ -122,28 +152,30 @@ def act(page,k,v):
         m=script(page); path=m["config_path"](); choices=m["read_choices"](path)
         opts=[c for c in m["allowed"](k) if m["core_path"](c).is_file()]
         if not opts: raise RuntimeError("Nenhum núcleo instalado")
-        choices[k]=opts[(opts.index(choices[k])+1)%len(opts)] if choices[k] in opts else opts[0];m["save_choices"](path,choices)
+        choices[k]=v;m["save_choices"](path,choices)
     elif page=="retrolinux-resume":
-        m=script(page);path=p.retroarch_config();m["save"](path,not m["enabled"](path.read_text()))
+        m=script(page);path=p.retroarch_config();m["save"](path,v=="true")
+    elif page=="retrolinux-performance" and k=="calibrate":
+        p.atomic(BASE/"performance","auto\n");p.atomic(BASE/"menu-renderer","software\n");row("","Modo recomendado",perf.effective("auto"),"Recalibrado com opções compatíveis.")
     elif page=="retrolinux-performance" and k!="bench":
         opts=("auto","legacy","balanced","quality","custom") if k=="performance" else ("software","hardware")
-        p.atomic(BASE/k,choice(BASE/k,opts,opts[0])+"\n")
+        p.atomic(BASE/k,v+"\n")
     elif page=="retrolinux-personalizar":
         if k in ("theme","ui-mode"):
             opts=("horizonte","classic") if k=="theme" else ("auto","full","light","max")
-            p.atomic(BASE/k,choice(BASE/k,opts,opts[0])+"\n")
+            p.atomic(BASE/k,v+"\n")
         else:
             path=p.profile()/"ui.conf";d=dict(x.split(maxsplit=1) for x in p.read(path).splitlines() if len(x.split(maxsplit=1))==2)
             if k in ("volume","interval"):
-                a=int(d.get(k,"70" if k=="volume" else "6"));d[k]=str((a+10)%110 if k=="volume" else 3+(a-3+1)%13)
-            else:d[k]="0" if d.get(k,"0" if k=="quick" else "1")=="1" else "1"
+                d[k]=v
+            else:d[k]="1" if v=="true" else "0"
             p.atomic(path,"".join(f"{a} {b}\n" for a,b in d.items()))
     elif page=="pavucontrol":
-        if k=="volume":command("pactl","set-sink-volume","@DEFAULT_SINK@","-5%" if v=="left" else "+5%")
-        elif k=="mute":command("pactl","set-sink-mute","@DEFAULT_SINK@","toggle")
+        if k=="volume":command("pactl","set-sink-volume","@DEFAULT_SINK@",v+"%")
+        elif k=="mute":command("pactl","set-sink-mute","@DEFAULT_SINK@","1" if v=="true" else "0")
         elif k.startswith("sink:"):command("pactl","set-default-sink",k[5:])
     elif page=="nm-connection-editor":
-        if k=="wifi":command("nmcli","radio","wifi","off" if command("nmcli","radio","wifi")=="enabled" else "on")
+        if k=="wifi":command("nmcli","radio","wifi","on" if v=="true" else "off")
         elif k=="refresh":command("nmcli","device","wifi","rescan")
         elif k.startswith("wifi:"):
             args=["nmcli","device","wifi","connect",k[5:]]
@@ -152,14 +184,15 @@ def act(page,k,v):
                 if r.returncode:raise RuntimeError("Falha ao conectar. Verifique a rede e a senha.")
             else:command(*args,timeout=15)
     elif page=="blueman-manager":
-        if k=="power":command("bluetoothctl","power","off" if "Powered: yes" in command("bluetoothctl","show") else "on")
+        if k=="power":command("bluetoothctl","power","on" if v=="true" else "off")
         elif k=="scan":command("bluetoothctl","--timeout","5","scan","on",timeout=8)
         elif k.startswith("bt:"):
             mac=k[3:]
             if not re.fullmatch(r'[0-9A-Fa-f:]{17}',mac):raise RuntimeError("Dispositivo inválido")
             command("bluetoothctl","connect",mac,timeout=12)
+    elif page=="retrolinux-emulators --menu" and k=="controller-mode":p.atomic(BASE/k,v+"\n")
     elif page=="retrolinux-emulators --menu" and k=="joy":
-        _,c=cfg();setcfg("input_autodetect_enable","false" if c.get("input_autodetect_enable")=="true" else "true")
+        _,c=cfg();setcfg("input_autodetect_enable",v)
     elif page=="retrolinux-achievements":
         m=script("retrolinux-achievements");path=p.retroarch_config();old=p.read(path);c=m["read_settings"](old)
         enabled=c.get("cheevos_enable")=="true";hardcore=c.get("cheevos_hardcore_mode_enable")=="true"
@@ -170,14 +203,14 @@ def act(page,k,v):
         elif k=="password":
             updates=m["changes"](c,enabled,username,v,hardcore,notifications)
         else:
-            updates=m["changes"](c,not enabled if k=="ra" else enabled,username,"",not hardcore if k=="hardcore" else hardcore,notifications)
+            updates=m["changes"](c,v=="true" if k=="ra" else enabled,username,"",v=="true" if k=="hardcore" else hardcore,notifications)
         m["write_private"](path,m["update_settings"](old,updates))
     elif k=="bench" and page in ("retrolinux-performance","retrolinux-diagnostics"):
         m=script("retrolinux-benchmark");result=m["run"](True);m["record"](result)
         for key,value in result.items():
             if isinstance(value,(str,int,float)) and key not in ("boot","swap"):row("",key,value,"Resultado do benchmark")
     elif page=="retrolinux-art":
-        if k=="auto":p.atomic(BASE/"art-auto","false\n" if p.read(BASE/"art-auto")=="true" else "true\n")
+        if k=="auto":p.atomic(BASE/"art-auto",v+"\n")
         elif k=="art":
             # Offload potentially lengthy network scan to a dedicated background process.
             subprocess.Popen([sys.executable,str(HERE/"retrolinux-art"),"--all"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
@@ -192,7 +225,7 @@ def act(page,k,v):
         fn=dest/("RetroLinux-diagnostico-"+time.strftime("%Y%m%d-%H%M%S")+".zip")
         import retrolinux_log as log
         try: summary=script("retrolinux-diagnostics")["summary"]()
-        except Exception: summary="RetroLinux R11.3 — diagnóstico"
+        except Exception: summary="RetroLinux R11.4 — diagnóstico"
         log.export(fn,summary)
         row("", "Exportado", str(fn), "Arquivo de diagnóstico.")
 if __name__=="__main__":
@@ -203,6 +236,8 @@ if __name__=="__main__":
             if not Path(sys.argv[4]).exists() and sys.argv[3]:command("xrandr","--output",sys.argv[2],"--mode",sys.argv[3])
         else:
             page=sys.argv[2]
-            if sys.argv[1]=="act":act(page,sys.argv[3],sys.stdin.read(512))
-            rows(page)
+            if sys.argv[1]=="act" and sys.argv[3].startswith("@choices:"):select_rows(page,sys.argv[3][9:])
+            else:
+                if sys.argv[1]=="act":act(page,sys.argv[3],sys.stdin.read(512))
+                rows(page)
     except Exception as exc:row("", "Não foi possível concluir", "", str(exc))

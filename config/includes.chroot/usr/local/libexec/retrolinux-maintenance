@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+[ "$(id -u)" = 0 ] || exit 1
+[ "$#" = 1 ] || exit 2
+[ ! -e /run/live/medium/live/filesystem.squashfs ] || { echo 'Instale o RetroLinux antes de atualizar.'; exit 1; }
+export DEBIAN_FRONTEND=noninteractive
+case "$1" in
+ browser) apt-get update; apt-get -y --no-remove install --only-upgrade firefox-esr firefox-esr-l10n-pt-br gir1.2-webkit2-4.1;;
+ system) apt-get update; apt-get -y --no-remove upgrade;;
+ steam) dpkg --add-architecture i386; apt-get update; apt-get -y --no-remove install steam-installer;;
+ *) exit 2;;
+esac

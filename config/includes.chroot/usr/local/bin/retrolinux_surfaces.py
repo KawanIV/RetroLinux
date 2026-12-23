@@ -4,11 +4,12 @@ No screenshot mockups: the DrawingArea and the offscreen export call the same fu
 from pathlib import Path
 import math
 import retrolinux_profiles as p
+import retrolinux_avatar16 as pixelart
 
 PALETTE={"bg":0xf5f6fa,"panel":0xe1e4eb,"white":0xffffff,"text":0x1c2023,"muted":0x525860,
          "green":0x387900,"lime":0x84cc00,"edge":0xbec3cc,"dark":0x192d23,"disabled":0x8b929a}
 LOGO=Path(__file__).resolve().parents[2]/"share/retrolinux/logo.png"
-AVATAR_COUNT=(3,6,6,8,6,5,5,5,4,6,8,4)
+AVATAR_COUNT=pixelart.COUNTS
 GUIDE_SIZE=(760,514)
 ACTIONS=(
  ("continue","Continuar jogando","play"),("save","Salvar estado","save"),("load","Carregar estado","load"),
@@ -51,38 +52,19 @@ def brand(c,x,y,size=32):
     text(c,"Retro",x+size+8,y+size*.70,21,"text",True)
     text(c,"Linux",x+size+63,y+size*.70,21,"green",True)
 def avatar_values(pid=None):
-    a=[0]*12
-    for i,s in enumerate(p.read(p.profile(pid)/"avatar-v2").split()[:12]):
-        try:a[i]=max(0,min(AVATAR_COUNT[i]-1,int(s)))
-        except ValueError:pass
-    return a
+    return pixelart.values(pid)
 def draw_avatar(c,a,x,y,w,h):
-    # Same 12 fields, palette and silhouette geometry as SDL smoothAvatar.
-    skins=(0xf6d3b4,0xe8b18c,0xc8916d,0xad7151,0x805139,0x56372f)
-    hair=(0x382b27,0x231f20,0x74503b,0xc08e50,0xac4f32,0xe2d5bc,0x65666c,0x294d5c)
-    clothes=(0x397b62,0x376c9e,0x884d7c,0xd79548,0x484b58,0xb34e4d,0x819a38,0x80b7bc)
-    sk,ha,cl=skins[a[2]],hair[a[3]],clothes[a[10]]
-    c.save();c.translate(x+w/2,y+h*.4);scale=min(w,h)/300;c.scale(scale,scale)
-    def e(x,y,rx,ry,color):ellipse(c,x,y,rx,ry,color)
-    e(0,140,98,10,0xc3cbc9);e(0,104,75+a[11]*5,54,cl);e(0,77,25,28,shade(sk,90))
-    if a[0]==1 or a[3]%3==2:e(-42,8,28,68,ha);e(42,8,28,68,ha)
-    fw=53+a[1]*3
-    e(-fw,7,11,17,sk);e(fw,7,11,17,sk);e(0,0,fw,67,sk);e(-fw/2,9,10,6,shade(sk,96));e(fw/2,9,10,6,shade(sk,96))
-    if a[3]!=7:
-        e(0,-52,fw+3,26,ha);e(-fw+12,-35,18,30,ha)
-        if a[3]%2==0:e(24,-39,31,15,ha)
-        else:e(-12,-43,35,18,ha)
-    ey=-10+a[4]*2
-    for sign in (-1,1):
-        e(sign*24,ey,11,7+a[4]%3,0xfaf7f1);e(sign*24,ey,5,7,0x30343a);e(sign*23,ey-2,2,2,"white");e(sign*24,ey-16,12,2,ha)
-    e(0,11,5+a[5],8,shade(sk,90));e(0,31,13+a[6]*2,3+a[6]%3,0xa65d55)
-    if a[6]%2==0:e(0,29,10+a[6],2,0xf9e4d6)
-    if a[7]:e(0,48,24+a[7]*3,13,ha)
-    if a[8]:
-        for sign in (-1,1):stroke(c,sign*24-17,ey-12,34,24,0x414950,3)
-        line(c,-7,ey,7,ey,0x30343a)
-    if a[9]:e(0,107,12+a[9]*3,8,0xe0ded0)
-    c.restore()
+    import cairo
+    raw=bytearray(pixelart.bgra(a));sprite=cairo.ImageSurface.create_for_data(raw,cairo.FORMAT_ARGB32,64,64,64*4)
+    portrait=min(w,h)<=64
+    size=min(w,h)
+    if size>=128 and not portrait:size=int(size)//64*64
+    c.save();c.translate(x+(w-size)/2,y+(h-size)/2);c.rectangle(0,0,size,size);c.clip()
+    if portrait:
+        c.scale(size/34,size/34);c.set_source_surface(sprite,-15,-3)
+    else:
+        c.scale(size/64,size/64);c.set_source_surface(sprite,0,0)
+    c.get_source().set_filter(cairo.FILTER_NEAREST);c.paint();c.restore()
 def avatar_png(pid=None,size=128,values=None):
     import cairo,io
     im=cairo.ImageSurface(cairo.FORMAT_ARGB32,size,size);draw_avatar(cairo.Context(im),avatar_values(pid) if values is None else values,0,0,size,size)
@@ -127,7 +109,7 @@ def draw_guide(c,tab="game",selected=0,hardcore=False,name="Jogador",avatar=None
     for i,(key,label) in enumerate((("game","Jogo"),("profile","Perfil"))):
         y=99+i*49;rect(c,18,y,174,43,"green" if tab==key else "white")
         text(c,label,33,y+28,19,"white" if tab==key else "text",True)
-    draw_avatar(c,avatar or [0]*12,27,215,156,156)
+    draw_avatar(c,avatar or [0]*len(AVATAR_COUNT),27,215,156,156)
     text(c,name,29,395,18,"text",True,158)
     text(c,"Perfil ativo",29,417,15,"muted",False,158)
     for i,(key,label,glyph) in enumerate(rows(tab)):
@@ -146,7 +128,7 @@ def draw_guide(c,tab="game",selected=0,hardcore=False,name="Jogador",avatar=None
     ellipse(c,184,H-24,12,12,0xa23e37);text(c,"B",179,H-19,15,"white",True)
     text(c,"Voltar",203,H-18,16)
     text(c,"← →  Jogo / Perfil",330,H-18,15,"muted")
-    text(c,"F9 / Start + Select",550,H-18,15,"muted",False,198)
+    text(c,"F10 / Start + Select",550,H-18,15,"muted",False,198)
     stroke(c,0,0,W,H,"edge")
 # Top bar used by PCManFM, Firefox and the native WebKit app.
 TOOLBAR_H=62
@@ -154,6 +136,8 @@ def toolbar_layout(mode,width):
     buttons=([("return","‹  Voltar ao menu",174)] if mode!="webkit" else [("return","‹  Menu",110)])
     right=( [("games","Jogos",98),("downloads","Downloads",132),("archives","Abrir compactado",183)] if mode=="files" else
            [("downloads","Downloads",132),("close","Fechar navegador",174)] if mode=="browser" else
+           [("downloads","Downloads",132),("close","Fechar app",140)] if mode=="webapp" else
+           [("downloads","Downloads",132)] if mode=="webapp-lite" else
            [("back","‹ Anterior",104),("forward","Próxima ›",104),("reload","Atualizar",105),("downloads","Downloads",130)])
     # Fit narrow monitors: preserve every action, shrink labels with available width.
     if width<720:

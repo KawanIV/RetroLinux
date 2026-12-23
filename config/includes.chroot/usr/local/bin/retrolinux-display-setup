@@ -1,0 +1,4 @@
+#!/bin/sh
+# Executed by LightDM as soon as X11 is available; never fail login.
+timeout 2s xsetroot -solid '#f5f6f2' >/dev/null 2>&1 || true
+exit 0

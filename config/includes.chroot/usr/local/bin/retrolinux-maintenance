@@ -1,0 +1,35 @@
+#!/usr/bin/python3
+import sys,subprocess,threading
+from pathlib import Path
+import gi
+gi.require_version("Gtk","3.0")
+from gi.repository import Gtk,GLib
+from retrolinux_ui import style,decorate_dialog
+style()
+mode=sys.argv[1] if len(sys.argv)==2 else ""
+labels={"browser":"Atualizar navegador e WebKit","system":"Atualizar sistema","steam":"Instalar Steam"}
+if mode not in labels:sys.exit(2)
+d=Gtk.Dialog(title=labels[mode]);decorate_dialog(d,labels[mode]);d.set_default_size(720,440);d.add_buttons("Cancelar",Gtk.ResponseType.CANCEL,"Confirmar",Gtk.ResponseType.OK)
+box=d.get_content_area();box.set_border_width(16)
+box.add(Gtk.Label(label="Utiliza repositórios Debian assinados. Requer conexão, espaço livre e autorização administrativa.",wrap=True))
+d.show_all()
+if d.run()!=Gtk.ResponseType.OK:d.destroy();sys.exit(0)
+d.destroy()
+w=Gtk.Window(title=labels[mode]);w.set_default_size(720,440);b=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8);w.add(b)
+text=Gtk.TextView(editable=False,monospace=True);sc=Gtk.ScrolledWindow();sc.add(text);b.pack_start(sc,True,True,0)
+button=Gtk.Button(label="Voltar");button.set_sensitive(False);b.pack_start(button,False,False,0);button.connect("clicked",lambda *_:Gtk.main_quit())
+busy=[True];w.connect("delete-event",lambda *_:busy[0])
+def line(x):
+    buf=text.get_buffer();buf.insert(buf.get_end_iter(),x)
+    if buf.get_char_count()>100000:buf.delete(buf.get_start_iter(),buf.get_iter_at_offset(buf.get_char_count()-90000))
+    text.scroll_to_iter(buf.get_end_iter(),0,False,0,0);return False
+def worker():
+    try:
+        p=subprocess.Popen(["pkexec","/usr/local/libexec/retrolinux-maintenance",mode],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+        for l in p.stdout:GLib.idle_add(line,l)
+        rc=p.wait()
+    except OSError as e:GLib.idle_add(line,str(e));rc=1
+    GLib.idle_add(done,rc)
+def done(rc):
+    busy[0]=False;line("\nConcluído. Reinicie se necessário.\n" if rc==0 else "\nFalha ou cancelamento. Consulte a saída acima.\n");button.set_sensitive(True);return False
+w.show_all();threading.Thread(target=worker,daemon=True).start();Gtk.main()

@@ -39,7 +39,7 @@ def brand():
     try:logo=Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(file),32,32,True))
     except Exception:logo=Gtk.Image.new_from_icon_name("applications-games-symbolic",Gtk.IconSize.DIALOG)
     row.pack_start(logo,False,False,0)
-    label=Gtk.Label();label.set_markup('<b><i>Retro<span foreground="#377900">Linux</span></i></b> <small>R11.3</small>')
+    label=Gtk.Label();label.set_markup('<b><i>Retro<span foreground="#377900">Linux</span></i></b> <small>R11.4</small>')
     row.pack_start(label,False,False,0)
     return row
 

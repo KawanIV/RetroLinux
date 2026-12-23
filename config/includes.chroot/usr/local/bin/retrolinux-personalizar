@@ -6,7 +6,7 @@ from gi.repository import Gtk
 import retrolinux_ui as ui
 import retrolinux_profiles as p
 ui.style()
-d=Gtk.Dialog(title="Interface e personalização — RetroLinux R11.3")
+d=Gtk.Dialog(title="Interface e personalização — RetroLinux R11.4")
 from retrolinux_ui import decorate_dialog
 decorate_dialog(d,"Interface e personalização")
 d.set_default_size(560,440);d.set_position(Gtk.WindowPosition.CENTER)
@@ -17,11 +17,11 @@ def combo(row,label,options,current):
     c=Gtk.ComboBoxText()
     for k,v in options:c.append(k,v)
     c.set_active_id(current);grid.attach(c,1,row,1,1);return c
-theme=combo(0,"Tema",[("horizonte","RetroLinux R11.3"),("classic","Clássico")],p.read(p.base()/"theme","horizonte"))
+theme=combo(0,"Tema",[("horizonte","RetroLinux R11.4"),("classic","Clássico")],p.read(p.base()/"theme","horizonte"))
 mode=combo(1,"Modo da interface",[("auto","Automático"),("full","Completo (até 60 FPS)"),("light","Leve (até 40 FPS)"),("max","Desempenho máximo")],p.read(p.base()/"ui-mode","auto"))
 prefs=ui.preferences()
 checks={}
-for row,k,label in [(2,"boot","Animação de inicialização"),(3,"slides","Slideshow automático"),(5,"sounds","Sons da interface"),(7,"notifications","Notificações"),(8,"quick","Menu rápido experimental (F9 / Start + Select)")]:
+for row,k,label in [(2,"boot","Animação de inicialização"),(3,"slides","Slideshow automático"),(5,"sounds","Sons da interface"),(7,"notifications","Notificações"),(8,"quick","Menu rápido experimental (F10 / Start + Select)")]:
     c=Gtk.CheckButton(label=label);c.set_active(prefs[k]=="1");grid.attach(c,0,row,2,1);checks[k]=c
 interval=Gtk.SpinButton.new_with_range(3,15,1);interval.set_value(int(prefs["interval"]))
 grid.attach(Gtk.Label(label="Segundos por imagem",xalign=0),0,4,1,1);grid.attach(interval,1,4,1,1)

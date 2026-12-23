@@ -31,7 +31,7 @@ class R103(unittest.TestCase):
     def test_profile_override_opt_in(self):
         with tempfile.TemporaryDirectory() as t,patch.dict(os.environ,{"HOME":t}):
             args=["retroarch","--config","/tmp/a","-L","core","game"]
-            auto=perf.LaunchProfile("SNES");self.assertEqual(auto.prepare(args),args)
+            auto=perf.LaunchProfile("SNES");self.assertIn("--appendconfig",auto.prepare(args));auto.close()
             profiles.atomic(profiles.base()/"performance","legacy\n")
             p=perf.LaunchProfile("SNES")
             new=p.prepare(args);self.assertIn("--appendconfig",new)

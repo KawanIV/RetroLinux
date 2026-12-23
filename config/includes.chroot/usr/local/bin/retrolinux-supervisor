@@ -130,7 +130,7 @@ def run(menu):
         rd,wr=os.pipe2(os.O_NONBLOCK|os.O_CLOEXEC)
         env=os.environ.copy(); env["RETROLINUX_DIAG_FD"]=str(wr)
         if not safe:
-            env["RETROLINUX_WINDOW_MODE"]="borderless" if failures%2 else "legacy"
+            env["RETROLINUX_WINDOW_MODE"]="legacy" if failures%2 else "borderless"
         if safe:
             env["RETROLINUX_FORCE_CLASSIC"]="1"
             env["RETROLINUX_WINDOW_MODE"]="legacy"
@@ -178,6 +178,8 @@ def run(menu):
                         try: ms=int(parts[2])
                         except ValueError: continue
                         key=parts[1]; arr=timings.setdefault(key,collections.deque(maxlen=200));arr.append(ms)
+                        if mode=="boot" and key.startswith("boot_"):
+                            last=time.monotonic();last_action=key
                         if ms>=100 or key.startswith("boot"):
                             diag.log("interface","operacao",action=key,ms=ms)
                     if len(buf)>16384: buf=b""
@@ -197,7 +199,7 @@ def run(menu):
             if now-last>=threshold and not warned:
                 warned=True;diag.log("falhas","menu_sem_resposta",True,seconds=round(now-last),mode=mode,action=last_action)
             # Recover earlier only for an observed startup stall; no game exists yet.
-            if mode=="boot" and now-start>=25 and len(descendants(proc.pid))==1:
+            if mode=="boot" and (now-last>=60 or now-start>=180) and len(descendants(proc.pid))==1:
                 diag.log("falhas","boot_timeout_r11",True,seconds=round(now-start),action=last_action)
                 proc.terminate()
                 try:proc.wait(timeout=4)

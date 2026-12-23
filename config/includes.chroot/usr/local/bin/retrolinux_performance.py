@@ -2,9 +2,24 @@
 import os
 from pathlib import Path
 import tempfile
+import json
+import hashlib
 import retrolinux_profiles as profiles
 
 MODES={"auto":"Automático","legacy":"Hardware antigo","balanced":"Equilibrado","quality":"Alta performance","custom":"Personalizado"}
+DISPLAY_MODES={"inherit":"Usar configuração global","original":"Proporção original","fit":"Ajustar ao monitor","integer":"Escala inteira","stretch":"Preencher (deforma)"}
+def game_path(key):
+    return profiles.profile()/"game-options"/(hashlib.sha256(key.encode()).hexdigest()+".json")
+def game_options(key):
+    try:
+        data=json.loads(game_path(key).read_text())
+        return data if isinstance(data,dict) else {}
+    except (OSError,ValueError):return {}
+def save_game_option(key,option,value):
+    allowed={"performance": {"inherit",*MODES},"display":set(DISPLAY_MODES)}
+    if option not in allowed or value not in allowed[option]:raise ValueError("Opção inválida")
+    data=game_options(key);data[option]=value;profiles.atomic(game_path(key),json.dumps(data)+"\n")
+
 def selected():
     mode=profiles.read(profiles.base()/"performance","auto")
     return mode if mode in MODES else "auto"
@@ -17,7 +32,14 @@ def memory_mib():
 def effective(mode=None):
     mode=mode or selected()
     if mode=="auto":
-        return "legacy" if (os.cpu_count() or 1)<=2 or 0<memory_mib()<=1536 else "balanced"
+        if (os.cpu_count() or 1)<=2 or 0<memory_mib()<=1536:return "legacy"
+        try:
+            with (profiles.base()/"benchmarks.jsonl").open("rb") as f:
+                f.seek(max(0,f.seek(0,2)-262144));lines=f.read().splitlines()
+            last=json.loads(lines[-1])
+            if last.get("ram_mib")==memory_mib() and last.get("logical_cpus")==os.cpu_count() and last.get("ui_animation_p95_ms",0)>25:return "legacy"
+        except (OSError,ValueError,IndexError,TypeError):pass
+        return "balanced"
     return mode
 
 def tuning(mode,system):
@@ -28,9 +50,34 @@ def tuning(mode,system):
                 "video_frame_delay":"0","video_hard_sync":"false"}
     return {}
 
+def launch_tuning(system, game=None):
+    # The default RetroArch f key toggles fullscreen; F9 mutes audio.
+    # Keep gaming controls free of these shortcuts, even on migrated profiles.
+    out={"video_fullscreen_x":"0","video_fullscreen_y":"0","input_toggle_fullscreen":"nul","input_mute_toggle":"nul",
+         "input_toggle_fast_forward":"nul","input_hold_fast_forward":"nul",
+         "input_netplay_flip_players":"nul"}
+    if system=="N64":
+        out.update({"input_player1_l_x_minus":"left","input_player1_l_x_plus":"right",
+                    "input_player1_l_y_minus":"up","input_player1_l_y_plus":"down",
+                    "input_player1_up":"nul","input_player1_down":"nul",
+                    "input_player1_left":"nul","input_player1_right":"nul"})
+    if profiles.read(profiles.base()/"controller-mode","auto")=="generic":
+        out.update({"input_player1_joypad_index":"0","input_player1_a_btn":"1","input_player1_b_btn":"0","input_player1_x_btn":"3","input_player1_y_btn":"2","input_player1_l_btn":"4","input_player1_r_btn":"5","input_player1_select_btn":"6","input_player1_start_btn":"7","input_player1_l_x_minus_axis":"-0","input_player1_l_x_plus_axis":"+0","input_player1_l_y_minus_axis":"-1","input_player1_l_y_plus_axis":"+1"})
+    mode=game_options(profiles.key(system,game)).get("display","inherit") if game else "inherit"
+    if mode=="inherit":mode=profiles.read(profiles.base()/"game-display","original")
+    if mode=="fit":
+        out.update({"video_force_aspect":"true","aspect_ratio_index":"22","video_scale_integer":"false"})
+    elif mode=="stretch":
+        out.update({"video_force_aspect":"false","video_scale_integer":"false"})
+    elif mode=="integer":
+        out.update({"video_force_aspect":"true","video_scale_integer":"true"})
+    return out
+
 class LaunchProfile:
-    def __init__(self,system):
-        self.mode=effective();self.values=tuning(self.mode,system) if selected()=="legacy" else {};self.tmp=None
+    def __init__(self,system,game=None):
+        requested=game_options(profiles.key(system,game)).get("performance","inherit") if game else "inherit"
+        if requested not in MODES:requested=selected()
+        self.mode=effective(requested);self.values=tuning(self.mode,system) if requested in ("auto","legacy") else {};self.values.update(launch_tuning(system,game));self.tmp=None
     def prepare(self,args):
         if not self.values:return args
         # Explicit per-launch override; do not persist preferences applied here.

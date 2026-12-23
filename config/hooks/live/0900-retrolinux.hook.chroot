@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 chmod 755 /usr/local/bin/retrolinux-menu /usr/local/bin/retrolinux-session /usr/local/bin/retrolinux-settings
+chmod 755 /usr/local/bin/retrolinux-display-setup /usr/local/bin/retrolinux-loading
 # Windows/Docker build contexts can mark all copied files executable.
 chmod 644 /etc/systemd/system/lightdm.service.d/90-retrolinux-live.conf \
     /etc/systemd/system/retrolinux-live-login.service

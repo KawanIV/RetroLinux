@@ -5,10 +5,11 @@ CXXFLAGS += -flto
 endif
 SDL_FLAGS := $(shell pkg-config --cflags --libs sdl2 SDL2_ttf SDL2_image 2>/dev/null)
 all: retrolinux-menu
-retrolinux-menu: src/main.cpp src/dashboard.hpp src/telemetry.hpp src/visuals.hpp src/sounds.hpp src/avatars.hpp src/r113.hpp
+retrolinux-menu: src/main.cpp src/dashboard.hpp src/telemetry.hpp src/visuals.hpp src/sounds.hpp src/avatars.hpp src/avatar16.hpp src/avatar16_schema.hpp src/r113.hpp
 	$(CXX) $(CXXFLAGS) $< -o $@ $(SDL_FLAGS)
 test: retrolinux-menu
 	bash tests/test.sh ./retrolinux-menu
+	bash tests/test-boot-handoff.sh ./retrolinux-menu
 	bash tests/test-live-login.sh
 	python3 -B tests/test-app-wrapper.py
 	python3 -B tests/test-emulators.py
@@ -29,9 +30,21 @@ test: retrolinux-menu
 	python3 -B tests/test-r11_2.py
 	python3 -B tests/test-r11_3.py
 	python3 -B tests/test-r11_3_surfaces.py
+	python3 -B tests/test-r11_4.py
+	python3 -B tests/test-webapps.py
+	python3 -B tests/test-avatar16.py
 	bash tests/test-watchdog.sh
 preview: retrolinux-menu
 	SDL_VIDEODRIVER=dummy ./retrolinux-menu --preview dist/preview
 clean:
 	rm -f retrolinux-menu
 .PHONY: all test preview clean
+
+# Same baseline ISA; PGO profiles the real launcher, not the build host CPU.
+pgo:
+	@set -eu; d=$$(mktemp -d); trap 'rm -rf "$$d"' EXIT; \
+	$(CXX) $(CXXFLAGS) -fprofile-generate="$$d" src/main.cpp -o retrolinux-menu $(SDL_FLAGS); \
+	mkdir -p "$$d/home"; HOME="$$d/home" SDL_VIDEODRIVER=dummy ./retrolinux-menu --smoke-test; \
+	HOME="$$d/home" SDL_VIDEODRIVER=dummy ./retrolinux-menu --benchmark > "$$d/training.json"; \
+	$(CXX) $(CXXFLAGS) -fprofile-use="$$d" -fprofile-correction src/main.cpp -o retrolinux-menu $(SDL_FLAGS)
+.PHONY: pgo

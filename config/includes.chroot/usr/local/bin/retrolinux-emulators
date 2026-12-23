@@ -17,6 +17,7 @@ import tempfile
 import subprocess
 import time
 import threading
+import resource
 
 # Primeiro núcleo = padrão (preserva desempenho da R04).
 SYSTEMS = {
@@ -147,7 +148,7 @@ def launch_tracked(system, game):
     except OSError:
         pass
     capture=Capture(cfg,pid,game)
-    performance=LaunchProfile(system)
+    performance=LaunchProfile(system,game)
     cfg_args=performance.prepare(capture.prepare(args))
     diag.log("emuladores","inicio",True,console=system,core=Path(args[-2]).stem,game=Path(game).name,
              auto_save=profiles.settings(cfg).get("savestate_auto_save")=="true",performance=performance.mode,performance_override=bool(performance.values),
@@ -171,7 +172,12 @@ def launch_tracked(system, game):
         detailed=(diag.root()/".detalhado").exists()
         if detailed:cfg_args=cfg_args[:1]+["--verbose"]+cfg_args[1:]
         options={"stdin":subprocess.PIPE} if quick_enabled else {}
-        proc=subprocess.Popen(cfg_args,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,**options)
+        import shutil
+        if profiles.read(profiles.base()/"game-mode","false")=="true" and shutil.which("gamemoderun"):
+            cfg_args=["gamemoderun",*cfg_args]
+        usage_start=resource.getrusage(resource.RUSAGE_CHILDREN)
+        launch_env=os.environ.copy();launch_env.setdefault("MESA_SHADER_CACHE_MAX_SIZE","256M")
+        proc=subprocess.Popen(cfg_args,env=launch_env,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,**options)
         if quick_enabled:
             try:
                 fd=proc.stdin.fileno()
@@ -197,7 +203,8 @@ def launch_tracked(system, game):
         reader=threading.Thread(target=collect,daemon=True);reader.start()
         rc=proc.wait();reader.join(timeout=2)
         result=subprocess.CompletedProcess(cfg_args,rc)
-        diag.log("emuladores","fim",True,console=system,returncode=result.returncode,duration_s=round(time.monotonic()-clock,2))
+        usage=resource.getrusage(resource.RUSAGE_CHILDREN)
+        diag.log("emuladores","fim",True,console=system,returncode=result.returncode,duration_s=round(time.monotonic()-clock,2),cpu_user_s=round(usage.ru_utime-usage_start.ru_utime,2),cpu_system_s=round(usage.ru_stime-usage_start.ru_stime,2),max_rss_kib=usage.ru_maxrss,major_faults=usage.ru_majflt-usage_start.ru_majflt)
         if result.returncode == 0:
             try:
                 state=profiles.latest_state(cfg,game,pid)
@@ -308,6 +315,8 @@ def main():
         launch_menu()
     elif args.launch:
         system, game = args.launch
+        if system in ("PS2","PS3","Xbox360"):
+            os.execvp("retrolinux-modern",["retrolinux-modern",system,game])
         if system not in SYSTEMS:
             parser.error("Console inválido.")
         sys.exit(launch_tracked(system, game))

@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import resource
 from pathlib import Path
 import retrolinux_log as diag
 import retrolinux_profiles as profiles
@@ -35,7 +36,7 @@ def record(result):
 def rate(count,start):return round(count/1048576/max(time.perf_counter()-start,0.000001),2)
 
 def run(disk=False,render=True):
-    data=b"R"* (4*1024*1024);out={"date":datetime.datetime.now().astimezone().isoformat(),"release":"R11.3","cpu":platform.machine(),"logical_cpus":os.cpu_count() or 1,"ram_mib":perf.memory_mib(),"boot":diag.BOOT,"profile":perf.selected()}
+    data=b"R"* (4*1024*1024);out={"date":datetime.datetime.now().astimezone().isoformat(),"release":"R11.4","cpu":platform.machine(),"logical_cpus":os.cpu_count() or 1,"ram_mib":perf.memory_mib(),"boot":diag.BOOT,"profile":perf.selected()}
     t=time.perf_counter()
     count=0
     while time.perf_counter()-t<0.8:
@@ -78,6 +79,20 @@ def run(disk=False,render=True):
             if r.returncode==0:out.update({"ui_"+k:v for k,v in json.loads(r.stdout.strip()).items()})
             else:out["ui_error"]="teste indisponível"
         except (OSError,ValueError,subprocess.SubprocessError):out["ui_error"]="teste indisponível ou timeout"
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith(("MemAvailable:","SwapTotal:","SwapFree:")):
+                k,v=line.split(":",1);out[k.lower()+"_mib"]=int(v.split()[0])//1024
+        for kind in ("cpu","memory","io"):
+            f=Path("/proc/pressure")/kind
+            if f.is_file():out["psi_"+kind]=f.read_text().splitlines()[0]
+        out["benchmark_rss_kib"]=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    except (OSError,ValueError,IndexError):pass
+    previous=next((r for r in reversed(history()) if r.get("cpu_model")==out.get("cpu_model") and r.get("ram_mib")==out.get("ram_mib") and r.get("ui_backend")==out.get("ui_backend")),None)
+    if previous:
+        out["comparison_release"]=previous.get("release","?")
+        for k in ("sha256_mib_s","memory_copy_mib_s","ui_mean_ms","ui_p95_ms","ui_animation_p95_ms"):
+            if isinstance(previous.get(k),(int,float)) and previous[k]>0 and isinstance(out.get(k),(int,float)):out[k+"_delta_pct"]=round((out[k]/previous[k]-1)*100,1)
     return out
 
 def display(rows):

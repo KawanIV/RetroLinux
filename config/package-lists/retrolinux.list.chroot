@@ -116,3 +116,12 @@ gir1.2-webkit2-4.1
 
 python3-cairo
 python3-gi-cairo
+
+# R11.4 — no Steam preinstalled.
+gamemode
+libgamemodeauto0
+libgamemode0
+wine
+wine64
+mesa-vulkan-drivers
+libfuse2t64

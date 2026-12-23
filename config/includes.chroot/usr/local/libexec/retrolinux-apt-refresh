@@ -8,3 +8,10 @@ target=$(findmnt -rn -t proc -o TARGET | awk '/calamares.*\/proc$/ {sub(/\/proc$
 # Live-only configuration must not override the installed user's autologin.
 rm -f "$target/etc/lightdm/lightdm.conf.d/99-retrolinux-live.conf"
 chroot "$target" apt-get update
+# Inventory from the real machine, not the ISO build container.
+mkdir -p "$target/var/lib/retrolinux"
+if /usr/local/libexec/retrolinux-calibrate > "$target/var/lib/retrolinux/hardware.json.tmp"; then
+    mv "$target/var/lib/retrolinux/hardware.json.tmp" "$target/var/lib/retrolinux/hardware.json"
+else
+    rm -f "$target/var/lib/retrolinux/hardware.json.tmp"
+fi

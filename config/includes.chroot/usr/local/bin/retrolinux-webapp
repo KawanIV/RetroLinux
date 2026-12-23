@@ -1,12 +1,11 @@
 #!/usr/bin/python3
-"""WebKit app window; DRM services use the existing Firefox return bar."""
+"""Launch a standalone WebKit or isolated Firefox web application."""
 import sys, os, subprocess
 from pathlib import Path
 from urllib.parse import urlsplit, quote_plus
-from retrolinux_surfaces import export_png
+import retrolinux_webapps as manager
 def valid(u):
-    try:return urlsplit(u).scheme in ("https","http") and bool(urlsplit(u).hostname)
-    except ValueError:return False
+    return manager.valid_url(u)
 def address(u):
     u=u.strip()
     if valid(u):return u
@@ -15,12 +14,20 @@ def address(u):
     return "https://duckduckgo.com/?q="+quote_plus(u)
 def main():
     if len(sys.argv)==3 and sys.argv[1]=="--render":
+        from retrolinux_surfaces import export_png
         export_png(sys.argv[2],"webkit",status="Navegador");return 0
-    if len(sys.argv)!=4:return 2
-    engine,url,title=sys.argv[1:4]
+    if len(sys.argv)==3 and sys.argv[1]=="--sync":
+        manager.sync(sys.argv[2]);return 0
+    if len(sys.argv)==3 and sys.argv[1]=="--launch-id":
+        engine,url,title=manager.registered(sys.argv[2])
+    elif len(sys.argv)==4:
+        engine,url,title=sys.argv[1:4]
+        manager.sync(Path.home()/".config/retrolinux/apps.tsv")
+    else:return 2
     if engine=="firefox":
         if not valid(url):return 1
-        os.execvp("retrolinux-app",["retrolinux-app","browser",url])
+        profile=manager.firefox_profile(url,title)
+        os.execvp("retrolinux-app",["retrolinux-app","browser",url,"--webapp-class",manager.window_class(engine,url,title),"--webapp-title",title,"--webapp-profile",str(profile)])
     if engine!="webkit" or not (url in ("catalog","home") or valid(url)):return 1
     import gi
     gi.require_version("Gtk","3.0");gi.require_version("WebKit2","4.1")
@@ -28,9 +35,15 @@ def main():
     from retrolinux_ui import style
     from retrolinux_surfaces import toolbar_widget
     style()
-    w=Gtk.Window(title="RetroLinux • "+title);w.maximize();w.connect("destroy",Gtk.main_quit)
+    w=Gtk.Window(title="RetroLinux • "+title);w.set_wmclass(manager.window_class(engine,url,title),manager.window_class(engine,url,title));w.maximize();w.connect("destroy",Gtk.main_quit)
     box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL);w.add(box)
-    view=WebKit2.WebView();downloads={};history=[]
+    data=manager.app_dir(engine,url,title)/"webkit"
+    data.mkdir(mode=0o700,parents=True,exist_ok=True)
+    storage=WebKit2.WebsiteDataManager(base_data_directory=str(data/"data"),base_cache_directory=str(data/"cache"))
+    webcontext=WebKit2.WebContext.new_with_website_data_manager(storage)
+    webcontext.get_cookie_manager().set_persistent_storage(str(data/"cookies.sqlite"),WebKit2.CookiePersistentStorage.SQLITE)
+    view=WebKit2.WebView.new_with_context(webcontext);downloads={};history=[]
+    bg=Gdk.RGBA();bg.parse("#f0f2f2");view.set_background_color(bg)
     def leave():
         if downloads:
             d=Gtk.MessageDialog(transient_for=w,modal=True,message_type=Gtk.MessageType.QUESTION,buttons=Gtk.ButtonsType.OK_CANCEL,text="Há downloads em andamento.")
@@ -56,23 +69,14 @@ def main():
                 subprocess.Popen(["pcmanfm",str(target)],start_new_session=True)
             except OSError:status.set_text("Não foi possível abrir Downloads")
     actions={"return":leave,"back":lambda:view.go_back(),"forward":lambda:view.go_forward(),"reload":lambda:view.reload(),"downloads":show_downloads}
-    bar,status=toolbar_widget("webkit",actions,title);box.pack_start(bar,False,False,0)
-    address_box=Gtk.Box(spacing=8);address_box.set_border_width(7);box.pack_start(address_box,False,False,0)
-    address_box.pack_start(Gtk.Label(label="Endereço"),False,False,8)
-    entry=Gtk.Entry();entry.set_placeholder_text("Digite um endereço ou pesquise na web");address_box.pack_start(entry,True,True,0)
-    go=Gtk.Button(label="Ir");address_box.pack_start(go,False,False,0)
-    def navigate(*_):
-        u=address(entry.get_text())
-        if u:view.load_uri(u);view.grab_focus()
-    entry.connect("activate",navigate);go.connect("clicked",navigate)
-    def uri_changed(*_):
-        u=view.get_uri() or ""
-        entry.set_text(u if valid(u) else "")
-    view.connect("notify::uri",uri_changed)
+    bar,status=toolbar_widget("webkit" if url=="catalog" else "webapp-lite",actions,title);box.pack_start(bar,False,False,0)
     box.pack_start(view,True,True,0)
+    downloadbar=Gtk.Box(spacing=12);downloadbar.set_border_width(6);download_status=Gtk.Label(label="Downloads: nenhum");downloadbar.pack_start(download_status,False,False,6);progress=Gtk.ProgressBar();progress.set_show_text(True);downloadbar.pack_start(progress,True,True,0);db=Gtk.Button(label="Downloads");db.connect("clicked",lambda *_:show_downloads());downloadbar.pack_start(db,False,False,0);box.pack_start(downloadbar,False,False,0)
     home=Path(__file__).resolve().parents[2]/"share/retrolinux/inicio.html"
     def policy(_,decision,kind):
         # Keep external schemes and unsolicited popups out of the kiosk browser.
+        if kind==WebKit2.PolicyDecisionType.RESPONSE and not decision.is_mime_type_supported():
+            decision.download();return True
         if kind==WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
             uri=decision.get_navigation_action().get_request().get_uri()
             if valid(uri):view.load_uri(uri)
@@ -86,8 +90,11 @@ def main():
         if event==WebKit2.LoadEvent.STARTED:status.set_text("Carregando…")
         elif event==WebKit2.LoadEvent.FINISHED:status.set_text(title)
     view.connect("load-changed",load_changed)
+    def load_failed(_v,_event,uri,error):
+        status.set_text("Não foi possível carregar. Se necessário, recrie o app com o motor Firefox.");return False
+    view.connect("load-failed",load_failed)
     def keypress(_,event):
-        if event.state&Gdk.ModifierType.CONTROL_MASK and event.keyval in (Gdk.KEY_l,Gdk.KEY_L):entry.grab_focus();entry.select_region(0,-1);return True
+        if event.keyval==Gdk.KEY_Escape and event.state&Gdk.ModifierType.CONTROL_MASK:return leave()
         if event.state&Gdk.ModifierType.MOD1_MASK and event.keyval==Gdk.KEY_Left:view.go_back();return True
         if event.state&Gdk.ModifierType.MOD1_MASK and event.keyval==Gdk.KEY_Right:view.go_forward();return True
         if event.keyval==Gdk.KEY_F5:view.reload();return True
@@ -96,6 +103,9 @@ def main():
     context=view.get_context()
     def download(ctx,d):
         downloads[d]="Arquivo"
+        def update(*_):
+            fraction=max(0,min(1,d.get_estimated_progress()));progress.set_fraction(fraction);progress.set_text(f"{fraction*100:.0f}%");download_status.set_text(downloads.get(d,"Arquivo")+" — "+str(len(downloads))+" ativo(s)")
+        d.connect("notify::estimated-progress",update);update()
         def choose(download,suggested):
             path=Path.home()/"RetroLinux/Downloads"
             try:path.mkdir(parents=True,exist_ok=True)
@@ -108,14 +118,14 @@ def main():
             chooser.destroy();return True
         def finish(_):
             name=downloads.pop(d,None)
-            if name:history.append((name,"Concluído"));status.set_text("Download concluído")
+            if name:history.append((name,"Concluído"));status.set_text("Download concluído");download_status.set_text(name+" — concluído");progress.set_fraction(1);progress.set_text("100%")
         def failed(_,err):
             name=downloads.pop(d,None)
-            if name:history.append((name,"Interrompido"));status.set_text("Download interrompido")
+            if name:history.append((name,"Interrompido"));status.set_text("Download interrompido");download_status.set_text(name+" — interrompido");progress.set_fraction(0);progress.set_text("Falhou")
         d.connect("decide-destination",choose);d.connect("finished",finish);d.connect("failed",failed)
     context.connect("download-started",download)
     if url=="catalog":
-        view.load_html("""<html lang="pt-BR"><meta charset="utf-8"><style>body{font:24px sans-serif;background:#edf0ef;color:#25382e;padding:48px}a{display:block;color:#367c23;padding:18px}small{font-size:17px}</style><h1>Jogos e homebrew</h1><small>Fontes de jogos disponibilizados pelos próprios autores.</small><a href="https://itch.io/games/tag-nes">itch.io — NES</a><a href="https://www.pdroms.de/">PDROMS — jogos independentes</a><a href="https://www.retroguru.com/">Retroguru</a></html>""",None)
+        view.load_html("""<html lang="pt-BR"><meta charset="utf-8"><style>body{font:22px sans-serif;background:#edf0ef;color:#25382e;padding:36px;max-width:920px;margin:auto}a{display:block;background:white;border-left:5px solid #46852d;color:#264d25;padding:16px;margin:10px 0;text-decoration:none}a:hover{background:#dbebd5}small{font-size:16px}</style><h1>Jogos e ROMs</h1><small>Catálogo de sites externos. Baixe somente arquivos para os quais você tenha autorização.</small><a href="https://romsgames.net/">ROMsGames — catálogo externo</a><a href="https://pdroms.de/">PDROMS — homebrew de vários consoles</a><a href="https://itch.io/games/tag-nes">itch.io — NES</a><a href="https://itch.io/games/tag-snes">itch.io — Super Nintendo</a><a href="https://itch.io/games/tag-mega-drive">itch.io — Mega Drive</a><a href="https://itch.io/games/tag-homebrew">itch.io — Homebrew</a><a href="https://www.retroguru.com/">Retroguru — jogos independentes</a></html>""",None)
     elif url=="home":view.load_uri(home.as_uri())
     else:view.load_uri(url)
     w.show_all();Gtk.main();return 0

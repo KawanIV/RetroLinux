@@ -8,7 +8,7 @@ import retrolinux_profiles as p
 class Surfaces(unittest.TestCase):
     def test_every_button_hit_with_no_overlap(self):
         for w in (320,640,800,1280,1920):
-            for mode in ('files','browser','webkit'):
+            for mode in ('files','browser','webkit','webapp','webapp-lite'):
                 boxes=s.toolbar_layout(mode,w)
                 spans=sorted((r[0],r[0]+r[2]) for _,_,r in boxes)
                 self.assertGreaterEqual(spans[0][0],0)
@@ -23,7 +23,7 @@ class Surfaces(unittest.TestCase):
     def test_avatar_constrained_and_persistent(self):
         with tempfile.TemporaryDirectory() as h,patch.dict(os.environ,{"HOME":h}):
             p.atomic(p.profile()/"avatar-v2","1 5 -1 7 x 9")
-            a=s.avatar_values();self.assertEqual(a[:6],[1,5,0,7,0,4]);self.assertEqual(len(a),12)
+            a=s.avatar_values();self.assertEqual(a[0],1);self.assertEqual(a[3],0);self.assertEqual(a[12],6);self.assertEqual(len(a),31)
             self.assertTrue(s.avatar_png().startswith(b"\x89PNG"))
     def test_render_real_surfaces(self):
         with tempfile.TemporaryDirectory() as h:
@@ -33,8 +33,8 @@ class Surfaces(unittest.TestCase):
         with tempfile.TemporaryDirectory() as h:
             env={**os.environ,"HOME":h}
             out=subprocess.check_output([str(BIN/"retrolinux-native"),"list","retrolinux-personalizar"],env=env,text=True)
-            self.assertIn("quick\tMenu rápido (F9 / Start + Select)\tDesativado",out)
-            subprocess.check_call([str(BIN/"retrolinux-native"),"act","retrolinux-personalizar","quick"],env=env,stdout=subprocess.DEVNULL)
+            self.assertIn("quick\tMenu rápido (F10 / Start + Select)\tDesativado",out)
+            subprocess.run([str(BIN/"retrolinux-native"),"act","retrolinux-personalizar","quick"],env=env,input="true",text=True,stdout=subprocess.DEVNULL,check=True)
             self.assertIn("quick 1",(pathlib.Path(h)/".config/retrolinux/profiles/default/ui.conf").read_text())
     def test_web_address_validation(self):
         loader=importlib.machinery.SourceFileLoader("webapp",str(BIN/"retrolinux-webapp"))

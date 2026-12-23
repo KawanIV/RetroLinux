@@ -1,0 +1,11 @@
+[Unit]
+Description=RetroLinux hardware inventory
+ConditionPathExists=!/run/live/medium/live/filesystem.squashfs
+After=local-fs.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/retrolinux-calibrate --system
+Nice=10
+TimeoutStartSec=15
+[Install]
+WantedBy=multi-user.target

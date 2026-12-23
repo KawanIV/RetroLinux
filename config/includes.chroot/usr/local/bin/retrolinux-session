@@ -30,8 +30,8 @@ if [ -n "${DISPLAY:-}" ] && [ "${RETROLINUX_FORCE_CLASSIC:-}" = "" ] && [ "$(cat
     /usr/local/bin/retrolinux-loading "$RETROLINUX_LOADING_READY" & loading_pid=$!
   fi
 fi
-mkdir -p "$base/Jogos/NES" "$base/Jogos/MegaDrive" "$base/Jogos/SNES" "$base/Jogos/PS1" "$base/Jogos/MasterSystem" "$base/Jogos/N64" "$base/Jogos/Saturn" "$base/BIOS" "$base/Saves" "$base/States" "$base/Downloads" "$HOME/.config/retroarch" "$HOME/.config"
-for console in NES MegaDrive SNES PS1 MasterSystem N64 Saturn; do mkdir -p "$base/Capas/$console" "$base/Artes/$console" "$base/Titulos/$console" || true; done
+mkdir -p "$base/Jogos/NES" "$base/Jogos/MegaDrive" "$base/Jogos/SNES" "$base/Jogos/PS1" "$base/Jogos/MasterSystem" "$base/Jogos/N64" "$base/Jogos/Saturn" "$base/Jogos/PS2" "$base/Jogos/PS3" "$base/Jogos/Xbox360" "$base/BIOS" "$base/Saves" "$base/States" "$base/Downloads" "$HOME/.config/retroarch" "$HOME/.config"
+for console in NES MegaDrive SNES PS1 MasterSystem N64 Saturn PS2 PS3 Xbox360; do mkdir -p "$base/Capas/$console" "$base/Artes/$console" "$base/Titulos/$console" || true; done
 # Firefox respeita a pasta de Downloads da sessão.
 if [ ! -e "$HOME/.config/user-dirs.dirs" ]; then
   printf 'XDG_DOWNLOAD_DIR="$HOME/RetroLinux/Downloads"\n' > "$HOME/.config/user-dirs.dirs" || true

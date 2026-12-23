@@ -1,43 +1,64 @@
 #!/usr/bin/python3
-"""Small graphical splash, shown only while the launcher is actually preparing."""
-import os
+"""Keep the X11 loading overlay until the launcher has presented its first frame."""
 import sys
 import time
 from pathlib import Path
 import gi
 gi.require_version("Gtk","3.0")
-from gi.repository import Gtk, GLib, Gdk
+from gi.repository import Gtk, GLib, Gdk, GdkPixbuf
 import retrolinux_ui as ui
 ready=Path(sys.argv[1])
-if ready.exists():sys.exit(0)
+released=ready.parent/"released"
+if ready.exists():
+    try:released.write_text("released\n")
+    except OSError:pass
+    sys.exit(0)
 ui.style()
 w=Gtk.Window(title="RetroLinux — carregamento")
-w.set_decorated(False);w.set_keep_above(True);w.set_accept_focus(False)
+w.set_name("rl-loading");w.set_decorated(False);w.set_keep_above(True);w.set_accept_focus(False)
 w.set_skip_taskbar_hint(True);w.set_skip_pager_hint(True)
+w.set_type_hint(Gdk.WindowTypeHint.DOCK)
 screen=Gdk.Screen.get_default()
 if screen:
     w.set_default_size(screen.get_width(),screen.get_height());w.move(0,0)
-w.fullscreen()
+css=Gtk.CssProvider()
+css.load_from_data(b"#rl-loading { background-color:#f5f6f2; }")
+w.get_style_context().add_provider(css,Gtk.STYLE_PROVIDER_PRIORITY_USER)
 outer=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=18)
 outer.set_halign(Gtk.Align.CENTER);outer.set_valign(Gtk.Align.CENTER)
 w.add(outer)
 logo=Path(__file__).resolve().parents[2]/"share/retrolinux/logo.png"
-from gi.repository import GdkPixbuf
-try:outer.pack_start(Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(logo),104,104,True)),False,False,0)
+try:outer.pack_start(Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(logo),128,128,True)),False,False,0)
 except GLib.Error:pass
 title=Gtk.Label();title.set_markup('<span size="xx-large" weight="bold">Retro<span foreground="#377900">Linux</span></span>')
 outer.pack_start(title,False,False,0)
 outer.pack_start(Gtk.Label(label="Preparando o sistema…"),False,False,0)
-bar=Gtk.ProgressBar();bar.set_size_request(280,8);bar.set_pulse_step(.06)
+bar=Gtk.ProgressBar();bar.set_size_request(280,8);bar.set_pulse_step(.04)
 outer.pack_start(bar,False,False,0)
 started=time.monotonic()
+def finish():
+    w.destroy()
+    display=Gdk.Display.get_default()
+    if display:display.sync()
+    try:released.write_text("released\n")
+    except OSError:pass
+    return False
 def update():
-    if ready.exists() or time.monotonic()-started>=180:
-        Gtk.main_quit()
-        return False
+    if ready.exists():return finish()
+    # This safety limit is for a broken session; the normal path is readiness-driven.
+    if time.monotonic()-started>=240:
+        print("RetroLinux: loader timeout; watchdog remains active",file=sys.stderr)
+        return finish()
+    window=w.get_window()
+    if window:window.raise_()
     bar.pulse()
     return True
 w.connect("destroy",lambda *_:Gtk.main_quit())
+# The override-redirect window does not compete with the launcher or Openbox
+# for fullscreen focus. It can already map before the WM is started.
+w.realize()
+if w.get_window():w.get_window().set_override_redirect(True)
 w.show_all()
-GLib.timeout_add(120,update)
+if screen and w.get_window():w.get_window().move_resize(0,0,screen.get_width(),screen.get_height())
+GLib.timeout_add(60,update)
 Gtk.main()

@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+if command -v steam >/dev/null; then exec steam -gamepadui; fi
+exec retrolinux-maintenance steam

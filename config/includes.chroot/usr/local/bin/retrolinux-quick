@@ -135,11 +135,11 @@ def keyboard(_w,e):
 window.connect("key-press-event",keyboard);window.connect("delete-event",lambda *_:(close(),True)[1])
 if preview:
     opened=True;window.show_all();window.present();Gtk.main();sys.exit(0)
-# XQueryKeymap observes F9 without grabbing the keyboard from RetroArch.
+# XQueryKeymap observes F10 without grabbing the keyboard from RetroArch.
 x=C.CDLL("libX11.so.6");x.XOpenDisplay.restype=C.c_void_p;x.XOpenDisplay.argtypes=[C.c_char_p]
 display=x.XOpenDisplay(None);x.XKeysymToKeycode.argtypes=[C.c_void_p,C.c_ulong];x.XKeysymToKeycode.restype=C.c_ubyte
 x.XQueryKeymap.argtypes=[C.c_void_p,C.c_void_p];x.XCloseDisplay.argtypes=[C.c_void_p]
-key=x.XKeysymToKeycode(display,0xffc6) if display else 0;oldkey=False
+key=x.XKeysymToKeycode(display,0xffc7) if display else 0;oldkey=False
 # SDL game controller mapping avoids assuming physical button numbers.
 sdl=C.CDLL("libSDL2-2.0.so.0");sdl.SDL_Init.argtypes=[C.c_uint];sdl.SDL_SetHint.argtypes=[C.c_char_p,C.c_char_p]
 sdl.SDL_SetHint(b"SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS",b"1")

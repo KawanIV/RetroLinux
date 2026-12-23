@@ -1,4 +1,16 @@
-# RetroLinux 0.1 R11.3 — protótipo para computadores antigos
+# RetroLinux 0.1 R11.4 — protótipo para computadores antigos
+
+## R11.4 — desempenho e compatibilidade (candidato de teste)
+- Avatares originais de corpo inteiro, pixel art 64×64 com paleta sombreada e 31 atributos nomeados. Tipos físicos, altura, tons de pele, rosto, olhos, expressões, cabelo, roupas, calçados, acessórios, companheiros, veículos estáticos, fundos e favorito. Itens disponíveis localmente e gratuitos, sem Marketplace ou artes de franquias. O mesmo rasterizador C++ atende painel e Cairo/GTK, com cache limitado; perfis antigos migram de avatar-v2 para avatar-v3 ao salvar.
+- Transições: gradiente, cabeçalho e rodapé fixos; o mosaico desliza bloco a bloco, com pequeno escalonamento temporal. A expansão usa somente a camada de conteúdo transparente. Não há captura opaca do fundo durante a transição.
+- Boot: Plymouth, fundo inicial do X11 e carregador GTK usam a mesma cor clara. O launcher começa oculto, prepara o primeiro quadro e só então libera a sobreposição de loading; a animação e o som começam após a confirmação, com timeout de segurança. O watchdog considera o andamento real das fases de boot, evitando reiniciar por ultrapassar 25 s enquanto progride. A troca de modo de vídeo pelo hardware entre Plymouth e X11 ainda pode produzir branco/preto brevemente em alguns PCs.
+- Submenus: Enter/A abre opções, confirmar aplica, Esc/B cancela. Resolução dos jogos e modo de controle USB genérico em Configurações.
+- N64: setas mapeadas ao analógico esquerdo; F e F9 não alteram fullscreen/áudio; menu rápido F10 / Start+Select (ativação por perfil).
+- Apps: Navegador abre Firefox ESR completo. Jogos abre catálogo de sites externos de ROMs/homebrew, incluindo ROMsGames por solicitação do usuário; baixe apenas conteúdo autorizado. YouTube, Netflix e atalhos personalizados abrem janelas de webapp independentes, sem barra de endereços; registro .desktop, sessões isoladas por aplicativo, escolha WebKit/Firefox e downloads. Gerenciador integrado inspirado no funcionamento do WebApp Manager, sem instalar o pacote do Mint ou alterar os repositórios Debian. Steam opcional; atualizações via apt somente após instalar. Alterar nome/URL/motor cria um perfil separado; remover um bloco preserva os dados antigos.
+- Compilação PGO por padrão (fallback baseline; RETROLINUX_PGO=0 desativa). Cache de avatares pré-renderizados, apresentação parcial de linhas em saída nativa, upload parcial em GPU, fundo estático nas transições. Modo de memória reduzido quando houver pressão.
+- PCSX2, RPCS3 e Xenia (Wine + Vulkan) são obtidos de releases oficiais na compilação com SHA256 do GitHub e manifest. AVX ausente no J1800 impede PS3/Xbox 360. Não inclui BIOS, firmware proprietário de consoles nem jogos. Emuladores independentes têm suas próprias telas, configurações e formatos; ainda não usam o menu rápido, retomada ou RetroAchievements do RetroArch.
+- Calibração conservadora no primeiro boot instalado; mantém kernel, drivers e mecanismos de segurança. Recalibrar restaura modo automático. Sem recompilar kernel no PC.
+- Testar em hardware real antes de distribuir. O emulador de Xbox 360 por Wine é experimental.
 
 ## R11.3 — menu rápido e aplicativos
 A interface usa as páginas Início, Apps e Configurações. As barras de retorno são desenhadas por Cairo em janelas GTK, com o mesmo estilo do painel. O navegador WebKitGTK abre uma página inicial local, aceita URLs e pesquisas e oferece downloads; Firefox permanece disponível nos atalhos de serviços de vídeo. O menu rápido opcional (F9 ou Start + Select) usa os avatares de 12 campos e comandos privados do RetroArch. Consulte TESTE-R11.3.md para testes e limitações.
@@ -220,8 +232,8 @@ Os doze núcleos são obtidos do servidor oficial Libretro durante a compilaçã
 
 O script constrói um ambiente Debian 13 amd64, instala as ferramentas, baixa os doze núcleos e perfis de controle, compila o menu, monta a ISO, confere suas entradas BIOS e UEFI e verifica o SHA-256 depois de copiá-la para o Windows. Cada execução salva em `dist/<data-hora>-<id>/`:
 
-- RetroLinux-0.1-R11.3-amd64.iso
-- RetroLinux-0.1-R11.3-amd64.iso.sha256
+- RetroLinux-0.1-R11.4-amd64.iso
+- RetroLinux-0.1-R11.4-amd64.iso.sha256
 - build.log
 - docker-build.log
 - boot-report.txt
@@ -271,8 +283,8 @@ sudo bash build.sh
 ```
 
 Saídas esperadas:
-- dist/RetroLinux-0.1-R11.3-amd64.iso
-- dist/RetroLinux-0.1-R11.3-amd64.iso.sha256
+- dist/RetroLinux-0.1-R11.4-amd64.iso
+- dist/RetroLinux-0.1-R11.4-amd64.iso.sha256
 - dist/build.log
 
 O build usa live-build, cria uma área isolada .build e não grava nenhuma unidade física. Se o WSL não permitir montagens ou chroot, execute os mesmos comandos em uma VM Debian. O tempo e o tamanho final variam conforme downloads, drivers e hardware.

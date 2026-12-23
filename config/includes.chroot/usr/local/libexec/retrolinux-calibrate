@@ -1,0 +1,40 @@
+#!/usr/bin/python3
+import json,os,platform,subprocess,sys
+from pathlib import Path
+def read(path):
+    try:return Path(path).read_text().strip()
+    except OSError:return ""
+def cmd(*args):
+    try:return subprocess.check_output(args,text=True,timeout=5,stderr=subprocess.DEVNULL).strip()
+    except (OSError,subprocess.SubprocessError):return ""
+def report():
+    ram=int(read("/proc/meminfo").splitlines()[0].split()[1])//1024
+    cpu=os.cpu_count() or 1
+    disks=[]
+    for block in Path("/sys/block").glob("*"):
+        if block.name.startswith(("loop","ram","zram")):continue
+        disks.append({"device":block.name,"rotational":read(block/"queue/rotational"),"scheduler":read(block/"queue/scheduler")})
+    return {"kernel":platform.release(),"threads":cpu,"ram_mib":ram,"cpu":next((x.split(":",1)[1].strip() for x in read("/proc/cpuinfo").splitlines() if x.startswith("model name")),""),"governor":read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"),"graphics":cmd("lspci","-nnk"),"storage":disks,"recommendation":"legacy" if cpu<=2 or ram<=1536 else "balanced"}
+def tune_root_disk(data):
+    # Only a directly identifiable rotational system drive; no change to USB
+    # devices, virtual stacks, unavailable schedulers or nonrotational disks.
+    source=cmd("findmnt","-n","-o","SOURCE","/")
+    if not source.startswith("/dev/"):return
+    try:
+        name=Path(source).resolve().name
+        dev=(Path("/sys/class/block")/name).resolve(strict=True)
+        if (dev/"partition").exists():dev=dev.parent
+        queue=dev/"queue"
+        if read(queue/"rotational")!="1" or "usb" in str(dev):return
+        sched=read(queue/"scheduler")
+        if "[none]" in sched and "mq-deadline" in sched.split():
+            (queue/"scheduler").write_text("mq-deadline")
+            data["applied_scheduler"]=dev.name+": mq-deadline"
+    except (ValueError,OSError):pass
+
+if __name__=="__main__":
+    data=report()
+    if "--system" in sys.argv and os.geteuid()==0:
+        tune_root_disk(data)
+        path=Path("/var/lib/retrolinux/hardware.json");path.parent.mkdir(parents=True,exist_ok=True);tmp=path.with_suffix(".tmp");tmp.write_text(json.dumps(data,indent=2));tmp.chmod(0o644);tmp.replace(path)
+    print(json.dumps(data,ensure_ascii=False,indent=2))

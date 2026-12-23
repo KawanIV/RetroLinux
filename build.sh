@@ -11,7 +11,7 @@ case "$project" in /mnt/[a-z]/*) echo "Copie o projeto primeiro para o filesyste
 probe=$(mktemp -d)
 if ! mount -t tmpfs -o size=1m tmpfs "$probe"; then rmdir "$probe"; echo "Este ambiente não permite montagem. Use uma VM Debian."; exit 1; fi
 umount "$probe"; rmdir "$probe"
-make
+if [[ ${RETROLINUX_PGO:-1} == 1 ]]; then make pgo || { echo "PGO indisponível; compilando baseline"; make clean; make; }; else make; fi
 make test
 work="$project/.build"
 if [[ -e "$work" ]]; then
@@ -35,16 +35,17 @@ chmod +x config/hooks/live/*.hook.chroot config/includes.chroot/usr/local/bin/* 
 install -D -m 755 "$project/retrolinux-menu" config/includes.chroot/usr/local/bin/retrolinux-menu
 bash "$project/scripts/fetch-cores.sh" config/includes.chroot/usr/lib/retrolinux/cores
 bash "$project/scripts/fetch-autoconfig.sh" config/includes.chroot/usr/share/libretro/autoconfig
+python3 "$project/scripts/fetch-modern.py" config/includes.chroot/opt/retrolinux/modern
 lb build 2>&1 | tee "$project/dist/build.log"
 # Validate the actual compressed tree used in the binary image, after all cleanup hooks.
 bash "$project/scripts/verify-live-image.sh" "$work/binary/live/filesystem.squashfs" 2>&1 | tee "$project/dist/live-check.txt"
 shopt -s nullglob
 isos=("$work"/*.iso)
 (( ${#isos[@]} == 1 )) || { echo "Não foi encontrada exatamente uma ISO."; exit 1; }
-cp "${isos[0]}" "$project/dist/RetroLinux-0.1-R11.3-amd64.iso"
+cp "${isos[0]}" "$project/dist/RetroLinux-0.1-R11.4-amd64.iso"
 # Check that both requested boot entries are actually present.
-xorriso -indev "$project/dist/RetroLinux-0.1-R11.3-amd64.iso" -report_el_torito plain 2>&1 | tee "$project/dist/boot-report.txt"
+xorriso -indev "$project/dist/RetroLinux-0.1-R11.4-amd64.iso" -report_el_torito plain 2>&1 | tee "$project/dist/boot-report.txt"
 grep -Eq 'El Torito boot img.*BIOS' "$project/dist/boot-report.txt"
 grep -Eq 'El Torito boot img.*UEFI' "$project/dist/boot-report.txt"
-(cd "$project/dist" && sha256sum RetroLinux-0.1-R11.3-amd64.iso > RetroLinux-0.1-R11.3-amd64.iso.sha256)
+(cd "$project/dist" && sha256sum RetroLinux-0.1-R11.4-amd64.iso > RetroLinux-0.1-R11.4-amd64.iso.sha256)
 echo "ISO gerada em $project/dist/"

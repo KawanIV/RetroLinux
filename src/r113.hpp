@@ -4,7 +4,7 @@ std::vector<NativeRow> nativeRows;
 std::future<string> nativeTask;
 string nativePage,nativeTitle,nativeText,nativeKey;
 int nativeOrigin=1,nativeOriginIndex=0,nativeOffset=0;
-bool nativeEditing=false,nativeSecret=false;
+bool nativeEditing=false,nativeSecret=false;bool nativeChoosing=false;string nativeChoiceKey;int nativeChoiceIndex=0;
 static string nativeRun(string page,string key,string value){
  int out[2],in[2];if(pipe(out)!=0)return "";if(pipe(in)!=0){close(out[0]);close(out[1]);return "";}
  posix_spawn_file_actions_t a;posix_spawn_file_actions_init(&a);
@@ -32,33 +32,75 @@ void pollNative(){
 SDL_Rect nativeRow(int i)const{return {88,174+55*i,610,51};}
 void openNative(const string& page,const string& title){
  if(nativeTask.valid()){status="Aguarde a operação anterior.";return;}
- beginTileMotion();nativeOrigin=screen;nativeOriginIndex=dashIndex;nativePage=page;nativeTitle=title;nativeRows.clear();screen=7;dashIndex=nativeOffset=0;nativeEditing=false;requestNative();
+ beginTileMotion();nativeOrigin=screen;nativeOriginIndex=dashIndex;nativePage=page;nativeTitle=title;nativeRows.clear();screen=7;dashIndex=nativeOffset=0;nativeEditing=false;nativeChoosing=false;requestNative();
 }
 void nativeMove(int dx,int dy){
  if(nativeEditing||nativeTask.valid()||nativeRows.empty())return;
  if(dy){dashIndex=std::clamp(dashIndex+dy,0,int(nativeRows.size())-1);if(dashIndex<nativeOffset)nativeOffset=dashIndex;if(dashIndex>=nativeOffset+8)nativeOffset=dashIndex-7;}
- if(dx&&!nativeRows[dashIndex].key.empty()&&nativeRows[dashIndex].kind.empty()&&nativePage!="arandr")requestNative(nativeRows[dashIndex].key,dx<0?"left":"right");
+ (void)dx;
 }
 void activateNative(){
  if(nativeTask.valid()||nativeRows.empty())return;
  auto x=nativeRows[dashIndex];if(x.key.empty())return;
- if(x.kind=="text"||x.kind=="secret"){nativeEditing=true;nativeSecret=x.kind=="secret";nativeText.clear();nativeKey=x.key;SDL_StartTextInput();}
+ if(x.kind=="choice"){nativeChoosing=true;nativeChoiceKey=x.key;nativeChoiceIndex=dashIndex;dashIndex=nativeOffset=0;requestNative("@choices:"+x.key);}
+ else if(x.kind=="option"){nativeChoosing=false;dashIndex=nativeChoiceIndex;nativeOffset=std::max(0,dashIndex-7);requestNative(nativeChoiceKey,x.key.substr(7));}
+ else if(x.kind=="text"||x.kind=="secret"){nativeEditing=true;nativeSecret=x.kind=="secret";nativeText.clear();nativeKey=x.key;SDL_StartTextInput();}
  else if(x.kind=="launch"){
   if(x.key=="retroarch")start({"retrolinux-emulators","--menu"});
   else if(x.key=="bench")requestNative("bench");
   else if(x.key=="art")requestNative("art");
   else if(x.key=="install")start({"retrolinux-install-menu"});
+  else if(x.key=="browser-update")start({"retrolinux-maintenance","browser"});
+  else if(x.key=="system-update")start({"retrolinux-maintenance","system"});
+  else if(x.key=="steam-install")start({"retrolinux-maintenance","steam"});
  }else if(nativePage=="arandr"&&x.key.rfind("mode:",0)==0){requestNative(x.key);resolutionPending=millis()+15000;}
  else requestNative(x.key);
 }
 uint64_t resolutionPending=0;
+bool usingPad=false;int keyboardIndex=0;bool keyboardShift=false;
+bool keyboardActive()const{return usingPad&&(nativeEditing||(appEditing&&appStage<2)||searching);}
+const string keyboardKeys="1234567890qwertyuiopasdfghjkl-zxcvbnm./:@_!?+#%&";
+void keyboardAccept(){
+ if(searching){searching=false;SDL_StopTextInput();}
+ else if(appEditing)finishApp();
+ else if(nativeEditing){nativeEditing=false;SDL_StopTextInput();requestNative(nativeKey,nativeText);nativeText.clear();}
+}
+bool keyboardEvent(const SDL_Event& e){
+ if(!keyboardActive()||e.type!=SDL_CONTROLLERBUTTONDOWN)return false;
+ auto b=e.cbutton.button;const int count=int(keyboardKeys.size())+5;
+ if(b==SDL_CONTROLLER_BUTTON_DPAD_LEFT)keyboardIndex=(keyboardIndex+count-1)%count;
+ else if(b==SDL_CONTROLLER_BUTTON_DPAD_RIGHT)keyboardIndex=(keyboardIndex+1)%count;
+ else if(b==SDL_CONTROLLER_BUTTON_DPAD_UP)keyboardIndex=(keyboardIndex+count-10)%count;
+ else if(b==SDL_CONTROLLER_BUTTON_DPAD_DOWN)keyboardIndex=(keyboardIndex+10)%count;
+ else if(b==SDL_CONTROLLER_BUTTON_B){nativeEditing=appEditing=searching=false;SDL_StopTextInput();}
+ else if(b==SDL_CONTROLLER_BUTTON_START)keyboardAccept();
+ else if(b==SDL_CONTROLLER_BUTTON_A){string& val=searching?query:appEditing?appText:nativeText;int n=int(keyboardKeys.size());
+  if(keyboardIndex<n&&val.size()<240){char c=keyboardKeys[keyboardIndex];val+=keyboardShift?char(std::toupper((unsigned char)c)):c;}
+  else if(keyboardIndex==n&&val.size()<240)val+=' ';
+  else if(keyboardIndex==n+1&&!val.empty()){size_t j=val.size()-1;while(j&&(static_cast<unsigned char>(val[j])&0xc0)==0x80)--j;val.resize(j);}
+  else if(keyboardIndex==n+2)keyboardShift=!keyboardShift;
+  else if(keyboardIndex==n+3)keyboardAccept();
+  else if(keyboardIndex==n+4){nativeEditing=appEditing=searching=false;SDL_StopTextInput();}
+  if(searching)filterLibrary();
+ }
+ dirty=true;return true;
+}
+void drawKeyboard(){
+ if(!keyboardActive())return;
+ fill(r,{195,240,890,390},rlDark);txt(r,medium.p,"Teclado virtual",220,257,rlWhite);
+ string value=searching?query:appEditing?appText:nativeSecret?string(nativeText.size(),'*'):nativeText;
+ txt(r,small.p,value+" |",220,300,rlWhite,838);
+ int n=int(keyboardKeys.size());for(int i=0;i<n+5;i++){SDL_Rect q{220+(i%10)*84,340+(i/10)*45,79,41};fill(r,q,i==keyboardIndex?rlGreen:hzPanel);string v=i<n?string(1,keyboardShift?char(std::toupper((unsigned char)keyboardKeys[i])):keyboardKeys[i]):i==n?"Espaço":i==n+1?"Apagar":i==n+2?"ABC":i==n+3?"OK":"Sair";centerText(small.p,v,q,i==keyboardIndex?rlWhite:hzText);}
+}
 bool nativeInput(const SDL_Event& e){
+ if(keyboardEvent(e))return true;
  if(screen==7&&resolutionPending&&millis()<resolutionPending&&e.type==SDL_KEYDOWN&&e.key.keysym.sym==SDLK_F2){requestNative("confirm");resolutionPending=0;return true;}
  if(!nativeEditing&&!appEditing)return false;
+ if(appEditing&&appStage==2){if(e.type==SDL_KEYDOWN){auto k=e.key.keysym.sym;if(k==SDLK_UP||k==SDLK_DOWN)appEngine=1-appEngine;else if(k==SDLK_RETURN)finishApp();else if(k==SDLK_ESCAPE)appEditing=false;dirty=true;return true;}if(e.type==SDL_CONTROLLERBUTTONDOWN){auto k=e.cbutton.button;if(k==SDL_CONTROLLER_BUTTON_DPAD_UP||k==SDL_CONTROLLER_BUTTON_DPAD_DOWN)appEngine=1-appEngine;else if(k==SDL_CONTROLLER_BUTTON_A)finishApp();else if(k==SDL_CONTROLLER_BUTTON_B)appEditing=false;dirty=true;return true;}if(e.type==SDL_MOUSEBUTTONDOWN){int x=e.button.x,y=e.button.y,ww,hh;SDL_GetWindowSize(w,&ww,&hh);if(logicalPoint(ww,hh,x,y)&&x>=365&&x<915&&y>=315&&y<405){appEngine=y>=360;finishApp();dirty=true;}return true;}return true;}
  string& v=appEditing?appText:nativeText;
  if(e.type==SDL_TEXTINPUT){if(v.size()<240)v+=e.text.text;dirty=true;return true;}
  if(e.type==SDL_KEYDOWN){auto k=e.key.keysym.sym;
-  if(appEditing&&appEditIndex>=4&&appStage==0&&(k==SDLK_F2||k==SDLK_F5||k==SDLK_F8)){int n=appEditIndex;if(k==SDLK_F2){appEntries.erase(appEntries.begin()+n);saveApps();dashIndex=std::min(n,int(appEntries.size())-1);appEditing=false;SDL_StopTextInput();}else{int to=std::clamp(n+(k==SDLK_F5?-1:1),4,int(appEntries.size())-2);std::swap(appEntries[n],appEntries[to]);appEditIndex=dashIndex=to;saveApps();}dirty=true;return true;}
+  if(appEditing&&appEditIndex>=5&&appStage==0&&(k==SDLK_F2||k==SDLK_F5||k==SDLK_F8)){int n=appEditIndex;if(k==SDLK_F2){appEntries.erase(appEntries.begin()+n);saveApps();dashIndex=std::min(n,int(appEntries.size())-1);appEditing=false;SDL_StopTextInput();}else{int to=std::clamp(n+(k==SDLK_F5?-1:1),5,int(appEntries.size())-2);std::swap(appEntries[n],appEntries[to]);appEditIndex=dashIndex=to;saveApps();}dirty=true;return true;}
   if(k==SDLK_ESCAPE){nativeEditing=appEditing=false;SDL_StopTextInput();}
   else if(k==SDLK_BACKSPACE&&!v.empty()){auto n=v.size()-1;while(n>0&&(static_cast<unsigned char>(v[n])&0xc0)==0x80)n--;v.resize(n);}
   else if(k==SDLK_RETURN){if(appEditing)finishApp();else{nativeEditing=false;SDL_StopTextInput();requestNative(nativeKey,nativeText);nativeText.clear();}}
@@ -66,13 +108,13 @@ bool nativeInput(const SDL_Event& e){
  }return e.type==SDL_CONTROLLERBUTTONDOWN;
 }
 void drawNative(){
- txt(r,titleFont.p,nativeTitle,88,105,hzText,1100);
+ txt(r,titleFont.p,nativeChoosing?nativeTitle+" / Selecione uma opção":nativeTitle,88,105,hzText,1100);
  fill(r,{712,174,480,437},hzPanel);
  if(nativeTask.valid())txt(r,small.p,"Consultando sistema…",100,185,hzMuted);
  if(nativeRows.empty())return;
  for(int i=0;i<8&&nativeOffset+i<int(nativeRows.size());i++){auto& x=nativeRows[nativeOffset+i];auto q=nativeRow(i);bool sel=dashIndex==nativeOffset+i;fill(r,q,sel?rlGreen:rlWhite);txt(r,small.p,x.label,q.x+16,q.y+15,sel?rlWhite:hzText,345);txt(r,small.p,x.value,q.x+370,q.y+15,sel?rlWhite:hzMuted,222);}
  auto& x=nativeRows[std::clamp(dashIndex,0,int(nativeRows.size())-1)];
- txt(r,medium.p,"Configuração atual",736,196,hzText,440);
+ txt(r,medium.p,nativeChoosing?"Escolher opção":"Configuração atual",736,196,hzText,440);
  txt(r,compactFont.p,x.label,736,262,hzText,440);
  txt(r,medium.p,x.value,736,306,rlGreen,440);
  // Word-wrap descriptions in a bounded number of lines.
@@ -83,58 +125,82 @@ void drawNative(){
 }
 struct AppEntry{string name,url,icon,engine;};
 std::vector<AppEntry> appEntries;
-bool appEditing=false;int appStage=0,appEditIndex=-1;string appText,appName;
-SDL_Rect appTile(int i)const{return {80+(i%4)*282,130+(i/4)*157,272,147};}
+bool appEditing=false;int appStage=0,appEditIndex=-1;string appText,appName,appURL;int appEngine=0;
+SDL_Rect appTile(int i)const{return {80+(i%5)*224,130+(i/5)*157,218,147};}
 void loadApps(){
- appEntries={{"Jogos","catalog","game","webkit"},{"Navegador","home","globe","webkit"},{"YouTube","https://www.youtube.com","globe","firefox"},{"Netflix","https://www.netflix.com","globe","firefox"}};
+ appEntries={{"Jogos","catalog","game","webkit"},{"Navegador","home","globe","browser"},{"YouTube","https://www.youtube.com","globe","firefox"},{"Netflix","https://www.netflix.com","globe","firefox"},{"Steam","","game","steam"}};
  std::ifstream f(configBase()/"apps.tsv");string l;
- while(appEntries.size()<11&&std::getline(f,l)){auto n=l.find('\t');if(n!=string::npos)appEntries.push_back({decode(l.substr(0,n)),decode(l.substr(n+1)),"globe","webkit"});}
+ while(appEntries.size()<14&&std::getline(f,l)){auto n=l.find('\t');if(n!=string::npos){auto m=l.find('\t',n+1);appEntries.push_back({decode(l.substr(0,n)),decode(l.substr(n+1,m==string::npos?m:m-n-1)),"globe",m!=string::npos&&l.substr(m+1)=="firefox"?"firefox":"webkit"});}}
  appEntries.push_back({"Adicionar app","","plus",""});
 }
-void saveApps(){string data;for(size_t i=4;i+1<appEntries.size();i++)data+=encode(appEntries[i].name)+"\t"+encode(appEntries[i].url)+"\n";writeLocal(configBase()/"apps.tsv",data);}
+void saveApps(){string data;for(size_t i=5;i+1<appEntries.size();i++)data+=encode(appEntries[i].name)+"\t"+encode(appEntries[i].url)+"\t"+appEntries[i].engine+"\n";if(!writeLocal(configBase()/"apps.tsv",data)){notify("Não foi possível salvar os aplicativos");return;}
+  string path=(configBase()/"apps.tsv").string();char* args[]={const_cast<char*>("retrolinux-webapp"),const_cast<char*>("--sync"),path.data(),nullptr};pid_t p=-1;int rc=posix_spawnp(&p,args[0],nullptr,nullptr,args,environ);int st=0;if(rc||waitpid(p,&st,0)!=p||!WIFEXITED(st)||WEXITSTATUS(st))notify("Falha ao registrar aplicativos");else notify("Aplicativos atualizados");}
 void finishApp(){
- if(appStage==0){appName=appText;appText=appEditIndex>=4?appEntries[appEditIndex].url:"https://";appStage=1;return;}
- if(!appName.empty()&&(appText.rfind("https://",0)==0||appText.rfind("http://",0)==0)&&appEntries.size()<12){if(appEditIndex>=4)appEntries[appEditIndex]={appName,appText,"globe","webkit"};else appEntries.insert(appEntries.end()-1,{appName,appText,"globe","webkit"});saveApps();}
+ if(appStage==0){appName=appText;appText=appEditIndex>=5?appEntries[appEditIndex].url:"https://";appStage=1;return;}
+ if(appStage==1){if(appName.empty()||!(appText.rfind("https://",0)==0||appText.rfind("http://",0)==0)){status="Informe um nome e um endereço HTTP(S).";return;}appURL=appText;appEngine=(appEditIndex>=5&&appEntries[appEditIndex].engine=="firefox")||appURL.find("web.whatsapp.com")!=string::npos?1:0;appStage=2;SDL_StopTextInput();return;}
+ if(appStage==2&&(appEditIndex>=5||appEntries.size()<15)){AppEntry a{appName,appURL,"globe",appEngine?"firefox":"webkit"};if(appEditIndex>=5)appEntries[appEditIndex]=a;else appEntries.insert(appEntries.end()-1,a);saveApps();}
  appEditing=false;SDL_StopTextInput();appText.clear();
 }
-void editApp(){if(dashIndex<4||dashIndex>=int(appEntries.size())-1)return;appEditing=true;appEditIndex=dashIndex;appStage=0;appText=appEntries[dashIndex].name;SDL_StartTextInput();dirty=true;}
+void editApp(){if(dashIndex<5||dashIndex>=int(appEntries.size())-1)return;appEditing=true;appEditIndex=dashIndex;appStage=0;appText=appEntries[dashIndex].name;SDL_StartTextInput();dirty=true;}
 void activateApp(){
  if(appEntries.empty())loadApps();auto a=appEntries[std::clamp(dashIndex,0,int(appEntries.size())-1)];
- if(a.name=="Adicionar app"){appEditing=true;appEditIndex=-1;appStage=0;appText.clear();SDL_StartTextInput();}
+ if(a.engine.empty()){appEditing=true;appEditIndex=-1;appStage=0;appText.clear();SDL_StartTextInput();}
+ else if(a.engine=="browser")start({"retrolinux-app","browser"});
+ else if(a.engine=="steam")start({"retrolinux-steam"});
  else start({"retrolinux-webapp",a.engine,a.url,a.name});
 }
 void drawApps(){
  if(appEntries.empty())loadApps();
- for(int i=0;i<int(appEntries.size());i++){auto& a=appEntries[i];iconTile(appTile(i),a.name,a.icon=="plus"?"install":a.icon,dashIndex==i,true);}
- if(appEditing){fill(r,{340,250,600,190},hzPanel);txt(r,medium.p,appStage?"Endereço do site":"Nome do aplicativo",365,270,hzText);fill(r,{365,335,550,54},rlWhite);txt(r,medium.p,appText+" |",380,346,hzText,521);txt(r,small.p,"Enter: continuar  •  Esc: cancelar",365,406,hzMuted);if(appEditIndex>=4&&appStage==0)txt(r,small.p,"F2: excluir   F5 / F8: mover",365,430,hzMuted);}
+ for(int i=0;i<int(appEntries.size());i++){auto& a=appEntries[i];iconTile(appTile(i),a.name,a.icon=="plus"?"install":a.icon,dashIndex==i,false);}
+ if(appEditing&&appStage==2){fill(r,{340,240,600,210},hzPanel);txt(r,medium.p,"Instalar aplicativo • escolher motor",365,265,hzText);for(int i=0;i<2;i++){fill(r,{365,315+45*i,550,42},appEngine==i?rlGreen:rlWhite);txt(r,small.p,i?"Firefox (app independente)":"WebKit (app leve)",380,326+45*i,appEngine==i?rlWhite:hzText);}txt(r,small.p,"Enter / A: confirmar  •  Esc / B: cancelar",365,415,hzMuted);}
+ else if(appEditing){fill(r,{340,250,600,190},hzPanel);txt(r,medium.p,appStage?"Endereço do site":"Nome do aplicativo",365,270,hzText);fill(r,{365,335,550,54},rlWhite);txt(r,medium.p,appText+" |",380,346,hzText,521);txt(r,small.p,"Enter: continuar  •  Esc: cancelar",365,406,hzMuted);if(appEditIndex>=5&&appStage==0)txt(r,small.p,"F2: excluir   F5 / F8: mover",365,430,hzMuted);}
 }
-// Smooth, original avatar silhouettes; independent from commercial avatar assets.
-std::array<int,12> avEdit{};int avatarProfileIndex=0;string avatarEditingId;
-SDL_Rect avatarRow(int i)const{return {88,138+i*40,585,37};}
-static int avatarCount(int i){const int n[]={3,6,6,8,6,5,5,5,4,6,8,4};return n[i];}
-void openAvatar(){beginTileMotion();avatarProfileIndex=dashIndex;avatarEditingId=profiles[dashIndex].id;std::ifstream f(configBase()/"profiles"/avatarEditingId/"avatar-v2");for(int i=0;i<12;i++){avEdit[i]=0;f>>avEdit[i];avEdit[i]=std::clamp(avEdit[i],0,avatarCount(i)-1);}screen=8;dashIndex=0;}
-void avatarMove(int dx,int dy){dashIndex=std::clamp(dashIndex+dy,0,11);if(dx)avEdit[dashIndex]=(avEdit[dashIndex]+dx+avatarCount(dashIndex))%avatarCount(dashIndex);dirty=true;}
-void saveAvatar(){string out;for(auto v:avEdit)out+=std::to_string(v)+" ";writeLocal(configBase()/"profiles"/avatarEditingId/"avatar-v2",out+"\n");clearAvatarTextures();screen=5;dashIndex=avatarProfileIndex;notify("Avatar salvo");}
-void smoothAvatar(const std::array<int,12>& a,SDL_Rect q){
- auto col=[](uint32_t c){return SDL_Color{Uint8(c>>16),Uint8(c>>8),Uint8(c),255};};
- const uint32_t skins[]={0xf6d3b4,0xe8b18c,0xc8916d,0xad7151,0x805139,0x56372f};
- const uint32_t hair[]={0x382b27,0x231f20,0x74503b,0xc08e50,0xac4f32,0xe2d5bc,0x65666c,0x294d5c};
- const uint32_t clothes[]={0x397b62,0x376c9e,0x884d7c,0xd79548,0x484b58,0xb34e4d,0x819a38,0x80b7bc};
- auto sk=col(skins[a[2]%6]),ha=col(hair[a[3]%8]),cl=col(clothes[a[10]%8]);
- int cx=q.x+q.w/2,cy=q.y+q.h*40/100;int unit=std::min(q.w,q.h);auto ell=[&](int x,int y,int rx,int ry,SDL_Color c){rx=std::max(1,rx*unit/300);ry=std::max(1,ry*unit/300);x=cx+x*unit/300;y=cy+y*unit/300;SDL_SetRenderDrawColor(r,c.r,c.g,c.b,c.a);for(int j=-ry;j<=ry;j++){int k=int(rx*std::sqrt(std::max(0.0,1.-double(j*j)/(ry*ry))));SDL_RenderDrawLine(r,x-k,y+j,x+k,y+j);}};
- ell(0,140,98,10,col(0xc3cbc9));ell(0,104,75+a[11]*5,54,cl);ell(0,77,25,28,shade(sk,90));
- if(a[0]==1||a[3]%3==2){ell(-42,8,28,68,ha);ell(42,8,28,68,ha);}
- int fw=53+a[1]*3;ell(-fw,7,11,17,sk);ell(fw,7,11,17,sk);ell(0,0,fw,67,sk);ell(-fw/2,9,10,6,shade(sk,96));ell(fw/2,9,10,6,shade(sk,96));
- if(a[3]!=7){ell(0,-52,fw+3,26,ha);ell(-fw+12,-35,18,30,ha);if(a[3]%2==0)ell(24,-39,31,15,ha);else ell(-12,-43,35,18,ha);}
- auto eye=col(0x30343a);int ey=-10+a[4]*2;
- for(int sign:{-1,1}){ell(sign*24,ey,11,7+a[4]%3,col(0xfaf7f1));ell(sign*24,ey,5,7,eye);ell(sign*23,ey-2,2,2,rlWhite);ell(sign*24,ey-16,12,2,ha);}
- ell(0,11,5+a[5],8,shade(sk,90));ell(0,31,13+a[6]*2,3+a[6]%3,col(0xa65d55));if(a[6]%2==0)ell(0,29,10+a[6],2,col(0xf9e4d6));if(a[7])ell(0,48,24+a[7]*3,13,ha);
- if(a[8]){for(int sign:{-1,1}){int x=cx+sign*24*unit/300;int y=cy+ey*unit/300;SDL_Rect g{x-17*unit/300,y-12*unit/300,34*unit/300,24*unit/300};outline(r,g,col(0x414950));}line(r,cx-7*unit/300,cy+ey*unit/300,cx+7*unit/300,cy+ey*unit/300,eye);}
- if(a[9])ell(0,107,12+a[9]*3,8,col(0xe0ded0));
+// Original 64x64 layered 16-bit avatars. Every option has a descriptive name.
+avatar16::Values avEdit{};
+int avatarProfileIndex=0,avatarOffset=0;string avatarEditingId;bool avatarChoosing=false;int avatarOption=0;
+SDL_Rect avatarRow(int i)const{return {88,169+i*47,608,43};}
+static int avatarCount(int i){return int(avatar16::fields[std::clamp(i,0,avatar16::field_count-1)].options.size());}
+void openAvatar(){beginTileMotion();avatarProfileIndex=dashIndex;avatarEditingId=profiles[dashIndex].id;avEdit=avatar16::load(configBase()/"profiles"/avatarEditingId);screen=8;dashIndex=avatarOffset=0;avatarChoosing=false;}
+void avatarMove(int dx,int dy){
+ if(avatarChoosing){avatarOption=std::clamp(avatarOption+dx+dy*4,0,avatarCount(dashIndex)-1);}
+ else{dashIndex=std::clamp(dashIndex+dy,0,avatar16::field_count-1);if(dashIndex<avatarOffset)avatarOffset=dashIndex;if(dashIndex>=avatarOffset+9)avatarOffset=dashIndex-8;if(dx>0){avatarChoosing=true;avatarOption=avEdit[dashIndex];}}
+ dirty=true;
+}
+void activateAvatar(){if(avatarChoosing){avEdit[dashIndex]=avatarOption;avatarChoosing=false;}else{avatarChoosing=true;avatarOption=avEdit[dashIndex];}dirty=true;}
+SDL_Rect avatarOptionRect(int i)const{return {720+(i%4)*119,185+(i/4)*180,115,174};}
+void saveAvatar(){
+ string out;for(auto v:avEdit)out+=std::to_string(v)+" ";
+ if(!writeLocal(configBase()/"profiles"/avatarEditingId/"avatar-v3",out+"\n")){notify("Não foi possível salvar o avatar");return;}
+ clearAvatarTextures();screen=5;dashIndex=avatarProfileIndex;notify("Avatar salvo");
 }
 void drawAvatarEditor(){
- const char* labels[]={"Apresentação","Formato do rosto","Tom de pele","Cabelo","Olhos","Nariz","Boca","Barba","Óculos","Acessório","Roupa","Corpo"};
- const char* genders[]={"Masculino","Feminino","Neutro"};
- for(int i=0;i<12;i++){auto q=avatarRow(i);bool f=dashIndex==i;fill(r,q,f?rlGreen:rlWhite);txt(r,small.p,labels[i],q.x+14,q.y+8,f?rlWhite:hzText,320);txt(r,small.p,i==0?genders[avEdit[i]]:"‹  Opção "+std::to_string(avEdit[i]+1)+" / "+std::to_string(avatarCount(i))+"  ›",q.x+360,q.y+8,f?rlWhite:hzMuted,214);}
- fill(r,{708,138,484,477},hzPanel);smoothAvatar(avEdit,{755,158,390,390});centerText(medium.p,"Seu avatar",{724,555,452,42},hzText);
+ auto current=std::clamp(dashIndex,0,avatar16::field_count-1);
+ auto& field=avatar16::fields[current];
+ txt(r,titleFont.p,field.group,88,101,hzText,605);
+ txt(r,small.p,"Opção "+std::to_string(current+1)+" de "+std::to_string(avatar16::field_count)+"  •  Role para explorar",90,138,hzMuted,600);
+ for(int i=0;i<9&&avatarOffset+i<avatar16::field_count;i++){
+  int idx=avatarOffset+i;auto& f=avatar16::fields[idx];auto q=avatarRow(i);bool focus=idx==current;
+  fill(r,q,focus?rlGreen:rlWhite);
+  string label=f.label;if(label=="Tipo"||label=="Cor"||label=="Estilo"||label=="Volume")label=string(f.group)+" • "+label;
+  txt(r,small.p,label,q.x+14,q.y+12,focus?rlWhite:hzText,300);
+  txt(r,small.p,f.options[avEdit[idx]],q.x+316,q.y+12,focus?rlWhite:hzMuted,275);
+ }
+ fill(r,{698,169,4,419},hzEdge);fill(r,{698,169+int(419.*avatarOffset/avatar16::field_count),4,std::max(26,419*9/avatar16::field_count)},rlGreen);
+ fill(r,{708,138,484,477},hzPanel);
+ if(avatarChoosing){
+  txt(r,small.p,string(field.group)+" / "+field.label,725,151,hzText,450);
+  for(int i=0;i<avatarCount(current);i++){auto a=avEdit;a[current]=i;auto q=avatarOptionRect(i);fill(r,q,i==avatarOption?hzLime:rlWhite);
+   pixelAvatar(a,{q.x+3,q.y+3,q.w-6,119});
+   string label=field.options[i];int tw=0,th=0;TTF_SizeUTF8(small.p,label.c_str(),&tw,&th);auto split=label.rfind(' ');
+   if(tw>q.w-10&&split!=string::npos){centerText(small.p,label.substr(0,split),{q.x+3,q.y+122,q.w-6,24},hzText);centerText(small.p,label.substr(split+1),{q.x+3,q.y+145,q.w-6,24},hzText);}
+   else centerText(small.p,label,{q.x+3,q.y+125,q.w-6,37},hzText);}
+  txt(r,small.p,"A: confirmar  •  B: cancelar",728,568,hzText,450);
+ }else{
+  // Checkerboard for transparency; the sprite stays crisp at six native pixels.
+  SDL_Rect preview{758,149,384,384};
+  for(int y=0;y<12;y++)for(int x=0;x<12;x++)fill(r,{preview.x+x*32,preview.y+y*32,32,32},(x+y)%2?SDL_Color{217,222,226,255}:SDL_Color{235,238,241,255});
+  pixelAvatar(avEdit,preview);
+  centerText(small.p,"Pixel art 16-bit  •  corpo inteiro",{724,536,452,28},hzText);
+  fill(r,{745,570,410,38},rlGreen);centerText(small.p,"Salvar avatar (F / X)",{745,570,410,38},rlWhite);
+ }
 }

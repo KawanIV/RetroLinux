@@ -21,12 +21,15 @@ def safe_url(path):
     except ValueError:return False
 
 def window_matches(group, instance, app):
-    return app in (group or "").lower() or app in (instance or "").lower()
+    names=((group or "").lower(),(instance or "").lower())
+    if app.startswith("rlwebapp-"):return app in names
+    if any(n.startswith("rlwebapp-") for n in names):return False
+    return any(app in n for n in names)
 
 
-def make_toolbar(mode,path,leave,close_browser_windows,preview=False):
+def make_toolbar(mode,path,leave,close_browser_windows,preview=False,webapp_title=None):
     from gi.repository import Gtk,Gdk
-    label,_=APPS[mode]
+    label=webapp_title or APPS[mode][0]
     window = Gtk.Window(title="RetroLinux — " + label)
     window.set_type_hint(Gdk.WindowTypeHint.DOCK)
     window.set_decorated(False)
@@ -60,7 +63,7 @@ def make_toolbar(mode,path,leave,close_browser_windows,preview=False):
     else:
         def close_browser():
             if preview:return
-            confirm=Gtk.MessageDialog(transient_for=window,modal=True,message_type=Gtk.MessageType.QUESTION,buttons=Gtk.ButtonsType.OK_CANCEL,text="Fechar navegador para liberar memória?")
+            confirm=Gtk.MessageDialog(transient_for=window,modal=True,message_type=Gtk.MessageType.QUESTION,buttons=Gtk.ButtonsType.OK_CANCEL,text="Fechar aplicativo para liberar memória?" if webapp_title else "Fechar navegador para liberar memória?")
             confirm.format_secondary_text("Downloads em andamento podem ser interrompidos. O navegador poderá pedir confirmação.")
             ok=confirm.run()==Gtk.ResponseType.OK;confirm.destroy()
             if ok:close_browser_windows()
@@ -70,17 +73,17 @@ def make_toolbar(mode,path,leave,close_browser_windows,preview=False):
         target=Path.home()/"RetroLinux"/name
         try:
             target.mkdir(parents=True,exist_ok=True)
-            subprocess.Popen(["pcmanfm",str(target)] if mode=="files" else ["firefox-esr","--new-tab","about:downloads"],start_new_session=True)
+            subprocess.Popen(["pcmanfm",str(target)] if mode=="files" or webapp_title else ["firefox-esr","--new-tab","about:downloads"],start_new_session=True)
         except OSError as exc:status.set_text("Falha ao abrir: "+str(exc))
     actions["games"]=lambda:open_folder("Jogos")
     actions["downloads"]=lambda:open_folder("Downloads")
-    bar,status=toolbar_widget(mode,actions,label);window.add(bar)
+    bar,status=toolbar_widget("webapp" if webapp_title else mode,actions,label);window.add(bar)
     window.connect("delete-event",lambda *_:(leave(),True)[1])
     height=TOOLBAR_H;window.set_size_request(width,height);window.show_all()
     return window,status,width,height
 
 
-def run(mode, path):
+def run(mode, path, webapp_class=None, webapp_title=None, webapp_profile=None):
     import gi
     gi.require_version("Gtk", "3.0")
     gi.require_version("GdkX11", "3.0")
@@ -91,6 +94,7 @@ def run(mode, path):
     style()
     start_clock=time.monotonic()
     label, appclass = APPS[mode]
+    if webapp_class:label,appclass=webapp_title,webapp_class
     window = None
     proc = None
     seen = set()
@@ -126,7 +130,7 @@ def run(mode, path):
     try:
         def close_browser_windows():
             for win in primary_windows():win.close(timestamp())
-        window,status,width,height=make_toolbar(mode,path,leave,close_browser_windows)
+        window,status,width,height=make_toolbar(mode,path,leave,close_browser_windows,webapp_title=webapp_title)
         # Reserve a strip at the top so maximized windows do not cover the button.
         xid = window.get_window().get_xid()
         for name, value in (
@@ -167,13 +171,15 @@ def run(mode, path):
         screen.connect("window-closed", on_closed)
         existing = primary_windows()
         if existing:
-            if mode == "browser" and safe_url(path):
+            if mode == "browser" and not webapp_class and safe_url(path):
                 subprocess.Popen(["firefox-esr", "--new-tab", path], start_new_session=True)
             for win in existing:
                 display(win)
             display(existing[-1], activate=True)
         else:
             cmd = ["pcmanfm", path] if mode == "files" else ["firefox-esr"] + ([path] if safe_url(path) else ["file:///usr/share/retrolinux/inicio.html"])
+            if webapp_class:
+                cmd=["firefox-esr","--class",webapp_class,"--name",webapp_class,"--profile",webapp_profile,"--no-remote","--new-window",path]
             proc = subprocess.Popen(cmd, start_new_session=True)
             status.set_text(label + " — abrindo…")
 
@@ -204,7 +210,14 @@ def main():
     parser.add_argument("path", nargs="?", default=os.path.expanduser("~/RetroLinux"))
     parser.add_argument("--preview",action="store_true")
     parser.add_argument("--render",type=Path)
+    parser.add_argument("--webapp-class")
+    parser.add_argument("--webapp-title")
+    parser.add_argument("--webapp-profile")
     args = parser.parse_args()
+    if any((args.webapp_class,args.webapp_title,args.webapp_profile)) and not (
+            args.mode=="browser" and args.webapp_class and args.webapp_class.startswith("rlwebapp-")
+            and args.webapp_title and args.webapp_profile and safe_url(args.path)):
+        parser.error("Perfil webapp incompleto")
     try:
         if args.render:
             from retrolinux_surfaces import export_png
@@ -217,7 +230,7 @@ def main():
             style()
             window,_,_,_=make_toolbar(args.mode,args.path,lambda *_:Gtk.main_quit(),lambda:None,preview=True)
             Gtk.main();window.destroy()
-        else:run(args.mode,args.path)
+        else:run(args.mode,args.path,args.webapp_class,args.webapp_title,args.webapp_profile)
         return 0
     except Exception as exc:
         print("RetroLinux: falha na barra de retorno:", exc, file=sys.stderr)

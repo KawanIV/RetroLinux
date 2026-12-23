@@ -1,0 +1,51 @@
+#!/usr/bin/python3
+"""Standalone consoles; isolate profile data, gate unsupported CPU and missing binaries."""
+import os,sys,shutil,subprocess,zipfile,json
+from pathlib import Path
+import retrolinux_profiles as p
+import retrolinux_log as diag
+from retrolinux_performance import game_guard
+ROOT=Path("/opt/retrolinux/modern")
+def message(text):
+    print(text,file=sys.stderr)
+    if os.environ.get("DISPLAY"):subprocess.run(["zenity","--error","--title=RetroLinux", "--text="+text],check=False)
+def flags():
+    try:return set(next(x.split(":",1)[1] for x in Path("/proc/cpuinfo").read_text().splitlines() if x.startswith("flags")).split())
+    except (OSError,StopIteration):return set()
+def main():
+    if len(sys.argv)!=3:return 2
+    system,game=sys.argv[1:];game=str(Path(game).resolve())
+    if system not in ("PS2","PS3","Xbox360") or not Path(game).is_file():return 2
+    requirements={"PS2":{"sse4_1"},"PS3":{"avx"},"Xbox360":{"avx"}}
+    required_file={"PS2":"pcsx2.AppImage","PS3":"rpcs3.AppImage","Xbox360":"xenia.zip"}[system]
+    if not (ROOT/required_file).is_file():message("Emulador não está na ISO: "+system);return 1
+    try:
+        manifest=json.loads((ROOT/"manifest.json").read_text())
+        asset=next(x["asset"] for x in manifest if x["name"]=={"PS2":"pcsx2","PS3":"rpcs3","Xbox360":"xenia"}[system])
+        if "avx2" in asset.lower():requirements[system].add("avx2")
+    except (OSError,ValueError,KeyError,StopIteration,TypeError):pass
+    if not requirements[system]<=flags():message("Processador incompatível com "+system+". Os emuladores clássicos continuam disponíveis.");return 1
+    cfg=p.profile()/"modern"/system;cfg.mkdir(parents=True,exist_ok=True)
+    env=os.environ.copy();env.update({"XDG_CONFIG_HOME":str(cfg/"config"),"XDG_DATA_HOME":str(cfg/"data"),"XDG_CACHE_HOME":str(cfg/"cache"),"APPIMAGE_EXTRACT_AND_RUN":"1","MESA_SHADER_CACHE_MAX_SIZE":"256M"})
+    if system=="PS2":args=[str(ROOT/"pcsx2.AppImage"),"-fullscreen","--",game]
+    elif system=="PS3":args=[str(ROOT/"rpcs3.AppImage"),game]
+    else:
+        env["WINEPREFIX"]=str(cfg/"wine");target=cfg/"xenia";exe=target/"xenia.exe"
+        if not exe.is_file():
+            target.mkdir(exist_ok=True)
+            with zipfile.ZipFile(ROOT/"xenia.zip") as z:
+                for member in z.infolist():
+                    path=(target/member.filename).resolve()
+                    if not path.is_relative_to(target.resolve()):raise ValueError("ZIP inválido")
+                z.extractall(target)
+            exe=next(target.rglob("xenia.exe"),exe)
+        args=["wine",str(exe),"--gpu=vulkan",game]
+    guard=game_guard()
+    try:
+        diag.log("emuladores","inicio",True,console=system,game=Path(game).name,standalone=True)
+        done=subprocess.run(args,env=env,cwd=cfg);diag.log("emuladores","fim",True,console=system,returncode=done.returncode)
+        return done.returncode
+    except (OSError,ValueError,zipfile.BadZipFile) as e:message("Falha ao iniciar "+system+": "+str(e));return 1
+    finally:
+        if guard:guard.close()
+if __name__=="__main__":sys.exit(main())

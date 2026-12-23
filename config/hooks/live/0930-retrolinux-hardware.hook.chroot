@@ -23,3 +23,4 @@ if grep -qs '^SystemdService=blueman-mechanism.service$' /usr/share/dbus-1/syste
     echo "Blueman: mecanismo sob demanda via D-Bus."
 fi
 systemctl enable retrolinux-zram.service
+systemctl enable retrolinux-calibrate.service
