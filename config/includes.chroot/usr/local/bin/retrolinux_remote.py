@@ -169,6 +169,11 @@ def report(reason):
                     if r:rows.append(r)
             except OSError:continue
         data['events'].extend(rows[-(150 if channel=='desempenho' else 100):])
+    try:
+        import retrolinux_diagnostic_full as full
+        complete=full.remote_snapshot(full.latest())
+        if complete:data["complete"]=complete
+    except (OSError,ValueError,TypeError,KeyError):pass
     # Trim only oldest rows until bounded; preserve each channel's latest entries.
     while len(json.dumps(data,ensure_ascii=False,separators=(',',':')).encode())>MAX_REPORT and data['events']:
         data['events']=data['events'][len(data['events'])//10+1:]

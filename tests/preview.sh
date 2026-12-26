@@ -11,7 +11,7 @@ chmod +x tests/preview-fixtures/retrolinux-native tests/preview-fixtures/xrandr
 ln -s "$PWD/tests/preview-fixtures/retrolinux-native" "$tmp/bin/retrolinux-native"
 ln -s "$PWD/tests/preview-fixtures/xrandr" "$tmp/bin/xrandr"
 env HOME="$tmp/home" PATH="$tmp/bin:$PATH" SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$bin" --preview "$output"
-for name in 08b-confirmar-desligamento 08c-desligamento 06b-estatisticas 11b-emuladores-opcoes 12b-resolucao-opcoes 18-lista-opcoes 18b-n64-opcoes; do
+for name in R12.2-category-system R12.2-category-av R12.2-category-network R12.2-category-controls R12.2-category-games R12.2-retrolinux-personalizar R12.2-retrolinux-diagnostics R12.2-category-maintenance 08b-confirmar-desligamento 08c-desligamento 06b-estatisticas 11b-emuladores-opcoes 12b-resolucao-opcoes 18-lista-opcoes 18b-n64-opcoes; do
   test -s "$output/$name.bmp"
 done
 echo 'OK: prévias com backend real e hardware simulado.'

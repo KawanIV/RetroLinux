@@ -5,6 +5,8 @@ from pathlib import Path
 import retrolinux_profiles as p
 import retrolinux_performance as perf
 import retrolinux_r12 as r12
+import retrolinux_categories as cats
+import retrolinux_diagnostic_full as full
 BASE=p.base()
 HERE=Path(__file__).parent
 def command(*args, timeout=4):
@@ -43,6 +45,12 @@ def resolution():
             return name, current, modes
     raise RuntimeError("Nenhuma tela conectada")
 def options(page,k):
+    if k=="reset-defaults" and page in ("category-system","category-av","category-controls","category-games","retrolinux-personalizar"):
+        return [("cancel","Cancelar"),("yes","Restaurar preferências")]
+    if page=="system-general" and k in ("keyboard-layout","language","timezone"):
+        return cats.regional_options(k)
+    if page=="system-general" and k=="ntp":return [("true","Automático"),("false","Desativado")]
+
     # Values are allowlisted and applied only after an explicit selection.
     toggles=("auto-import","resume","boot","sounds","slides","notifications","quick","mute","wifi","power","joy","ra","hardcore","auto","game-mode","music")
     if page.startswith("game:"):
@@ -69,6 +77,7 @@ def options(page,k):
     if k in toggles:return [("true","Ativado"),("false","Desativado")]
     return []
 def select_rows(page,k):
+    if page=="retrolinux-performance" and k in ("game-display","n64-resolution"):page="game-video"
     import io,contextlib
     output=io.StringIO()
     with contextlib.redirect_stdout(output):rows(page)
@@ -177,7 +186,57 @@ def bluetooth_rows(refresh=False):
     if not devices:row("","Nenhum dispositivo encontrado","","Selecione Atualizar dispositivos para iniciar a busca.")
 
 def rows(page,refresh=False):
-    if page.startswith("game:"):
+    if page in cats.CATEGORIES:
+        cats.category_rows(page,row)
+    elif page=="system-general":
+        row("keyboard-layout","Layout do teclado",p.read(BASE/"keyboard-layout","br"),"Aplicado à sessão e lembrado após reiniciar.","choice")
+        row("language","Idioma do sistema",p.read(BASE/"language",os.environ.get("LANG","pt_BR.UTF-8")),"Locais instalados; aplicado aos aplicativos na próxima sessão. A interface RetroLinux mantém português.","choice")
+        try:
+            row("timezone","Fuso horário",command("timedatectl","show","-p","Timezone","--value"),"Pode exigir autorização do sistema.","choice")
+            row("ntp","Horário automático","Automático" if command("timedatectl","show","-p","NTP","--value")=="yes" else "Desativado","Sincronização de horário do Linux.","choice")
+        except (RuntimeError,OSError):row("","Horário do sistema","Indisponível","Serviço de horário não acessível.")
+        row("","Bateria",r12.battery(),"Informação do notebook, quando disponível.")
+        row("","Touchpad",", ".join(r12.touchpads()) or "Não detectado","Dispositivos XInput.")
+    elif page=="game-video":
+        row("game-display","Escala dos jogos",p.read(BASE/"game-display","original"),"Escolha a proporção da imagem.")
+        row("n64-resolution","Resolução interna N64",p.read(BASE/"n64-resolution","auto"),"Aplicado ao Mupen64Plus-Next.")
+    elif page=="ethernet":
+        devices=[d for d in Path("/sys/class/net").glob("*") if d.name!="lo" and not (d/"wireless").exists()]
+        for d in devices:row("",d.name,p.read(d/"operstate","indisponível"),"Velocidade: "+p.read(d/"speed","indisponível")+" Mb/s")
+        if not devices:row("","Sem interface Ethernet","","Conecte um adaptador.")
+    elif page=="virtual-keyboard":
+        row("","Teclado virtual","Automático","Ao usar um controle, os campos de texto abrem o teclado virtual. A confirma, B volta, Start aceita.")
+    elif page=="game-bios":
+        target=Path.home()/"RetroLinux/BIOS"
+        for label,files in (("PlayStation",("scph5500.bin","scph5501.bin","scph5502.bin")),("Saturn",("saturn_bios.bin","sega_101.bin","mpr-17933.bin")),("Mega CD",("bios_CD_U.bin","bios_CD_E.bin","bios_CD_J.bin"))):
+            row("",label,str(sum((target/f).is_file() for f in files))+" arquivo(s)","Firmware opcional ou necessário conforme núcleo; apenas arquivos locais verificados.")
+        row("","Pasta BIOS","RetroLinux/BIOS","Use o gerenciador de arquivos para organizar o firmware autorizado.")
+    elif page=="retrolinux-diagnostics":
+        last=full.latest()
+        row("full-diagnostic","Executar diagnóstico completo","Executar","Coleta hardware, drivers, sistema e benchmark em segundo plano.","launch")
+        row("report-last","Consultar último relatório",last.get("date","") if last else "Nenhum","Resumo de saúde e todas as seções registradas.","page")
+        row("report-history","Histórico de diagnósticos",str(len(full.history()))+" relatório(s)","Compare as versões e medições anteriores.","page")
+        row("report-export","Exportar relatório","ZIP","Inclui diagnóstico completo, histórico e logs locais.","page")
+        row("remote-diagnostic","Configurar envio remoto","Abrir","Autorize, configure e envie o relatório técnico filtrado.","launch")
+    elif page=="report-export":
+        row("export-full","Gerar ZIP completo","Exportar","Salva diagnóstico, histórico e logs em Downloads.","launch")
+        row("dest","Destino externo",p.read(BASE/"diagnostic-destination","Não configurado"),"Opcional: pasta gravável em mídia montada para preservar logs Live.","text")
+    elif page=="report-last":
+        full.rows_report(row,full.latest())
+    elif page=="report-history":
+        for report in full.history():
+            b=report.get("sections",{}).get("benchmark") or {}
+            ui=b.get("ui_animation_p95_ms")
+            row("report-id:"+report["id"],report.get("date",""),report.get("release","") + (" • P95 "+str(round(ui,2))+" ms" if isinstance(ui,(float,int)) else ""),"Consultar todos os dados deste diagnóstico.","page")
+        if not full.history():row("","Histórico vazio","","Execute o diagnóstico completo.")
+    elif page.startswith("report-id:"):
+        full.rows_report(row,next((x for x in full.history() if x["id"]==page[10:]),None))
+    elif page.startswith("report-section:"):
+        parts=page.split(":",2)
+        report=next((x for x in full.history() if len(parts)==3 and x["id"]==parts[1]),None)
+        if report and parts[2] in report["sections"]:full.section_rows(row,report["sections"][parts[2]])
+        else:row("","Seção indisponível","","Execute um novo diagnóstico.")
+    elif page.startswith("game:"):
         g=perf.game_options(page[5:]);row("game-performance","Desempenho",g.get("performance","inherit"),"Perfil exclusivo deste jogo.");row("game-resolution","Resolução",g.get("display","inherit"),"Escala exclusiva deste jogo.")
     elif page=="arandr":
         name,current,modes=resolution()
@@ -202,10 +261,12 @@ def rows(page,refresh=False):
         opts=dict(x.split(maxsplit=1) for x in p.read(p.profile()/"ui.conf").splitlines() if len(x.split(maxsplit=1))==2)
         for k,l,d in [("boot","Animação inicial","1"),("sounds","Sons","1"),("slides","Imagens automáticas","1"),("notifications","Notificações","1"),("quick","Menu rápido (F10 / Start + Select)","1"),("volume","Volume do menu","70"),("interval","Intervalo de imagens","6"),("music","Música ambiente","1"),("music-volume","Volume da música","30")]:
             v=opts.get(k,d);row(k,l,("Ativado" if v=="1" else "Desativado") if k not in ("volume","interval","music-volume") else v,"Personalização por perfil.")
+        row("reset-defaults","Restaurar padrões","Confirmar","Reseta preferências visuais do perfil, sem apagar perfil.","choice")
     elif page=="retrolinux-performance":
         row("performance","Modo dos jogos",perf.MODES[perf.selected()],"O modo legado desativa efeitos custosos apenas na execução.")
         row("menu-renderer","Renderizador do menu",p.read(BASE/"menu-renderer","software"),"A mudança será aplicada ao reiniciar a sessão.")
-        row("game-display","Resolução dos jogos",p.read(BASE/"game-display","original"),"Escolha como a imagem é escalada na resolução do monitor.");row("n64-resolution","Resolução interna N64",p.read(BASE/"n64-resolution","auto"),"Aplicado apenas ao Mupen64Plus-Next; automático mantém o núcleo original.");row("game-mode","GameMode",p.read(BASE/"game-mode","false"),"Prioriza jogos temporariamente, sem overclock.");row("bench","Benchmark","Executar","Mede CPU, memória, disco e interface.","launch");row("calibrate","Recalibrar hardware","Executar","Reavalia recursos disponíveis e restaura modo automático.");row("browser-update","Atualizar navegadores","Abrir","Atualiza Firefox e WebKit após instalação.","launch");row("system-update","Atualizar sistema","Abrir","Atualiza pacotes Debian após instalação.","launch");row("steam-install","Steam","Instalar / abrir","Instalação opcional; exige hardware compatível.","launch")
+        row("game-mode","GameMode",p.read(BASE/"game-mode","false"),"Prioriza jogos temporariamente, sem overclock.")
+        row("calibrate","Recalibrar hardware","Executar","Reavalia recursos disponíveis e restaura modo automático.")
     elif page=="pavucontrol":
         row("volume","Volume",command("pactl","get-sink-volume","@DEFAULT_SINK@").split("/")[1].strip(),"Escolha o volume desejado na lista.")
         row("mute","Silenciar",command("pactl","get-sink-mute","@DEFAULT_SINK@").split(":")[-1].strip(),"Alternar som.")
@@ -237,13 +298,6 @@ def rows(page,refresh=False):
             for x in command("lspci","-k").splitlines():
                 if "VGA" in x or "Kernel driver in use" in x: row("",x.strip(),"","PCI")
         except RuntimeError: pass
-    elif page=="retrolinux-diagnostics":
-        for l in command("systemd-analyze").splitlines():row("",l,"","Tempo de inicialização")
-        row("remote-diagnostic","Diagnóstico remoto","Abrir","Envio opcional por e-mail para o RetroLinux.","launch")
-        row("export","Exportar diagnóstico","ZIP","Salva logs do RetroLinux em Downloads.")
-        row("dest","Destino adicional",p.read(BASE/"diagnostic-destination","Não configurado"),"Informe uma pasta em mídia montada; manterá logs após reinício do modo Live.","text")
-        row("bench","Benchmark","Executar","Mede desempenho.","launch")
-        row("","RAM",str(perf.memory_mib())+" MiB","Memória física")
     elif page=="retrolinux-art":
         row("auto-import","Importar downloads automaticamente",p.read(BASE/"auto-import","true"),"Organiza jogos e preserva os downloads originais.")
         row("import-games","Importar jogos manualmente","Abrir","Escolha arquivos ou resolva pendências.","launch")
@@ -261,7 +315,30 @@ def rows(page,refresh=False):
 def act(page,k,v):
     opts=options(page,k)
     if opts and v not in dict(opts):raise RuntimeError("Escolha uma opção válida.")
-    if page.startswith("game:") and k in ("game-performance","game-resolution"):
+    if k=="reset-defaults":
+        if v=="yes":cats.reset(page)
+        elif v!="cancel":raise ValueError("Confirmação inválida.")
+    elif page=="system-general":
+        if k=="keyboard-layout":
+            if v not in dict(cats.regional_options(k)):raise ValueError("Layout indisponível.")
+            command("setxkbmap",v);p.atomic(BASE/k,v+"\n")
+        elif k=="language":
+            if v not in dict(cats.regional_options(k)):raise ValueError("Idioma indisponível.")
+            p.atomic(BASE/k,v+"\n")
+        elif k=="timezone":
+            if v not in dict(cats.regional_options(k)):raise ValueError("Fuso indisponível.")
+            command("timedatectl","set-timezone",v,timeout=20)
+        elif k=="ntp":command("timedatectl","set-ntp",v,timeout=20)
+        else:raise ValueError("Opção indisponível.")
+    elif page=="game-video" and k in ("game-display","n64-resolution"):
+        if v not in dict(options(page,k)):raise ValueError("Opção inválida.")
+        p.atomic(BASE/k,v+"\n")
+    elif page=="retrolinux-diagnostics" and k=="full-diagnostic":
+        report=full.collect()
+        row("report-last","Diagnóstico concluído",str(report["seconds"])+" s","Abra o relatório para ver a saúde e cada seção.","page")
+    elif page in ("retrolinux-diagnostics","report-export") and k=="export-full":
+        row("","Exportado",str(full.export()),"ZIP local com relatório e histórico.")
+    elif page.startswith("game:") and k in ("game-performance","game-resolution"):
         perf.save_game_option(page[5:],"performance" if k=="game-performance" else "display",v)
     elif page=="arandr":
         if k=="confirm":r12.confirm_display()
@@ -368,7 +445,7 @@ def act(page,k,v):
             # Offload potentially lengthy network scan to a dedicated background process.
             subprocess.Popen([sys.executable,str(HERE/"retrolinux-art"),"--all"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
             row("","Busca iniciada","","Consulte o diagnóstico de artes.")
-    elif page=="retrolinux-diagnostics" and k=="dest":
+    elif page in ("retrolinux-diagnostics","report-export") and k=="dest":
         target=Path(v).expanduser().resolve(strict=True)
         if not target.is_dir() or not os.access(target,os.W_OK) or not any(x.is_mount() and x!=Path("/") for x in (target,*target.parents)):raise RuntimeError("Informe uma pasta gravável em mídia montada.")
         p.atomic(BASE/"diagnostic-destination",str(target)+"\n")

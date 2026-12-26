@@ -437,3 +437,17 @@ Controles genéricos não reconhecidos pelo SDL podem exigir mapeamento adiciona
 
 - Calamares no Debian 13: https://packages.debian.org/trixie/calamares-settings-debian
 - Docker: https://docs.docker.com/engine/containers/run/
+
+## R12.2 – organização e diagnóstico completo
+
+A Tela B reúne Sistema, Vídeo e áudio, Conectividade, Controles, Jogos e
+emuladores, Personalização, Diagnóstico e Manutenção. O botão Voltar retorna
+à categoria anterior; seletores não alteram valores até confirmar a escolha.
+
+Em Diagnóstico, execute o relatório completo (inclui benchmark), consulte o
+resultado e histórico, exporte o ZIP local ou configure o envio autorizado.
+Relatórios de falha automáticos incluem o último diagnóstico disponível,
+sem repetir benchmarks em segundo plano. O histórico local retém até 15
+execuções; o envio remoto transmite somente os campos filtrados, não os
+logs brutos. Para receber os campos novos, reimplante o Apps Script atualizado
+em integrations/google-apps-script. Consulte tests/VALIDACAO-R12.2.md.

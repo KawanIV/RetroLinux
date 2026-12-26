@@ -39,11 +39,11 @@ python3 "$project/scripts/fetch-modern.py" config/includes.chroot/opt/retrolinux
 python3 "$project/scripts/build-packages.py" config/includes.chroot "$project/dist/packages"
 mkdir -p config/packages.chroot
 cp "$project/dist/packages/"*.deb config/packages.chroot/
-iso_name=RetroLinux-0.1-R12.1-amd64.iso
+iso_name=RetroLinux-0.1-R12.2-amd64.iso
 if [[ ${RETROLINUX_PRIVATE_TEST_ROMS:-0} == 1 ]]; then
   [[ -z "${GITHUB_ACTIONS:-}" ]] || { echo "ROMs privadas não são permitidas no CI."; exit 1; }
   python3 "$project/scripts/private-test-roms.py" /tmp/retrolinux-private-roms config/includes.chroot/usr/share/retrolinux-private-test-roms
-  iso_name=RetroLinux-0.1-R12.1-PRIVATE-TEST-amd64.iso
+  iso_name=RetroLinux-0.1-R12.2-PRIVATE-TEST-amd64.iso
 fi
 lb build 2>&1 | tee "$project/dist/build.log"
 # Validate the actual compressed tree used in the binary image, after all cleanup hooks.

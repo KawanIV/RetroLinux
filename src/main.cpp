@@ -620,6 +620,10 @@ int main(int argc,char** argv){
     menu.nativeTask.wait();menu.pollNative();
     if(menu.nativeOptions.empty()){std::cerr<<"Prévia: lista vazia: "<<key<<std::endl;return false;}return true;
    };
+   for(auto& page:menu.settingTiles()){
+    string name="R12.2-"+page.command;
+    if(!nativeSave(name.c_str(),page.command.c_str(),page.label.c_str()))return 1;
+   }
    if(!nativeSave("11-config-emuladores","retrolinux-emulators","Emuladores"))return 1;
    if(!previewChoice("N64")||!save("11b-emuladores-opcoes",7,menu.dashIndex))return 1;menu.closeNativeChoice();
    if(!nativeSave("12-config-resolucao","arandr","Resolução de tela"))return 1;
@@ -633,7 +637,7 @@ int main(int argc,char** argv){
    if(!menu.dashEvent(profileClick)||menu.screen!=5||menu.profiles[menu.dashIndex].id!=menu.activeProfile)return 1;
    menu.openAvatar();if(menu.screen!=8)return 1;menu.dashBack();if(menu.screen!=5)return 1;
    menu.appEditing=true;menu.appStage=2;menu.appEngine=0;if(!save("17-app-motor",6))return 1;menu.appEditing=false;
-   if(!nativeSave("18a-desempenho","retrolinux-performance","Desempenho"))return 1;
+   if(!nativeSave("18a-desempenho","game-video","Escala dos jogos"))return 1;
    if(!previewChoice("game-display")||!save("18-lista-opcoes",7,menu.dashIndex))return 1;menu.closeNativeChoice();
    if(!previewChoice("n64-resolution")||!save("18b-n64-opcoes",7,menu.dashIndex))return 1;menu.closeNativeChoice();
    // Use the exact same input/render path to verify a modal closes without applying.

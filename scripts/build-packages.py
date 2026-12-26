@@ -5,7 +5,7 @@ Every build emits a complete component set; clients compare content digests.
 import hashlib,json,os,shutil,subprocess,sys,tempfile
 from pathlib import Path
 root=Path(sys.argv[1]);dest=Path(sys.argv[2]);dest.mkdir(parents=True,exist_ok=True)
-version=os.environ.get('RETROLINUX_PACKAGE_VERSION','0.1.12.1')
+version=os.environ.get('RETROLINUX_PACKAGE_VERSION','0.1.12.2')
 groups={
  'interface':['usr/local/bin/retrolinux-menu'],
  'resources':['usr/local/share/retrolinux','usr/share/retrolinux'],

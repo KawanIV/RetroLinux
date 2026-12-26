@@ -17,6 +17,7 @@ xserver-xorg
 xserver-xorg-video-all
 xserver-xorg-input-all
 x11-xserver-utils
+x11-xkb-utils
 libgl1-mesa-dri
 libgl1
 libegl1

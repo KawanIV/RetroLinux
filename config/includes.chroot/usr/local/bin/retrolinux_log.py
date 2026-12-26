@@ -102,13 +102,16 @@ def sync_logs():
                 with (directory/(channel+".log")).open("rb") as f: os.fsync(f.fileno())
             except OSError: pass
 
-def export(path, summary=""):
+def export(path, summary="",extra=None):
     path=Path(path)
     fd,tmp=tempfile.mkstemp(prefix=".diagnostico-",suffix=".zip",dir=path.parent)
     os.close(fd)
     try:
         with zipfile.ZipFile(tmp,"w",zipfile.ZIP_DEFLATED) as z:
             z.writestr("resumo.txt",summary)
+            for name, data in (extra or {}).items():
+                if name in ("diagnostico-completo.json","historico-diagnosticos.json"):
+                    z.writestr(name,json.dumps(data,ensure_ascii=False,indent=2))
             for directory,prefix in ((root(),"local"),(external(),"externo")):
                 if directory is None: continue
                 for channel in CHANNELS:

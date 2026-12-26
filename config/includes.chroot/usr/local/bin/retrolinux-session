@@ -2,6 +2,15 @@
 set -eu
 if [ "$(id -u)" -eq 0 ]; then exit 1; fi
 base="$HOME/RetroLinux"
+# Apply only installed locale and known keyboard layouts from explicit user choice.
+if [ -r "$HOME/.config/retrolinux/language" ]; then
+  language=$(cat "$HOME/.config/retrolinux/language")
+  if locale -a | grep -Fxq -- "$language"; then LANG="$language"; export LANG; fi
+fi
+if [ -n "${DISPLAY:-}" ] && [ -r "$HOME/.config/retrolinux/keyboard-layout" ]; then
+  keyboard=$(cat "$HOME/.config/retrolinux/keyboard-layout")
+  case "$keyboard" in br|us|pt|es|gb) timeout 3s setxkbmap "$keyboard" >/dev/null 2>&1 || true;; esac
+fi
 if [ -f "$HOME/.config/retrolinux/safe-mode" ]; then RETROLINUX_FORCE_CLASSIC=1; export RETROLINUX_FORCE_CLASSIC; fi
 umask 077
 mkdir -p "$HOME/.local/state/retrolinux" || true

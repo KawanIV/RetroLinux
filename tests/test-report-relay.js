@@ -28,4 +28,14 @@ state={};quota=0;assert.equal(send(report(53,53)).code,'rate_limited');
 quota=100;busy=true;assert.equal(send(report(53,53)).code,'busy');busy=false;fail=true;assert.equal(send(report(54)).code,'retry');
 assert.equal(send({...report(55),events:Array(751).fill({})}).code,'invalid_report');
 assert.equal(send({...report(56),padding:'x'.repeat(400*1024)}).code,'too_large');
-console.log('OK: endpoint, filtro, duplicatas, cotas, destinatário fixo e falhas simulados.');
+// R12.2 mantém o esquema de transporte existente e adiciona o diagnóstico filtrado.
+state={};fail=false;quota=100;
+const recent={...report(60),complete:{id:id(600),release:'R12.2',date:'2026-12-26T14:00:00-03:00',metrics:{mem_total_kib:2048000,psi_memory_some_avg10:0.5,secret:123},devices:[{bus:'pci',vendor:'0x8086',device:'0x1234',driver:'i915',serial:'privado'},{bus:'usb',vendor:'invalid',device:'0x12ab'}],username:'private'}};
+assert.equal(send(recent).code,'sent');
+const last=received[received.length-1];
+assert.ok(last.subject.includes('R12.2'));
+const snapshot=JSON.parse(last.attachments[0].blobs[0].text).complete;
+assert.equal(snapshot.id,id(600));assert.equal(snapshot.metrics.mem_total_kib,2048000);
+assert.equal(snapshot.metrics.secret,undefined);assert.equal(snapshot.username,undefined);
+assert.equal(snapshot.devices.length,1);assert.equal(snapshot.devices[0].driver,'i915');assert.equal(snapshot.devices[0].serial,undefined);
+console.log('OK: endpoint R12/R12.2, filtro, duplicatas, cotas, destinatário fixo e falhas simulados.');

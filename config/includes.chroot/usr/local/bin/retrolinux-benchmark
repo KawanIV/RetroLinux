@@ -36,7 +36,7 @@ def record(result):
 def rate(count,start):return round(count/1048576/max(time.perf_counter()-start,0.000001),2)
 
 def run(disk=False,render=True):
-    data=b"R"* (4*1024*1024);out={"date":datetime.datetime.now().astimezone().isoformat(),"release":"R12.1","cpu":platform.machine(),"logical_cpus":os.cpu_count() or 1,"ram_mib":perf.memory_mib(),"boot":diag.BOOT,"profile":perf.selected()}
+    data=b"R"* (4*1024*1024);out={"date":datetime.datetime.now().astimezone().isoformat(),"release":"R12.2","cpu":platform.machine(),"logical_cpus":os.cpu_count() or 1,"ram_mib":perf.memory_mib(),"boot":diag.BOOT,"profile":perf.selected()}
     t=time.perf_counter()
     count=0
     while time.perf_counter()-t<0.8:

@@ -15,7 +15,7 @@ if [[ "$private" == 1 ]]; then
   [[ -d roms-test ]] || { echo "Coloque suas ROMs em roms-test/NES ou roms-test/N64."; exit 1; }
   python3 scripts/private-test-roms.py roms-test --validate
 fi
-image=retrolinux-iso-builder:0.1-r12.1
+image=retrolinux-iso-builder:0.1-r12.2
 stamp="$(date +%Y%m%d-%H%M%S)-$$"
 name="retrolinux-build-$stamp"
 out="$PWD/dist/$stamp"
@@ -26,11 +26,11 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 # Build context is trusted project code only. No host directory or Docker socket mounted in the privileged container.
 docker build --platform linux/amd64 -t "$image" .
-docker create --name "$name" --platform linux/amd64 --privileged --init -e "RETROLINUX_PACKAGE_VERSION=${RETROLINUX_PACKAGE_VERSION:-0.1.12.1}" -e "RETROLINUX_PRIVATE_TEST_ROMS=$private" -e "RETROLINUX_COMPRESSION=${RETROLINUX_COMPRESSION:-zstd}" "$image" >/dev/null
+docker create --name "$name" --platform linux/amd64 --privileged --init -e "RETROLINUX_PACKAGE_VERSION=${RETROLINUX_PACKAGE_VERSION:-0.1.12.2}" -e "RETROLINUX_PRIVATE_TEST_ROMS=$private" -e "RETROLINUX_COMPRESSION=${RETROLINUX_COMPRESSION:-zstd}" "$image" >/dev/null
 if [[ "$private" == 1 ]]; then docker cp roms-test "$name:/tmp/retrolinux-private-roms"; fi
 docker start --attach "$name"
 docker cp "$name:/opt/retrolinux/dist/." "$out/"
-iso=RetroLinux-0.1-R12.1-amd64.iso
-[[ "$private" == 0 ]] || iso=RetroLinux-0.1-R12.1-PRIVATE-TEST-amd64.iso
+iso=RetroLinux-0.1-R12.2-amd64.iso
+[[ "$private" == 0 ]] || iso=RetroLinux-0.1-R12.2-PRIVATE-TEST-amd64.iso
 (cd "$out"; sha256sum -c "$iso.sha256")
 echo "ISO validada em $out"

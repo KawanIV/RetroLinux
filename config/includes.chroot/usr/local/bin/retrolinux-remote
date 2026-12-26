@@ -92,7 +92,9 @@ def ui():
     def send(*_):
         if not save():return
         if not remote.config()['enabled']:status.set_text('Autorize o envio primeiro.');return
-        remote.request('manual');spawn();status.set_text('Relatório solicitado; envio em segundo plano.');refresh()
+        import retrolinux_diagnostic_full as full
+        if not full.latest():status.set_text('Execute o diagnóstico completo antes de enviar.');return
+        remote.request('manual');spawn();status.set_text('Último relatório completo solicitado; envio em segundo plano.');refresh()
     def discard(*_):
         confirm=Gtk.MessageDialog(transient_for=d,modal=True,buttons=Gtk.ButtonsType.OK_CANCEL,text='Descartar todos os relatórios ainda não enviados?')
         confirm.format_secondary_text('Logs locais e relatórios já enviados serão mantidos.')

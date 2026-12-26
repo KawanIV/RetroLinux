@@ -1,4 +1,4 @@
-// RetroLinux R12 — receptor de relatórios. Cole todo este arquivo em Código.gs.
+// RetroLinux R12.2 — receptor de relatórios, compatível com R12/R12.1. Cole todo este arquivo em Código.gs.
 const EVENTS = {"sistema":["boot_espera","journalctl","kernel","menu_inicio","menu_saida","systemd-analyze"],"interface":["aplicativo_saida","aplicativo_voltar","estatistica","inicio_operacao","janela_aplicativo","jogo_importado","operacao"],"desempenho":["amostra","processo"],"emuladores":["falha_execucao","falha_lancamento","falha_preparacao","fim","inicio","mensagem_alerta","menu_rapido_aberto","menu_rapido_indisponivel","menu_rapido_pronto","primeiro_log_video","processo_iniciado","resultado_estado","solicitacao"],"falhas":["aguardando_aplicativo_apos_falha_menu","boot_timeout_r11","config_retroarch_recuperada","emulador_indisponivel","historico_gravacao","menu_falha","menu_indisponivel","menu_respondeu","menu_saida","menu_sem_resposta","reiniciar_menu","tema_classico_recuperacao"],"benchmark":["resultado"],"artes":["resultado","worker_indisponivel"]};
 const NUMERIC = ["MemAvailable","MemTotal","SwapFree","SwapTotal","benchmark_rss_kib","count","cpu0","cpu1","cpu2","cpu3","cpu4","cpu5","cpu6","cpu7","cpu_pct","cpu_system_s","cpu_user_s","disk_free_mib","duration_s","elapsed_ms","file_read_buffered_mib_s","file_write_sync_mib_s","firmware_s","found","graphical_target_s","initrd_s","involuntary_ctx","kernel_s","loader_s","logical_cpus","major_faults","max_ms","max_rss_kib","max_thermal_c","mean_ms","mem_available_mib","mem_total_mib","memavailable_mib","memory_copy_mib_s","ms","n","oom_kill","p95_ms","peak_kib","pgfault","pgmajorfault","pswpin","pswpout","ram_mib","returncode","rss_kib","seconds","service_s","session_s","sha256_mib_s","swap_kib","swapfree_mib","swaptotal_mib","threads","ui_animation_frames","ui_animation_mean_ms","ui_animation_over_16ms","ui_animation_p95_ms","ui_compose_mean_ms","ui_composition_p95_ms","ui_fps","ui_frame_count","ui_frames","ui_idle_frames","ui_max_ms","ui_mean_ms","ui_p50_ms","ui_p95_ms","ui_p99_ms","ui_rss_kib","ui_transfer_mean_ms","ui_transfer_p95_ms","uptime_s","userspace_s","voluntary_ctx"];
 const BOOL = ["auto_save","classic","keyboard","native_found","new_state","performance_override","previous_boot","screenshot","standalone","state_found"];
@@ -82,8 +82,18 @@ function sanitize(input) {
     }
     events.push(out);
   }
-  return {schema:1, release:'R12', created_utc:input.created_utc, reason:input.reason,
+  const result = {schema:1, release:'R12', created_utc:input.created_utc, reason:input.reason,
     device_id:input.device_id, report_id:input.report_id, hardware:hw, events:events};
+  const c=input.complete;
+  if (isObject(c) && hex32(c.id) && c.release==='R12.2' && typeof c.date==='string' &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/.test(c.date) && isObject(c.metrics)) {
+    const allowed=['mem_total_kib','mem_available_kib','swap_total_kib','swap_free_kib','disk_free_mib','disk_total_mib','throttle_count','temperature_max_c','controllers','bluetooth_adapters','audio_cards','oom_kill','pgmajorfault','context_switches','interrupts','warning_oom','warning_gpu','warning_storage','warning_firmware','warning_thermal','warning_audio','warning_network'];
+    const metrics={};
+    for(const k of Object.keys(c.metrics)) if ((inList(allowed,k)||/^psi_(cpu|memory|io)_(some|full)_avg10$/.test(k)) && numberOk(c.metrics[k])) metrics[k]=c.metrics[k];
+    const devices=Array.isArray(c.devices)?c.devices.slice(0,128).filter(d=>isObject(d)&&inList(['pci','usb'],d.bus)&&typeof d.vendor==='string'&&/^0x[0-9a-fA-F]{4}$/.test(d.vendor)&&typeof d.device==='string'&&/^0x[0-9a-fA-F]{4}$/.test(d.device)).map(d=>({bus:d.bus,vendor:d.vendor,device:d.device,driver:typeof d.driver==='string'&&/^[A-Za-z0-9_.+-]{1,80}$/.test(d.driver)?d.driver:''})):[];
+    result.complete={id:c.id,release:c.release,date:c.date,metrics:metrics,devices:devices};
+  }
+  return result;
 }
 
 function doPost(e) {
@@ -119,7 +129,7 @@ function doPost(e) {
     props.setProperty(CHAVE_ESTADO,JSON.stringify(state));
     MailApp.sendEmail({
       to:DESTINATARIO,
-      subject:'[RetroLinux R12] Diagnóstico — '+data.reason,
+      subject:'[RetroLinux '+(data.complete?'R12.2':'R12')+'] Diagnóstico — '+data.reason,
       body:'Relatório técnico recebido pelo RetroLinux.\nMotivo: '+data.reason+
         '\nID: '+data.report_id+'\nO arquivo ZIP contém o JSON de diagnóstico.',
       attachments:[attachment],

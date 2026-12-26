@@ -17,7 +17,7 @@ jobs:
         run: node tests/test-report-relay.js
       - name: Build and validate
         env:
-          RETROLINUX_PACKAGE_VERSION: 0.1.12.1+${{ github.run_number }}
+          RETROLINUX_PACKAGE_VERSION: 0.1.12.2+${{ github.run_number }}
         run: bash GerarISO.sh
       - name: Boot smoke test (BIOS)
         run: |
