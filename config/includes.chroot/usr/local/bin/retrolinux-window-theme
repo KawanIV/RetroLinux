@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Generate a session-only Openbox config, preserving existing bindings and settings."""
+"""Generate a session-only Openbox config, preserving bindings except the six media keys."""
 import os
 import sys
 import xml.etree.ElementTree as ET
@@ -7,6 +7,28 @@ from pathlib import Path
 from retrolinux_ui import classic
 
 NS="http://openbox.org/3.4/rc"
+MEDIA_KEYS={
+    "XF86AudioRaiseVolume":"volume-up",
+    "XF86AudioLowerVolume":"volume-down",
+    "XF86AudioMute":"mute",
+    "XF86AudioMicMute":"mic-mute",
+    "XF86MonBrightnessUp":"brightness-up",
+    "XF86MonBrightnessDown":"brightness-down",
+}
+def media_bindings(root):
+    tag=lambda name:f"{{{NS}}}{name}"
+    keyboard=root.find(tag("keyboard"))
+    if keyboard is None:keyboard=ET.SubElement(root,tag("keyboard"))
+    for entry in list(keyboard.findall(tag("keybind"))):
+        keys=(entry.get("key") or "").split()
+        if not any(k in MEDIA_KEYS for k in keys):continue
+        remaining=[k for k in keys if k not in MEDIA_KEYS]
+        if remaining:entry.set("key"," ".join(remaining))
+        else:keyboard.remove(entry)
+    for key,value in MEDIA_KEYS.items():
+        binding=ET.SubElement(keyboard,tag("keybind"),{"key":key})
+        action=ET.SubElement(binding,tag("action"),{"name":"Execute"})
+        ET.SubElement(action,tag("command")).text="/usr/local/bin/retrolinux-media-key "+value
 def main():
     dest=Path(sys.argv[1])
     user=Path.home()/".config/openbox/rc.xml"
@@ -22,6 +44,7 @@ def main():
         animate=theme.find(tag("animateIconify"))
         if animate is None:animate=ET.SubElement(theme,tag("animateIconify"))
         animate.text="no"
+    media_bindings(tree.getroot())
     ET.register_namespace("",NS)
     tmp=dest.with_suffix(".tmp")
     tree.write(tmp,encoding="utf-8",xml_declaration=True)

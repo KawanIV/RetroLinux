@@ -126,6 +126,7 @@ def collect(benchmark=True):
     probe("cpu",lambda:{"counters":metrics("/proc/stat",{"ctxt","intr","processes","procs_running","procs_blocked"}),"frequency_khz":[n for d in Path("/sys/devices/system/cpu").glob("cpu[0-9]*") if (n:=number(d/"cpufreq/scaling_cur_freq")) is not None][:64],"throttle_count":sum(number(x) or 0 for x in Path("/sys/devices/system/cpu").glob("cpu[0-9]*/thermal_throttle/core_throttle_count")),"temperatures_c":temperatures()})
     probe("vm",lambda:metrics("/proc/vmstat",{"pgfault","pgmajorfault","pswpin","pswpout","oom_kill","compact_stall","compact_fail"}))
     probe("storage",storage)
+    probe("clock",lambda:{k:v for line in (run("timedatectl","show","-p","Timezone","-p","CanNTP","-p","NTP","-p","NTPSynchronized") or "").splitlines() if "=" in line for k,v in [line.split("=",1)] if k in ("Timezone","CanNTP","NTP","NTPSynchronized")})
     probe("boot",lambda:{"time":run("systemd-analyze","time"),"services":(run("systemd-analyze","blame") or "").splitlines()[:25]})
     probe("video",lambda:{"glx":{k:v.strip()[:180] for l in (run("glxinfo","-B") or "").splitlines() if ":" in l for k,v in [l.strip().split(":",1)] if k in ("direct rendering","OpenGL renderer string","OpenGL version string")},"monitors":[{"active":read(d/"status")=="connected","modes":lines(d/"modes")[:15]} for d in Path("/sys/class/drm").glob("card*-*")][:16],"vulkan_probe_available":bool(shutil.which("vulkaninfo"))})
     probe("network",lambda:[{"type":"wifi" if (d/"wireless").exists() else "ethernet","driver":driver(d/"device"),"state":read(d/"operstate"),"speed_mbps":number(d/"speed")} for d in Path("/sys/class/net").glob("*") if d.name!="lo"][:16])
@@ -147,7 +148,7 @@ def collect(benchmark=True):
             # Avoid duplicate automatic request: queue only after full report is committed.
             return result
         probe("benchmark",bench)
-    report={"schema":1,"release":"R12.2","id":uuid.uuid4().hex,"date":datetime.datetime.now().astimezone().isoformat(timespec="seconds"),"boot":log.BOOT,"seconds":round(time.monotonic()-start,2),"sections":sections}
+    report={"schema":1,"release":"R12.3","id":uuid.uuid4().hex,"date":datetime.datetime.now().astimezone().isoformat(timespec="seconds"),"boot":log.BOOT,"seconds":round(time.monotonic()-start,2),"sections":sections}
     report["health"]=health(sections)
     store().mkdir(mode=0o700,parents=True,exist_ok=True)
     p.atomic(store()/(report["id"]+".json"),json.dumps(report,ensure_ascii=False))
@@ -200,7 +201,7 @@ def export():
     target=dest/("RetroLinux-diagnostico-"+time.strftime("%Y%m%d-%H%M%S")+"-"+uuid.uuid4().hex[:6]+".zip")
     report=latest()
     if report is None:report=collect()
-    log.export(target,"RetroLinux R12.2 — diagnóstico completo",extra={"diagnostico-completo.json":report,"historico-diagnosticos.json":history()})
+    log.export(target,"RetroLinux R12.3 — diagnóstico completo",extra={"diagnostico-completo.json":report,"historico-diagnosticos.json":history()})
     return target
 
 def remote_snapshot(report):
@@ -218,4 +219,6 @@ def remote_snapshot(report):
         for x in (s.get("drivers") or {}).get(kind,[])[:64]:
             if not all(re.fullmatch(r"0x[0-9a-fA-F]{4}",x.get(k,"")) for k in ("vendor","device")):continue
             devices.append({"bus":kind,"vendor":x["vendor"],"device":x["device"],"driver":token(x.get("driver")) or ""})
+    # R12.2 identifies the transport extension accepted by the deployed relay.
+    # The local report above carries the actual R12.3 system release.
     return {"id":report["id"],"release":"R12.2","date":report["date"],"metrics":vals,"devices":devices[:128]}

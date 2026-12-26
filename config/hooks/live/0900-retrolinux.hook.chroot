@@ -5,7 +5,7 @@ chmod 755 /usr/local/bin/retrolinux-display-setup /usr/local/bin/retrolinux-load
 # Windows/Docker build contexts can mark all copied files executable.
 chmod 644 /etc/systemd/system/lightdm.service.d/90-retrolinux-live.conf \
     /etc/systemd/system/retrolinux-live-login.service
-systemctl enable lightdm.service NetworkManager.service
+systemctl enable lightdm.service NetworkManager.service systemd-timesyncd.service
 # Confira se o launcher e os doze núcleos podem ser carregados na imagem.
 ldd /usr/local/bin/retrolinux-menu | tee /tmp/retrolinux-ldd
 ! grep -q 'not found' /tmp/retrolinux-ldd || { cat /tmp/retrolinux-ldd; exit 1; }

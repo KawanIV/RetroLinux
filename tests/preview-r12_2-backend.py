@@ -87,6 +87,7 @@ def main(dest):
         p.atomic(full.store()/(fixture["id"]+".json"),__import__("json").dumps(fixture))
         src=(ROOT/"src/dashboard.hpp").read_text();block=src.split("std::vector<Tile> settingTiles()const{",1)[1].split("SDL_Rect consoleTile",1)[0]
         layout=[(tuple(map(int,x[:4])),x[4],x[5]) for x in re.findall(r'\{\{(\d+),(\d+),(\d+),(\d+)\},"([^"]+)","([^"]+)"\}',block)]
+        layout=[entry for entry in layout if entry[2]!="energy"]
         assert len(layout)==8
         # Exact category geometry, labels, theme and selected state from code.
         def dashboard(c):

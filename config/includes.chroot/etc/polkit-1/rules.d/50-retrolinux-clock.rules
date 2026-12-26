@@ -1,0 +1,15 @@
+// Only active local administrators (or the temporary live user) may
+// change the time service/fuso through the RetroLinux settings.
+polkit.addRule(function(action, subject) {
+    if (action.id !== "org.freedesktop.timedate1.set-ntp" &&
+        action.id !== "org.freedesktop.timedate1.set-timezone") return polkit.Result.NOT_HANDLED;
+    if (!subject.active || !subject.local) return polkit.Result.NOT_HANDLED;
+    if (subject.isInGroup("sudo")) return polkit.Result.YES;
+    if (subject.user === "retro") {
+        try {
+            polkit.spawn(["/usr/bin/test", "-f", "/run/live/medium/live/filesystem.squashfs"]);
+            return polkit.Result.YES;
+        } catch (e) {}
+    }
+    return polkit.Result.NOT_HANDLED;
+});

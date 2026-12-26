@@ -7,6 +7,7 @@ import retrolinux_performance as perf
 import retrolinux_r12 as r12
 import retrolinux_categories as cats
 import retrolinux_diagnostic_full as full
+import retrolinux_remote_menu as remote_menu
 BASE=p.base()
 HERE=Path(__file__).parent
 def command(*args, timeout=4):
@@ -16,8 +17,40 @@ def command(*args, timeout=4):
         return r.stdout.strip()
     except subprocess.TimeoutExpired: raise RuntimeError("Tempo limite excedido")
 def script(n): return runpy.run_path(str(HERE/n),run_name="native_backend")
+def time_status():
+    fields=("Timezone","CanNTP","NTP","NTPSynchronized")
+    raw=command("timedatectl","show",*(arg for field in fields for arg in ("-p",field)))
+    return {k:v for line in raw.splitlines() if "=" in line for k,v in [line.split("=",1)] if k in fields}
+def time_rows():
+    try:
+        t=time_status()
+        row("timezone","Fuso horário",t.get("Timezone","Indisponível"),"Escolha o fuso local (ex.: America/Sao_Paulo).", "choice")
+        enabled=t.get("NTP")=="yes"; can=t.get("CanNTP")=="yes"
+        row("ntp" if can else "","Horário automático","Automático" if enabled else "Desativado" if can else "Indisponível","Sincroniza a hora pela rede; pode demorar após conectar à internet.","choice" if can else "")
+        sync=t.get("NTPSynchronized")=="yes"
+        row("refresh-time","Sincronização do relógio","Sincronizado" if sync else "Aguardando rede/servidor" if enabled else "Desativado","Selecione para atualizar o estado do relógio. A sincronização depende da rede.")
+    except (OSError,RuntimeError):row("refresh-time","Horário do sistema","Indisponível","Serviço de horário não acessível. Selecione para atualizar.")
+
 def row(key,label,value="",desc="",kind=""):
     if not kind and key in {"game-performance","game-resolution","screen-mode","display-layout","display-primary","display-rate","display-rotation","n64-resolution","resume","theme","ui-mode","boot","sounds","slides","notifications","quick","music","music-volume","volume","interval","performance","menu-renderer","game-display","game-mode","controller-mode","mute","wifi","power","joy","ra","hardcore","auto","auto-import","NES","MegaDrive","SNES","PS1","N64","MasterSystem","Saturn"}:kind="choice"
+    # Translate presentation only: persisted settings and action values are unchanged.
+    if kind=="choice":
+        raw=str(value).strip()
+        labels={
+            "theme":{"horizonte":"Horizonte","classic":"Clássico"},
+            "ui-mode":{"auto":"Automático","full":"Completo","light":"Leve","max":"Máximo desempenho"},
+            "menu-renderer":{"software":"Software (compatibilidade)","hardware":"Acelerado"},
+            "controller-mode":{"auto":"Detectar automaticamente","generic":"USB genérico – eixos 0/1 (experimental)"},
+            "display-rotation":{"normal":"Horizontal","left":"Esquerda","right":"Direita","inverted":"Invertida"},
+            "game-display":perf.DISPLAY_MODES,"game-resolution":perf.DISPLAY_MODES,
+            "n64-resolution":perf.N64_RESOLUTIONS,
+            "game-performance":{"inherit":"Usar configuração global",**perf.MODES},
+        }
+        if raw.lower() in ("true","false","yes","no","enabled","disabled"):
+            value="Ativado" if raw.lower() in ("true","yes","enabled") else "Desativado"
+        elif raw in labels.get(key,{}):value=labels[key][raw]
+        elif raw.isdigit() and key in ("volume","music-volume"):value=raw+"%"
+        elif raw.isdigit() and key=="interval":value=raw+" segundos"
     print("\t".join(str(x).replace("\t"," ").replace("\n"," ") for x in (key,label,value,desc,kind)))
 def choice(path,options,default):
     old=p.read(path,default); return options[(options.index(old)+1)%len(options)] if old in options else options[0]
@@ -45,6 +78,11 @@ def resolution():
             return name, current, modes
     raise RuntimeError("Nenhuma tela conectada")
 def options(page,k):
+    if page=="remote-diagnostic":return remote_menu.options(page,k)
+    if page=="update" and k=="install-update" or page=="recovery" and k in ("safe-mode","reset-preferences","recover-update"):
+        return [("cancel","Cancelar"),("yes","Confirmar")]
+    if (page=="profile-new" and k=="visitor") or (page.startswith("profile-edit:") and k=="archive-profile"):
+        return [("cancel","Cancelar"),("yes","Confirmar")]
     if k=="reset-defaults" and page in ("category-system","category-av","category-controls","category-games","retrolinux-personalizar"):
         return [("cancel","Cancelar"),("yes","Restaurar preferências")]
     if page=="system-general" and k in ("keyboard-layout","language","timezone"):
@@ -188,13 +226,33 @@ def bluetooth_rows(refresh=False):
 def rows(page,refresh=False):
     if page in cats.CATEGORIES:
         cats.category_rows(page,row)
+    elif page in ("remote-diagnostic","remote-history"):remote_menu.rows(page,row)
+    elif page=="update":
+        live=Path("/run/live/medium/live/filesystem.squashfs").exists()
+        row("","Versão instalada","RetroLinux","Atualizações do sistema somente após instalação em disco.")
+        row("check-update" if not live else "","Verificar atualizações","Buscar" if not live else "Após instalar","Consulta manifesto assinado do projeto.")
+        row("install-update" if not live else "","Instalar atualização","Confirmar" if not live else "Após instalar","Exige autorização administrativa, internet e espaço livre.","choice" if not live else "")
+    elif page=="recovery":
+        row("backup","Criar backup completo","Criar","Preserva jogos, saves e preferências elegíveis.")
+        row("export-profile","Exportar perfil ativo","Exportar","Gera arquivo ZIP local.")
+        row("import-backup","Importar backup ou perfil","Escolher arquivo","Abre o seletor de arquivos para selecionar o ZIP.","launch")
+        row("safe-mode","Modo seguro","Ativado" if (p.base()/"safe-mode").exists() else "Desativado","Altera o modo seguro na próxima sessão. Exige confirmação.","choice")
+        row("recover-update","Recuperar atualização","Confirmar","Recuperação de atualização interrompida; exige autorização.","choice")
+        row("reset-preferences","Restaurar preferências","Confirmar","Cria backup primeiro; preserva jogos, saves, perfis e contas.","choice")
+    elif page=="profile-new":
+        row("create-name","Criar perfil","Digite o nome","Cria um perfil local e o torna ativo.","text")
+        row("visitor","Usar visitante","Confirmar","Cria ou ativa o perfil Visitante.","choice")
+    elif page.startswith("profile-edit:"):
+        pid=page.split(":",1)[1]
+        if not p.valid(pid) or (pid!="default" and not (p.profile(pid)/"name").is_file()):
+            row("","Perfil indisponível","","Volte para a galeria.");return
+        row("profile-name","Nome do jogador",p.read(p.profile(pid)/"name","Jogador"),"Edite o nome sem alterar o perfil ativo.","text")
+        row("","Perfil ativo","Sim" if pid==p.active() else "Não","Volte para a galeria para alterar emblema, consultar estatísticas ou usar o perfil.")
+        if pid!="default":row("archive-profile","Remover da lista","Confirmar","Preserva os saves e arquiva as preferências do perfil.","choice")
     elif page=="system-general":
         row("keyboard-layout","Layout do teclado",p.read(BASE/"keyboard-layout","br"),"Aplicado à sessão e lembrado após reiniciar.","choice")
         row("language","Idioma do sistema",p.read(BASE/"language",os.environ.get("LANG","pt_BR.UTF-8")),"Locais instalados; aplicado aos aplicativos na próxima sessão. A interface RetroLinux mantém português.","choice")
-        try:
-            row("timezone","Fuso horário",command("timedatectl","show","-p","Timezone","--value"),"Pode exigir autorização do sistema.","choice")
-            row("ntp","Horário automático","Automático" if command("timedatectl","show","-p","NTP","--value")=="yes" else "Desativado","Sincronização de horário do Linux.","choice")
-        except (RuntimeError,OSError):row("","Horário do sistema","Indisponível","Serviço de horário não acessível.")
+        time_rows()
         row("","Bateria",r12.battery(),"Informação do notebook, quando disponível.")
         row("","Touchpad",", ".join(r12.touchpads()) or "Não detectado","Dispositivos XInput.")
     elif page=="game-video":
@@ -217,7 +275,7 @@ def rows(page,refresh=False):
         row("report-last","Consultar último relatório",last.get("date","") if last else "Nenhum","Resumo de saúde e todas as seções registradas.","page")
         row("report-history","Histórico de diagnósticos",str(len(full.history()))+" relatório(s)","Compare as versões e medições anteriores.","page")
         row("report-export","Exportar relatório","ZIP","Inclui diagnóstico completo, histórico e logs locais.","page")
-        row("remote-diagnostic","Configurar envio remoto","Abrir","Autorize, configure e envie o relatório técnico filtrado.","launch")
+        row("remote-diagnostic","Configurar envio remoto","Abrir","Autorize, configure e envie o relatório técnico filtrado.","page")
     elif page=="report-export":
         row("export-full","Gerar ZIP completo","Exportar","Salva diagnóstico, histórico e logs em Downloads.","launch")
         row("dest","Destino externo",p.read(BASE/"diagnostic-destination","Não configurado"),"Opcional: pasta gravável em mídia montada para preservar logs Live.","text")
@@ -243,12 +301,14 @@ def rows(page,refresh=False):
         row("confirm","Manter resolução",current,"Confirma a alteração antes do retorno automático em 30 segundos.")
         row("screen-mode","Resolução da tela",current,"Tela "+name+" • confirme em 30 segundos para manter.")
         ds=r12.displays()
-        row("display-layout","Modo de exibição",str(len([d for d in ds if d["current"]]))+" tela(s)","Somente 1, somente 2, espelhar ou estender.")
+        active=[i for i,d in enumerate(ds) if d["current"]]
+        mode=("Somente tela 1" if active==[0] else "Somente tela 2" if active==[1] else
+              ("Espelhar" if len({(ds[i]["x"],ds[i]["y"]) for i in active})==1 else "Estender") if len(active)>1 else "Nenhuma tela ativa")
+        row("display-layout","Modo de exibição",mode,"Somente 1, somente 2, espelhar ou estender.")
         row("display-primary","Monitor principal",next((d["name"] for d in ds if d["primary"]),name),"Selecione uma tela ativa.")
         row("display-rate","Taxa de atualização",next((d.get("rate","—") for d in ds if d["primary"]),"—"),"Escolha uma frequência suportada.")
         row("display-rotation","Orientação",next((d["rotation"] for d in ds if d["primary"]),"normal"),"Rotação do monitor principal.")
         for d in ds:row("",d["name"],d["current"] or "Desativada","Monitor conectado.")
-        row("video-panel","Painel de monitores","Abrir","Modo de exibição visual.","launch")
     elif page=="retrolinux-emulators":
         m=script(page); choices=m["read_choices"](m["config_path"]())
         for key,(label,cores) in m["SYSTEMS"].items(): row(key,label,dict(cores)[choices[key]],"Selecione o núcleo desejado na lista.")
@@ -318,6 +378,46 @@ def act(page,k,v):
     if k=="reset-defaults":
         if v=="yes":cats.reset(page)
         elif v!="cancel":raise ValueError("Confirmação inválida.")
+    elif page=="update":
+        if k not in ("check-update","install-update"):raise ValueError("Ação inválida.")
+        if k=="install-update" and v=="cancel":return
+        if k=="install-update" and v!="yes":raise ValueError("Confirmação inválida.")
+        result=command("pkexec","/usr/local/libexec/retrolinux-update","check" if k=="check-update" else "install",timeout=1200)
+        for line in result.splitlines()[:10]:row("","Resultado",line[:160],"Atualização assinada.")
+    elif page=="recovery":
+        if k in ("safe-mode","reset-preferences","recover-update"):
+            if v=="cancel":return
+            if v!="yes":raise ValueError("Confirmação inválida.")
+        if k=="backup":result="Backup criado: "+r12.backup().name
+        elif k=="export-profile":result="Perfil exportado: "+r12.export_profile().name
+        elif k=="safe-mode":r12.safe_mode(not (p.base()/"safe-mode").exists());result="Configuração salva. Reinicie a sessão."
+        elif k=="reset-preferences":r12.reset_preferences();result="Preferências restauradas. Backup preservado."
+        elif k=="recover-update":result=command("pkexec","/usr/local/libexec/retrolinux-update","recover",timeout=1200) or "Recuperação concluída."
+        else:raise ValueError("Operação inválida.")
+        row("","Resultado",result[:180],"Recuperação e manutenção.")
+    elif page=="remote-diagnostic":
+        result=remote_menu.act(k,v)
+        if result:row("", "Resultado",result,"Operação de diagnóstico remoto.")
+    elif page=="profile-new":
+        if k=="create-name":p.create(v);row("","Perfil criado","Ativo","Volte para a galeria.")
+        elif k=="visitor" and v=="yes":p.visitor();row("","Visitante ativo","","Volte para a galeria.")
+        elif k=="visitor" and v=="cancel":pass
+        else:raise ValueError("Ação inválida.")
+    elif page.startswith("profile-edit:") and k=="archive-profile":
+        pid=page.split(":",1)[1]
+        if v=="cancel":return
+        if v!="yes" or not p.valid(pid) or pid=="default" or not (p.profile(pid)/"name").is_file():raise ValueError("Perfil inexistente ou confirmação inválida.")
+        import time
+        dest=p.base()/"archived-profiles";dest.mkdir(mode=0o700,parents=True,exist_ok=True)
+        if p.active()==pid:p.select("default")
+        p.profile(pid).rename(dest/(pid+"-"+str(time.time_ns())))
+        row("","Perfil arquivado","","Os saves foram preservados. Volte para a galeria.")
+    elif page.startswith("profile-edit:") and k=="profile-name":
+        pid=page.split(":",1)[1]
+        if not p.valid(pid) or (pid!="default" and not (p.profile(pid)/"name").is_file()):raise ValueError("Perfil inexistente.")
+        name=v.strip()
+        if not name or len(name)>32 or any(ord(c)<32 for c in name):raise ValueError("Informe um nome válido de até 32 caracteres.")
+        p.atomic(p.profile(pid)/"name",name+"\n")
     elif page=="system-general":
         if k=="keyboard-layout":
             if v not in dict(cats.regional_options(k)):raise ValueError("Layout indisponível.")
@@ -327,8 +427,13 @@ def act(page,k,v):
             p.atomic(BASE/k,v+"\n")
         elif k=="timezone":
             if v not in dict(cats.regional_options(k)):raise ValueError("Fuso indisponível.")
-            command("timedatectl","set-timezone",v,timeout=20)
-        elif k=="ntp":command("timedatectl","set-ntp",v,timeout=20)
+            command("timedatectl","--no-ask-password","set-timezone",v,timeout=20)
+            if time_status().get("Timezone")!=v:raise RuntimeError("O sistema não confirmou o fuso horário.")
+        elif k=="ntp":
+            if v not in ("true","false"):raise ValueError("Opção inválida.")
+            command("timedatectl","--no-ask-password","set-ntp",v,timeout=20)
+            if time_status().get("NTP")!=("yes" if v=="true" else "no"):raise RuntimeError("O serviço não confirmou a alteração.")
+        elif k=="refresh-time":pass
         else:raise ValueError("Opção indisponível.")
     elif page=="game-video" and k in ("game-display","n64-resolution"):
         if v not in dict(options(page,k)):raise ValueError("Opção inválida.")

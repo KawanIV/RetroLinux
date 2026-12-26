@@ -8,6 +8,8 @@ live-config-systemd
 user-setup
 libpam-systemd
 systemd-sysv
+systemd-timesyncd
+tzdata
 locales
 console-setup
 ca-certificates
@@ -142,3 +144,6 @@ libxtst6
 dpkg-repack
 xserver-xorg-input-libinput
 libarchive13t64
+
+# Notebook media keys (no background daemon)
+brightnessctl

@@ -1,0 +1,331 @@
+
+=== tests/test-achievements.py ===
+.....
+----------------------------------------------------------------------
+Ran 5 tests in 0.001s
+
+OK
+
+=== tests/test-app-wrapper.py ===
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.000s
+
+OK
+
+=== tests/test-avatar16.py ===
+..
+----------------------------------------------------------------------
+Ran 2 tests in 1.846s
+
+OK
+
+=== tests/test-avatars.py ===
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.319s
+
+OK
+
+=== tests/test-clock.py ===
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.001s
+
+OK
+
+=== tests/test-emblems.py ===
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.008s
+
+OK
+
+=== tests/test-emulators.py ===
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.004s
+
+OK
+
+=== tests/test-hardware.py ===
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.001s
+
+OK
+
+=== tests/test-import.py ===
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.199s
+
+OK
+
+=== tests/test-input-hotfix.py ===
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.006s
+
+OK
+
+=== tests/test-media-keys.py ===
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.001s
+
+OK
+
+=== tests/test-native-integration.py ===
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.064s
+
+OK
+
+=== tests/test-network-signal.py ===
+........
+----------------------------------------------------------------------
+Ran 8 tests in 0.002s
+
+OK
+
+=== tests/test-profile-stats.py ===
+Profile statistics: OK
+
+=== tests/test-profiles.py ===
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.014s
+
+OK
+
+=== tests/test-r07.py ===
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.000s
+
+OK
+
+=== tests/test-r10_1.py ===
+.......
+----------------------------------------------------------------------
+Ran 7 tests in 0.018s
+
+OK
+
+=== tests/test-r10_3.py ===
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.015s
+
+OK
+
+=== tests/test-r11.py ===
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.004s
+
+OK
+
+=== tests/test-r11_2.py ===
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.142s
+
+OK
+
+=== tests/test-r11_3.py ===
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.252s
+
+OK
+
+=== tests/test-r11_3_surfaces.py ===
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.166s
+
+OK
+
+=== tests/test-r11_4.py ===
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.176s
+
+OK
+
+=== tests/test-r11_5.py ===
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.515s
+
+OK
+
+=== tests/test-r12.py ===
+.......
+----------------------------------------------------------------------
+Ran 7 tests in 0.122s
+
+OK
+
+=== tests/test-r12_2.py ===
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.018s
+
+OK
+
+=== tests/test-remote.py ===
+.........
+----------------------------------------------------------------------
+Ran 9 tests in 0.023s
+
+OK
+
+=== tests/test-resume.py ===
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.055s
+
+OK
+
+=== tests/test-webapps.py ===
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.041s
+
+OK
+
+=== tests/test-live-image.sh ===
+squashfs-root/usr/share/plymouth/themes/retrolinux/retrolinux.plymouth
+squashfs-root/usr/share/plymouth/themes/retrolinux/retrolinux.script
+squashfs-root/usr/share/plymouth/themes/retrolinux/logo.png
+squashfs-root/usr/local/bin/retrolinux_surfaces.py
+squashfs-root/usr/local/bin/retrolinux-app
+squashfs-root/usr/local/bin/retrolinux-native
+squashfs-root/usr/local/bin/retrolinux-webapp
+squashfs-root/usr/bin/unsquashfs
+squashfs-root/usr/bin/7z
+squashfs-root/usr/lib/7zip/Codecs/Rar.so
+squashfs-root/usr/bin/blueman-manager
+squashfs-root/usr/local/bin/retrolinux-theme
+squashfs-root/usr/local/bin/retrolinux-profiles
+squashfs-root/usr/local/bin/retrolinux_profiles.py
+squashfs-root/usr/local/bin/retrolinux-art
+squashfs-root/usr/local/bin/retrolinux-install-menu
+squashfs-root/usr/local/bin/retrolinux-supervisor
+squashfs-root/usr/local/bin/retrolinux_log.py
+squashfs-root/usr/local/bin/retrolinux_capture.py
+squashfs-root/usr/local/bin/retrolinux-capture-x11
+squashfs-root/usr/local/bin/retrolinux-diagnostics
+squashfs-root/usr/local/bin/retrolinux-performance
+squashfs-root/usr/local/bin/retrolinux_performance.py
+squashfs-root/usr/local/bin/retrolinux-benchmark
+squashfs-root/usr/local/bin/retrolinux-personalizar
+squashfs-root/usr/local/bin/retrolinux_ui.py
+squashfs-root/usr/local/bin/retrolinux_avatar.py
+squashfs-root/usr/local/bin/retrolinux_avatar16.py
+squashfs-root/usr/local/bin/retrolinux-quick
+squashfs-root/usr/share/retrolinux/inicio.html
+squashfs-root/usr/share/retrolinux/logo.png
+squashfs-root/usr/local/bin/retrolinux-loading
+squashfs-root/usr/local/bin/retrolinux-display-setup
+squashfs-root/usr/local/bin/retrolinux_webapps.py
+squashfs-root/usr/local/bin/retrolinux-themed
+squashfs-root/usr/share/themes/RetroLinux/gtk-3.0/gtk.css
+squashfs-root/usr/share/themes/RetroLinux/gtk-2.0/gtkrc
+squashfs-root/usr/share/themes/RetroLinux/openbox-3/themerc
+squashfs-root/usr/local/bin/retrolinux-window-theme
+squashfs-root/usr/local/bin/retrolinux-refresh-window-theme
+squashfs-root/usr/bin/pcmanfm
+squashfs-root/usr/bin/firefox-esr
+squashfs-root/usr/bin/xarchiver
+squashfs-root/opt/retrolinux/modern/pcsx2.AppImage
+squashfs-root/opt/retrolinux/modern/rpcs3.AppImage
+squashfs-root/opt/retrolinux/modern/xenia.zip
+squashfs-root/opt/retrolinux/modern/manifest.json
+squashfs-root/usr/local/bin/retrolinux-modern
+squashfs-root/usr/share/retrolinux/emblems.png
+squashfs-root/usr/share/retrolinux/emblems.json
+squashfs-root/usr/local/bin/retrolinux_emblems.py
+squashfs-root/usr/local/bin/retrolinux_stats.py
+squashfs-root/usr/local/bin/retrolinux_r12.py
+squashfs-root/usr/local/bin/retrolinux-r12-panel
+squashfs-root/usr/local/bin/retrolinux-pad-pointer
+squashfs-root/usr/local/libexec/retrolinux-update
+squashfs-root/usr/local/share/retrolinux/menu-music.mp3
+squashfs-root/usr/local/bin/retrolinux-import
+squashfs-root/usr/local/bin/retrolinux-import-panel
+squashfs-root/usr/local/bin/retrolinux_import.py
+squashfs-root/usr/local/bin/retrolinux-remote
+squashfs-root/usr/local/bin/retrolinux_remote.py
+squashfs-root/usr/local/bin/retrolinux-steam
+squashfs-root/usr/local/bin/retrolinux-maintenance
+squashfs-root/usr/local/libexec/retrolinux-maintenance
+squashfs-root/usr/local/libexec/retrolinux-calibrate
+squashfs-root/etc/systemd/system/retrolinux-calibrate.service
+squashfs-root/usr/share/libretro/info/fceumm_libretro.info
+squashfs-root/usr/lib/retrolinux/cores/fceumm_libretro.so
+squashfs-root/usr/share/libretro/info/quicknes_libretro.info
+squashfs-root/usr/lib/retrolinux/cores/quicknes_libretro.so
+squashfs-root/usr/share/libretro/info/genesis_plus_gx_libretro.info
+squashfs-root/usr/lib/retrolinux/cores/genesis_plus_gx_libretro.so
+squashfs-root/usr/share/libretro/info/picodrive_libretro.info
+squashfs-root/usr/lib/retrolinux/cores/picodrive_libretro.so
+squashfs-root/usr/share/libretro/info/snes9x2010_libretro.info
+squashfs-root/usr/lib/retrolinux/cores/snes9x2010_libretro.so
+squashfs-root/usr/share/libretro/info/snes9x_libretro.info
+squashfs-root/usr/lib/retrolinux/cores/snes9x_libretro.so
+squashfs-root/usr/share/libretro/info/pcsx_rearmed_libretro.info
+squashfs-root/usr/lib/retrolinux/cores/pcsx_rearmed_libretro.so
+squashfs-root/usr/share/libretro/info/mednafen_psx_libretro.info
+squashfs-root/usr/lib/retrolinux/cores/mednafen_psx_libretro.so
+squashfs-root/usr/share/libretro/info/mupen64plus_next_libretro.info
+squashfs-root/usr/lib/retrolinux/cores/mupen64plus_next_libretro.so
+squashfs-root/usr/share/libretro/info/parallel_n64_libretro.info
+squashfs-root/usr/lib/retrolinux/cores/parallel_n64_libretro.so
+squashfs-root/usr/share/libretro/info/yabause_libretro.info
+squashfs-root/usr/lib/retrolinux/cores/yabause_libretro.so
+squashfs-root/usr/share/libretro/info/mednafen_saturn_libretro.info
+squashfs-root/usr/lib/retrolinux/cores/mednafen_saturn_libretro.so
+OK: ferramentas do instalador, arquivos compactados, Bluetooth e metadados dos núcleos na imagem Live.
+OK: verificador rejeita imagem sem o descompactador do instalador (mock).
+OK: verificador rejeita imagem sem metadados do FCEUmm.
+
+=== tests/test-live-login.sh ===
+RetroLinux: criando conta Live de contingencia.
+RetroLinux: conta Live disponivel, sessao definida para retrolinux.
+RetroLinux: conta Live disponivel, sessao definida para retrolinux.
+OK: fallback cria conta somente no Live; preserva conta existente.
+
+=== tests/test-r11_1.sh ===
+OK: sete sons originais, envelopes, volume, silêncio e amplitude limitada.
+
+=== tests/test-session-start.sh ===
+OK: menu inicia mesmo se os auxiliares falharem; renderer direto e registro ativos.
+
+=== tests/test-squashfs.sh ===
+OK: compactacao e extracao SquashFS verificadas.
+OK: regressao de retorno da versao e de extracao incorreta.
+AVISO: ferramentas reais indisponiveis; teste real obrigatorio no build Docker.
+
+=== tests/test-theme.sh ===
+OK: tema padrão, troca de tema, persistência, cancelamento e opção no menu.
+
+=== tests/test-watchdog.sh ===
+OK: supervisor real reinicia menu com falhas repetidas e seleciona tema clássico.
+
+=== Relay ===
+OK: endpoint R12/R12.2, filtro, duplicatas, cotas, destinatário fixo e falhas simulados.
+Suites aprovadas: 37; suites com falha: 0
+
+=== Launcher SDL ===
+g++ -O2 -Wall -Wextra -std=c++17 -pthread src/main.cpp -o retrolinux-menu 
+src/main.cpp:1:10: fatal error: SDL.h: No such file or directory
+    1 | #include <SDL.h>
+      |          ^~~~~~~
+compilation terminated.
+make: *** [Makefile:9: retrolinux-menu] Error 1
+PENDENTE: compilação SDL, dependências indisponíveis no ambiente.

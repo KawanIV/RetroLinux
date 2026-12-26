@@ -121,11 +121,12 @@ def draw_player_status(c,players):
         if item and item.get("power", -1) in (0,1,2,3,4,5):
             bars={0:0,1:1,2:2,3:3,4:3,5:3}[item["power"]]
             for j in range(3):rect(c,x-7+j*5,50,4,4,"green" if j<bars else "edge")
-def draw_guide(c,tab="game",selected=0,hardcore=False,name="Jogador",avatar=None,message="",stats=None,session_seconds=None,players=None):
+def draw_guide(c,tab="game",selected=0,hardcore=False,name="Jogador",avatar=None,message="",stats=None,session_seconds=None,players=None,clock_text=None):
     stats=stats or {}
     W,H=GUIDE_SIZE
     rect(c,0,0,W,H,"bg");rect(c,0,0,W,77,"panel");brand(c,20,20,37)
     text(c,"Menu rápido",206,45,25,"text",True)
+    if clock_text:text(c,clock_text,435,45,20,"text",True,76)
     if players:draw_player_status(c,players)
     else:text(c,"Em jogo",650,45,18,"green",True,95)
     rect(c,0,77,208,H-128,"panel")

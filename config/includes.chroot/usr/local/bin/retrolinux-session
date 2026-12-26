@@ -99,7 +99,7 @@ chmod 600 "$cfg"
 printf 'Iniciando gerenciador de janelas (DISPLAY=%s).\n' "${DISPLAY:-ausente}"
 # Optional desktop helpers must never block the menu.
 if command -v xinput >/dev/null; then
-  (timeout 4s sh -c 'xinput --list --name-only | while IFS= read -r n; do case "$(printf "%s" "$n" | tr "[:upper:]" "[:lower:]")" in *touchpad*|*synaptics*|*elan*|*alps*) xinput enable "$n" 2>/dev/null || true;; esac; done') &
+  (timeout 4s python3 /usr/local/bin/retrolinux-touchpad) &
 fi
 (timeout 3s xset s off -dpms || true) &
 # Propagate X11 activation environment without waiting for services.

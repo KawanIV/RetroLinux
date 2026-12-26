@@ -13,10 +13,10 @@ ACTIONS={
 def draw(c,page,index=0,status='',data=None):
     data=data or {}
     s.rect(c,0,0,W,H,'bg');s.rect(c,0,0,W,80,'panel');s.brand(c,28,19,40)
-    s.text(c,'R12.2',202,47,18,'muted');s.text(c,{'updates':'Atualizações do sistema','video':'Configurações de vídeo','recovery':'Recuperação e manutenção'}[page],320,48,27,'text',True)
+    s.text(c,'R12.3',202,47,18,'muted');s.text(c,{'updates':'Atualizações do sistema','video':'Configurações de vídeo','recovery':'Recuperação e manutenção'}[page],320,48,27,'text',True)
     if page=='updates':
         s.text(c,'RetroLinux',38,120,24,'green',True)
-        s.text(c,'Versão instalada',38,165,20,'muted');s.text(c,data.get('version','R12.2'),320,165,22,'text',True)
+        s.text(c,'Versão instalada',38,165,20,'muted');s.text(c,data.get('version','R12.3'),320,165,22,'text',True)
         s.text(c,'Canal de atualização',38,205,20,'muted');s.text(c,data.get('channel','Não configurado'),320,205,20,'text')
         s.rect(c,526,100,398,350,'panel');s.text(c,'Resultado da verificação',546,137,22,'text',True)
         for n,line in enumerate((status or 'Nenhuma verificação realizada.').splitlines()[:10]):s.text(c,line,546,176+n*24,17,'muted',width=358)
@@ -134,6 +134,34 @@ def run(page):
     area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK);area.connect('button-press-event',click);area.connect('draw',repaint)
     win.connect('key-press-event',keys);win.connect('delete-event',lambda *_:busy[0]);win.connect('destroy',Gtk.main_quit)
     refresh();win.show_all();Gtk.main()
+def import_backup():
+    import gi
+    gi.require_version("Gtk","3.0")
+    from gi.repository import Gtk,GLib
+    from retrolinux_ui import style,decorate_dialog
+    style()
+    chooser=Gtk.FileChooserDialog(title="Selecionar backup RetroLinux",action=Gtk.FileChooserAction.OPEN)
+    chooser.add_buttons("Cancelar",Gtk.ResponseType.CANCEL,"Importar",Gtk.ResponseType.OK)
+    filt=Gtk.FileFilter();filt.set_name("Backup ZIP");filt.add_pattern("*.zip");chooser.add_filter(filt)
+    archive=chooser.get_filename() if chooser.run()==Gtk.ResponseType.OK else None
+    chooser.destroy()
+    if not archive:return
+    d=Gtk.MessageDialog(message_type=Gtk.MessageType.QUESTION,buttons=Gtk.ButtonsType.OK_CANCEL,text="Restaurar este backup?")
+    d.format_secondary_text("Os dados elegíveis serão restaurados. Cópia dos dados anteriores será criada.")
+    confirmed=d.run()==Gtk.ResponseType.OK;d.destroy()
+    if not confirmed:return
+    d=Gtk.Dialog(title="Restaurando backup");decorate_dialog(d,"Restaurando backup")
+    label=Gtk.Label(label="Aguarde a validação e a restauração.")
+    d.get_content_area().add(label);busy=[True];button=d.add_button("Voltar",Gtk.ResponseType.CLOSE);button.set_sensitive(False)
+    d.connect("delete-event",lambda *_:busy[0])
+    def done(msg):
+        busy[0]=False;label.set_text(msg);button.set_sensitive(True);return False
+    def work():
+        try:r12.restore_archive(archive);msg="Backup restaurado. Reinicie a sessão."
+        except Exception as e:msg="Falha: "+str(e)[:300]
+        GLib.idle_add(done,msg)
+    d.show_all();threading.Thread(target=work,daemon=True).start();d.run();d.destroy()
 if __name__=='__main__':
+    if sys.argv[1:]==['import-backup']:import_backup();sys.exit(0)
     if len(sys.argv)!=2 or sys.argv[1] not in ACTIONS:sys.exit(2)
     run(sys.argv[1])

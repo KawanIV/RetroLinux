@@ -41,7 +41,7 @@ CATEGORIES = {
         ("install","Instalar no computador","Instalador do sistema em modo Live."),
     ],
 }
-LAUNCH={"update","recovery","browser-update","system-update","steam-install","install","energy","profiles"}
+LAUNCH={"browser-update","system-update","steam-install","install","energy","profiles"}
 def category_rows(page,row,*,live=None,has_wifi=None,has_bt=None):
     if live is None:live=Path("/run/live/medium/live/filesystem.squashfs").exists()
     if has_wifi is None:has_wifi=any((d/"wireless").is_dir() for d in Path("/sys/class/net").glob("*"))

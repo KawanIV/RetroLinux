@@ -7,10 +7,12 @@ import retrolinux_ui as ui
 import retrolinux_emblems as art
 import time
 import sys
+edit_id=sys.argv[2] if len(sys.argv)==3 and sys.argv[1]=="--edit" else None
+if edit_id is not None and (not p.valid(edit_id) or (edit_id!="default" and not (p.profile(edit_id)/"name").is_file())):sys.exit(1)
 ui.style()
-d=Gtk.Dialog(title="Perfis — RetroLinux")
+d=Gtk.Dialog(title=("Editar perfil" if edit_id else "Perfis")+" — RetroLinux")
 from retrolinux_ui import decorate_dialog
-decorate_dialog(d,"Perfis e emblemas")
+decorate_dialog(d,"Editar perfil" if edit_id else "Perfis e emblemas")
 d.set_default_size(760,600);d.set_position(Gtk.WindowPosition.CENTER)
 d.add_buttons("Voltar",Gtk.ResponseType.CLOSE)
 box=d.get_content_area();box.set_border_width(18);box.set_spacing(10)
@@ -37,7 +39,7 @@ def refresh():
     combo.remove_all()
     for pid in ["default"]+[x.name for x in sorted((p.base()/"profiles").glob("*")) if x.name!="default" and p.valid(x.name) and (x/"name").is_file()]:
         combo.append(pid,p.read(p.profile(pid)/"name","Jogador"))
-    combo.set_active_id(p.active())
+    combo.set_active_id(edit_id or p.active())
 def selected(*_):
     pid=combo.get_active_id()
     if not pid:return
@@ -55,7 +57,9 @@ def save():
     text=name.get_text().strip()
     if not text or any(ord(c)<32 for c in text):raise ValueError("Informe um nome válido.")
     p.atomic(p.profile(pid)/"name",text+"\n");selected=grid.get_selected_children();art.save(pid,selected[0].get_index() if selected else art.load(pid))
-    p.select(pid);refresh()
+    if edit_id:
+        d.response(Gtk.ResponseType.CLOSE)
+    else:p.select(pid);refresh()
 def remove():
     pid=combo.get_active_id()
     if not pid or pid=="default":raise ValueError("O perfil padrão não pode ser removido.")
@@ -66,8 +70,10 @@ def remove():
     if p.active()==pid:p.select("default")
     p.profile(pid).rename(dest/(pid+"-"+str(time.time_ns())));refresh()
 buttons=Gtk.Box(spacing=8);box.add(buttons)
-for label,fn in [("Novo",lambda:(p.create(name.get_text()),refresh())),("Visitante",lambda:(p.visitor(),refresh())),("Salvar / usar",save),("Remover",remove)]:
+actions=[("Salvar alterações",save)] if edit_id else [("Novo",lambda:(p.create(name.get_text()),refresh())),("Visitante",lambda:(p.visitor(),refresh())),("Salvar / usar",save),("Remover",remove)]
+for label,fn in actions:
     b=Gtk.Button(label=label);buttons.pack_start(b,True,True,0);b.connect("clicked",lambda _,fn=fn:perform(fn))
 refresh()
+if edit_id:combo.set_sensitive(False)
 if len(sys.argv)==2 and p.valid(sys.argv[1]):combo.set_active_id(sys.argv[1])
 d.show_all();d.run();d.destroy()

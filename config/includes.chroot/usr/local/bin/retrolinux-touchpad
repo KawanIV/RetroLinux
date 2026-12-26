@@ -1,0 +1,15 @@
+#!/usr/bin/python3
+"""Enable tap-to-click only on XInput devices exposing the touchpad property."""
+import re, subprocess
+def run(*args):
+    try:
+        return subprocess.run(args,capture_output=True,text=True,timeout=2,check=True).stdout
+    except (OSError,subprocess.SubprocessError):return ""
+def configure(command=run):
+    ids=re.findall(r"\bid=(\d+)\b",command("xinput","--list","--short"))
+    for ident in dict.fromkeys(ids):
+        props=command("xinput","list-props",ident)
+        if re.search(r"(?m)^\s*libinput Tapping Enabled \(\d+\):",props):
+            command("xinput","enable",ident)
+            command("xinput","set-prop",ident,"libinput Tapping Enabled","1")
+if __name__=="__main__":configure()

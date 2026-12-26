@@ -36,6 +36,7 @@ void pollNative(){
   nativeOptionOffset=std::max(0,nativeOption-5);dirty=true;return;
  }
  if(wifiPending){wifiPending=false;wifiOK=false;wifiStatus="Falha na conexão";wifiDetail="Não foi possível obter o resultado da conexão.";for(auto& x:rows)if(x.kind=="wifi-success"||x.kind=="wifi-failure"){wifiOK=x.kind=="wifi-success";wifiStatus=x.label;wifiDetail=x.description;break;}wifiUntil=millis()+2800;}
+ if(nativePage=="system-general"&&(nativeAction=="timezone"||nativeAction=="ntp"||nativeAction=="refresh-time"))updateClock(true);
  if(nativePage=="arandr"&&nativeAction=="confirm")resolutionPending=0;
  else if(nativePage=="arandr"&&(nativeAction.rfind("display-",0)==0||nativeAction=="screen-mode")){bool ok=true;for(auto& x:rows)if(x.label=="Não foi possível concluir"||x.label=="Serviço indisponível")ok=false;resolutionPending=ok?millis()+30000:0;}
  if(nativeRows.empty())nativeRows.push_back({"","Serviço indisponível","","Não foi possível consultar o sistema.",""});
@@ -55,7 +56,15 @@ void openNative(const string& page,const string& title){
 }
 void backNative(){
  if(nativeTask.valid()){status="Aguarde a operação em andamento.";dirty=true;return;}
- if(nativeTrail.empty()){screen=nativeOrigin;dashIndex=nativeOriginIndex;return;}
+ if(nativeTrail.empty()){
+  screen=nativeOrigin;dashIndex=nativeOriginIndex;
+  if(screen==5&&nativePage.rfind("profile-",0)==0){
+   auto id=nativePage.rfind("profile-edit:",0)==0?nativePage.substr(13):readLine(configBase()/"active-profile");loadProfile();
+   dashIndex=0;
+   for(int i=0;i<int(profiles.size());i++)if(profiles[i].id==id){dashIndex=i;break;}
+  }
+  return;
+ }
  auto previous=nativeTrail.back();nativeTrail.pop_back();nativePage=previous.page;nativeTitle=previous.title;
  dashIndex=previous.index;nativeOffset=previous.offset;nativeRows.clear();requestNative();
 }
@@ -72,7 +81,7 @@ void activateNative(){
  if(x.kind=="page"){openNative(x.key,x.label);return;}
  if(x.kind=="choice"){nativeChoosing=true;nativeChoiceKey=x.key;nativeChoiceIndex=dashIndex;nativeOptions.clear();nativeOption=nativeOptionOffset=0;requestNative("@choices:"+x.key);playTone(1);dirty=true;}
  
- else if(x.kind=="text"||x.kind=="secret"){nativeEditing=true;nativeSecret=x.kind=="secret";nativeText.clear();nativeKey=x.key;SDL_StartTextInput();}
+ else if(x.kind=="text"||x.kind=="secret"){nativeEditing=true;nativeSecret=x.kind=="secret";nativeText=x.key=="profile-name"?x.value:"";nativeKey=x.key;SDL_StartTextInput();}
  else if(x.kind=="launch"){
   if(x.key=="energy")openPower();
   else if(x.key=="profiles")showProfiles();
@@ -85,10 +94,11 @@ void activateNative(){
   else if(x.key=="steam-install")start({"retrolinux-maintenance","steam"});
   else if(x.key=="hardware")start({"retrolinux-hardware"});
   else if(x.key=="video-panel")start({"retrolinux-r12-panel","video"});
-  else if(x.key=="update")start({"retrolinux-r12-panel","updates"});
-  else if(x.key=="remote-diagnostic")start({"retrolinux-remote","--configure"});
+  else if(x.key=="update")openNative("update","Atualizações RetroLinux");
+  else if(x.key=="remote-diagnostic")openNative("remote-diagnostic","Envio de relatórios");
   else if(x.key=="import-games")start({"retrolinux-import","--choose"});
-  else if(x.key=="recovery")start({"retrolinux-r12-panel","recovery"});
+  else if(x.key=="recovery")openNative("recovery","Backup e recuperação");
+  else if(x.key=="import-backup")start({"retrolinux-r12-panel","import-backup"});
  }else if(nativePage=="arandr"&&x.key.rfind("mode:",0)==0){requestNative(x.key);resolutionPending=millis()+30000;}
  else requestNative(x.key);
 }
@@ -133,14 +143,22 @@ bool nativeInput(const SDL_Event& e){
  if(keyboardEvent(e))return true;
  if(screen==7&&nativePage=="arandr"&&resolutionPending&&millis()<resolutionPending&&e.type==SDL_KEYDOWN&&e.key.keysym.sym==SDLK_F2){if(!nativeTask.valid())requestNative("confirm");return true;}
  if(!nativeEditing&&!appEditing)return false;
- if(appEditing&&appStage==2){if(e.type==SDL_KEYDOWN){auto k=e.key.keysym.sym;if(k==SDLK_UP||k==SDLK_DOWN)appEngine=1-appEngine;else if(k==SDLK_RETURN)finishApp();else if(k==SDLK_ESCAPE)appEditing=false;dirty=true;return true;}if(e.type==SDL_CONTROLLERBUTTONDOWN){auto k=e.cbutton.button;if(k==SDL_CONTROLLER_BUTTON_DPAD_UP||k==SDL_CONTROLLER_BUTTON_DPAD_DOWN)appEngine=1-appEngine;else if(k==SDL_CONTROLLER_BUTTON_A)finishApp();else if(k==SDL_CONTROLLER_BUTTON_B)appEditing=false;dirty=true;return true;}if(e.type==SDL_MOUSEBUTTONDOWN){int x=e.button.x,y=e.button.y,ww,hh;SDL_GetWindowSize(w,&ww,&hh);if(logicalPoint(ww,hh,x,y)&&x>=365&&x<915&&y>=315&&y<405){appEngine=y>=360;finishApp();dirty=true;}return true;}return true;}
+ if(nativeEditing&&e.type==SDL_MOUSEBUTTONDOWN&&e.button.button==SDL_BUTTON_LEFT){
+  int x=e.button.x,y=e.button.y,ww,hh;SDL_GetWindowSize(w,&ww,&hh);
+  if(logicalPoint(ww,hh,x,y)){
+   if(contains({749,549,192,36},x,y)){nativeEditing=false;SDL_StopTextInput();requestNative(nativeKey,nativeText);nativeText.clear();}
+   else if(contains({951,549,198,36},x,y)||contains({1170,655,110,65},x,y)){nativeEditing=false;SDL_StopTextInput();nativeText.clear();}
+  }dirty=true;return true;
+ }
+ if(appEditing&&appStage==2){if(e.type==SDL_KEYDOWN){auto k=e.key.keysym.sym;if(k==SDLK_UP||k==SDLK_DOWN)appEngine=1-appEngine;else if(k==SDLK_RETURN||k==SDLK_KP_ENTER)finishApp();else if(k==SDLK_ESCAPE)appEditing=false;dirty=true;return true;}if(e.type==SDL_CONTROLLERBUTTONDOWN){auto k=e.cbutton.button;if(k==SDL_CONTROLLER_BUTTON_DPAD_UP||k==SDL_CONTROLLER_BUTTON_DPAD_DOWN)appEngine=1-appEngine;else if(k==SDL_CONTROLLER_BUTTON_A)finishApp();else if(k==SDL_CONTROLLER_BUTTON_B)appEditing=false;dirty=true;return true;}if(e.type==SDL_MOUSEBUTTONDOWN){int x=e.button.x,y=e.button.y,ww,hh;SDL_GetWindowSize(w,&ww,&hh);if(logicalPoint(ww,hh,x,y)&&x>=365&&x<915&&y>=315&&y<405){appEngine=y>=360;finishApp();dirty=true;}return true;}return true;}
  string& v=appEditing?appText:nativeText;
  if(e.type==SDL_TEXTINPUT){if(v.size()<240)v+=e.text.text;dirty=true;return true;}
  if(e.type==SDL_KEYDOWN){auto k=e.key.keysym.sym;
   if(appEditing&&appEditIndex>=5&&appStage==0&&(k==SDLK_F2||k==SDLK_F5||k==SDLK_F8)){int n=appEditIndex;if(k==SDLK_F2){appEntries.erase(appEntries.begin()+n);saveApps();dashIndex=std::min(n,int(appEntries.size())-1);appEditing=false;SDL_StopTextInput();}else{int to=std::clamp(n+(k==SDLK_F5?-1:1),5,int(appEntries.size())-2);std::swap(appEntries[n],appEntries[to]);appEditIndex=dashIndex=to;saveApps();}dirty=true;return true;}
   if(k==SDLK_ESCAPE){nativeEditing=appEditing=false;SDL_StopTextInput();}
+  else if(k==SDLK_a&&(e.key.keysym.mod&KMOD_CTRL)){v.clear();}
   else if(k==SDLK_BACKSPACE&&!v.empty()){auto n=v.size()-1;while(n>0&&(static_cast<unsigned char>(v[n])&0xc0)==0x80)n--;v.resize(n);}
-  else if(k==SDLK_RETURN){if(appEditing)finishApp();else{nativeEditing=false;SDL_StopTextInput();requestNative(nativeKey,nativeText);nativeText.clear();}}
+  else if(k==SDLK_RETURN||k==SDLK_KP_ENTER){if(appEditing)finishApp();else{nativeEditing=false;SDL_StopTextInput();requestNative(nativeKey,nativeText);nativeText.clear();}}
   dirty=true;return true;
  }return e.type==SDL_CONTROLLERBUTTONDOWN;
 }
@@ -174,7 +192,11 @@ void drawNative(){
  // Word-wrap descriptions in a bounded number of lines.
  std::istringstream words(x.description);string w,line;int y=380;
  while(words>>w){int a=0,b=0;string c=line.empty()?w:line+" "+w;TTF_SizeUTF8(small.p,c.c_str(),&a,&b);if(a>420&&!line.empty()){txt(r,small.p,line,736,y,hzMuted,430);y+=29;line=w;}else line=c;}if(!line.empty())txt(r,small.p,line,736,y,hzMuted,430);
- if(nativeEditing){fill(r,{735,502,430,80},rlWhite);txt(r,small.p,nativeSecret?string(nativeText.size(),'*'):nativeText+" |",749,517,hzText,400);txt(r,small.p,"Enter: salvar  •  Esc: cancelar",749,552,hzMuted,400);if(nativeSecret)txt(r,small.p,(SDL_GetModState()&KMOD_CAPS)?"Caps Lock: ATIVADO":"Caps Lock: desativado",749,583,hzText,400);}
+ if(nativeEditing){fill(r,{735,502,430,107},rlWhite);txt(r,small.p,nativeSecret?string(nativeText.size(),'*'):nativeText+" |",749,517,hzText,400);
+  fill(r,{749,549,192,36},rlGreen);centerText(small.p,"Salvar • Enter",{749,549,192,36},rlWhite);
+  fill(r,{951,549,198,36},hzPanel);centerText(small.p,"Cancelar • Esc",{951,549,198,36},hzText);
+  if(nativeSecret)txt(r,small.p,(SDL_GetModState()&KMOD_CAPS)?"Caps Lock: ATIVADO":"Caps Lock: desativado",749,588,hzText,400);
+ }
  if(nativeChoosing){
   auto q=nativeDropdown();SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_BLEND);fill(r,{q.x+5,q.y+6,q.w,q.h},{22,32,19,85});SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_NONE);
   fill(r,q,hzEdge);fill(r,{q.x+2,q.y+2,q.w-4,q.h-4},rlWhite);

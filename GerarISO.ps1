@@ -15,7 +15,7 @@ $outputDir = $null
 $transcript = $false
 $privateFlag = if ($PrivateTestRoms) { "1" } else { "0" }
 $ltoFlag = if ($LTO) { "1" } else { "0" }
-$image = 'retrolinux-iso-builder:0.1-r12.2'
+$image = 'retrolinux-iso-builder:0.1-r12.3'
 
 function Invoke-Docker {
     param([string[]]$DockerArguments)
@@ -26,7 +26,7 @@ function Invoke-Docker {
 }
 
 try {
-    Write-Host '=== RetroLinux 0.1 R12.2 | Gerador de ISO Live ===' -ForegroundColor Cyan
+    Write-Host '=== RetroLinux 0.1 R12.3 | Gerador de ISO Live ===' -ForegroundColor Cyan
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
         throw 'Docker CLI nao encontrado. Instale e abra o Docker Desktop.'
     }
@@ -81,7 +81,7 @@ try {
 
     Write-Host '[4/4] Copiando ISO e conferindo SHA-256...'
     Invoke-Docker -DockerArguments @('cp',"${container}:/opt/retrolinux/dist/.",$outputDir)
-    $isoName = if ($PrivateTestRoms) { 'RetroLinux-0.1-R12.2-PRIVATE-TEST-amd64.iso' } else { 'RetroLinux-0.1-R12.2-amd64.iso' }
+    $isoName = if ($PrivateTestRoms) { 'RetroLinux-0.1-R12.3-PRIVATE-TEST-amd64.iso' } else { 'RetroLinux-0.1-R12.3-amd64.iso' }
     $iso = Join-Path $outputDir $isoName
     $checksum = "$iso.sha256"
     if (-not (Test-Path -LiteralPath $iso -PathType Leaf) -or -not (Test-Path -LiteralPath $checksum -PathType Leaf)) {

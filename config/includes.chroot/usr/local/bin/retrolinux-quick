@@ -43,13 +43,13 @@ area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK|Gdk.EventMask.POINTER_MOTION_MAS
 tab="game";current=0;opened=False;message="";modal=False;modal_widgets=None;target_slot=0;associations=r12.slot_profiles()
 settings=p.settings(p.retroarch_config())
 hardcore=settings.get("cheevos_enable")=="true" and settings.get("cheevos_hardcore_mode_enable")=="true"
-name=p.read(p.profile()/"name","Jogador");avatar=surface.avatar_values();profile_stats=summary();session_seconds=0;player_state=[]
+name=p.read(p.profile()/"name","Jogador");avatar=surface.avatar_values();profile_stats=summary();session_seconds=0;player_state=[];clock_text=""
 def profile_art():return [surface.avatar_values(pid) if pid else None for pid in associations]
 association_art=profile_art()
 def redraw():area.queue_draw()
 def draw(w,c):
     c.save();c.scale(w.get_allocated_width()/surface.GUIDE_SIZE[0],w.get_allocated_height()/surface.GUIDE_SIZE[1])
-    surface.draw_guide(c,tab,current,hardcore,name,avatar,message,profile_stats,session_seconds,player_state);c.restore();return False
+    surface.draw_guide(c,tab,current,hardcore,name,avatar,message,profile_stats,session_seconds,player_state,clock_text or time.strftime("%H:%M"));c.restore();return False
 area.connect("draw",draw)
 def close():
     global opened
@@ -239,25 +239,27 @@ if sdl_ok:
 diag.log("emuladores","menu_rapido_pronto",True,controllers=len(pads),keyboard=bool(key))
 previous=set()
 def poll():
-    global oldkey,previous,player_state
+    global oldkey,previous,player_state,clock_text
     try:os.kill(pid,0)
     except OSError:Gtk.main_quit();return False
     if display and key:
         keys=(C.c_ubyte*32)();x.XQueryKeymap(display,keys);down=bool(keys[key//8]&(1<<(key%8)))
         if down and not oldkey and not modal:toggle()
         oldkey=down
-    sdl.SDL_GameControllerUpdate()
+    if sdl_ok:sdl.SDL_GameControllerUpdate()
     state=set()
     if opened:
+        newclock=time.strftime("%H:%M")
+        if clock_text!=newclock:clock_text=newclock;redraw()
         ps=[None]*4
         for ident,c in pads.items():
-            i=pad_slots[ident];pid=associations[i]
+            i=pad_slots[ident]
             ps[i]={"avatar":association_art[i],"power":sdl.SDL_JoystickCurrentPowerLevel(sdl.SDL_GameControllerGetJoystick(c))}
         if ps!=player_state:player_state=ps;redraw()
     for i,c in pads.items():
-        pressed={b for b in (0,1,4,6,11,12,13,14) if sdl.SDL_GameControllerGetButton(c,b)}
+        pressed={b for b in (0,1,4,5,6,11,12,13,14) if sdl.SDL_GameControllerGetButton(c,b)}
         if 4 in pressed and 6 in pressed:state.add((i,99))
-        for b in (0,1,11,12,13,14):
+        for b in (0,1,5,11,12,13,14):
             if b in pressed:state.add((i,b))
     for ident,b in state-previous:
         if modal:
@@ -269,6 +271,7 @@ def poll():
                     c(-1 if b==11 else 1)
             continue
         if b==99:toggle(True,pad_slots.get(ident,0))
+        elif b==5:toggle(False,pad_slots.get(ident,0))
         elif opened:
             if b==0:activate()
             elif b==1:close()

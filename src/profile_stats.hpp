@@ -38,19 +38,27 @@ string favoriteConsole(const ProfileStats& st){if(st.games.empty())return "—";
 void openStats(){if(dashIndex<0||dashIndex>=int(profiles.size()))return;beginTileMotion();statsProfileId=profiles[dashIndex].id;statsOriginIndex=dashIndex;screen=9;dirty=true;}
 void statKpi(SDL_Rect q,const string& label,const string& value){fill(r,q,rlWhite);txt(r,small.p,label,q.x+12,q.y+9,hzMuted,q.w-24);txt(r,medium.p,value,q.x+12,q.y+31,rlGreen,q.w-24);}
 void drawProfileStats(const string& id,const string& name){
+ fill(r,{664,159,527,455},hzPanel);
+ const bool existing=dashIndex>=0&&dashIndex<int(profiles.size());
+ if(!existing){
+  txt(r,titleFont.p,"Novo perfil",681,184,hzText,492);
+  txt(r,medium.p,"Crie um perfil local ou use o visitante.",681,244,hzMuted,492);
+  auto q=profileAction(3);fill(r,q,rlGreen);centerText(small.p,"Criar novo perfil",q,rlWhite);
+  return;
+ }
  auto& st=profileStats(id);
- fill(r,{664,159,527,446},hzPanel);
- emblem(emblemValue(id),{681,174,86,86});txt(r,titleFont.p,name,783,181,hzText,388);
+ emblem(emblemValue(id),{681,174,86,86});txt(r,medium.p,name,783,184,hzText,390);
  txt(r,small.p,id==activeProfile?"Perfil ativo":"Perfil disponível",784,221,rlGreen,380);
  for(int i=0;i<3;i++)statKpi({681+i*166,269,160,64},i==0?"Tempo de jogo":i==1?"Jogos":"Sessões",i==0?timeLabel(st.seconds):i==1?std::to_string(st.games.size()):std::to_string(st.sessions));
- auto label=[&](int y,const string& a,const string& b){txt(r,small.p,a,685,y,hzMuted,146);txt(r,small.p,b,835,y,hzText,344);};
+ auto label=[&](int y,const string& a,const string& b){txt(r,small.p,a,685,y,hzMuted,162);txt(r,small.p,b,852,y,hzText,320);};
  label(348,"Jogo favorito",st.games.empty()?"—":st.games[0].name);
  label(375,"Console favorito",favoriteConsole(st));
  label(402,"Último jogo",st.recent.empty()?"—":st.recent[0].name);
  label(429,"Jogador desde",dateLabel(st.created));
  label(456,"Conquistas RA",st.raAvailable?std::to_string(st.awards):"Não sincronizado");
  label(483,"Pontos HC / SC",st.raAvailable?std::to_string(st.hard)+" / "+std::to_string(st.soft):"—");
- const char* labels[]={"Emblema","Estatísticas","Trocar perfil"};for(int i=0;i<3;i++){auto q=profileAction(i);fill(r,q,i==2?rlGreen:rlWhite);centerText(small.p,labels[i],q,i==2?rlWhite:hzText);}
+ const char* labels[]={"Editar perfil","Alterar emblema","Estatísticas","Usar perfil"};
+ for(int i=0;i<4;i++){auto q=profileAction(i);bool disabled=!existing&&(i==1||i==2);bool highlighted=!disabled&&(i==3||profileActionHover==i);fill(r,q,highlighted?rlGreen:rlWhite);centerText(small.p,labels[i],q,disabled?hzMuted:highlighted?rlWhite:hzText);}
 }
 void drawStatsDetails(){
  auto& st=profileStats(statsProfileId);string name="Jogador";for(auto&p:profiles)if(p.id==statsProfileId)name=p.name;

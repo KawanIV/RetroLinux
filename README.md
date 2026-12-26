@@ -451,3 +451,47 @@ sem repetir benchmarks em segundo plano. O histórico local retém até 15
 execuções; o envio remoto transmite somente os campos filtrados, não os
 logs brutos. Para receber os campos novos, reimplante o Apps Script atualizado
 em integrations/google-apps-script. Consulte tests/VALIDACAO-R12.2.md.
+
+## R12.3 – ergonomia, conectividade e estabilidade
+
+- Setas clicáveis nas bordas apenas no menu principal: Início, Apps e Configurações. A biblioteca mantém seus próprios seletores.
+- Q/E, PgUp/PgDn e Tab/Shift+Tab alternam páginas. Enter do teclado numérico
+  também confirma; F5 atualiza submenus. O menu solicita foco após o loading
+  e ao ser clicado (sem capturar teclas de aplicativos em execução).
+- Horário: systemd-timesyncd e tzdata explícitos, serviço habilitado na imagem,
+  autorização restrita a administrador local ativo ou sessão live e confirmação
+  do resultado. O painel distingue serviço habilitado de relógio sincronizado;
+  use o item de sincronização ou F5 para atualizar após conectar à rede.
+- O estado do relógio entra no diagnóstico local. Testes de backend simulados
+  aprovados; a validação da janela SDL, do foco real e do NTP depende do boot.
+- Menu rápido: correção do PID na rotina de leitura de entrada; F10 e botão
+  Guide (quando disponível) abrem o menu, Start+Select mantém o seletor de perfil.
+- Perfis: clicar no cartão seleciona, sem fechar a tela; ações explícitas de
+  editar, alterar emblema, ver estatísticas e usar perfil. Editar não muda o perfil ativo.
+- Touchpad: tapping habilitado no libinput e na sessão X11; touchscreen
+  traduzido pelo SDL para clique único. Verificação em hardware pendente.
+- Teclas multimídia globais do notebook via Openbox: volume acima/abaixo,
+  mudo, microfone mudo e brilho do painel interno. Ajustes em passos de 5%,
+  sem serviço residente, sem sudo interativo. Brilho depende do backlight
+  exposto pelo kernel; teclas controladas pelo firmware não são remapeadas.
+- Envio remoto, criação/edição/arquivamento de perfil, atualização e
+  recuperação usam os submenus SDL. Emblemas e estatísticas mantêm telas
+  próprias, vinculadas à galeria de perfis. Os estados booleanos são
+  formatados como Ativado/Desativado sem mudar o protocolo de seleção.
+- Os seletores de arquivos, autorização administrativa, instalador e
+  operações externas de manutenção continuam usando seus componentes
+  dedicados. O envio permanece opt-in, com confirmação e filtro de dados.
+- Energia voltou à página Configurações, no último bloco inferior direito. A opção
+  pode ser acionada por mouse, teclado ou controle. Reiniciar e Desligar
+  mantêm a confirmação, som e animação. Instalar no computador aparece
+  somente no modo Live e abre o instalador existente com aviso de backup
+  e particionamento. O acesso pelo menu Sistema/Manutenção permanece.
+
+- Relógio de 24 horas no cabeçalho e no menu rápido; botões e abas
+  mantêm a mesma identidade visual. Os seletores exibem textos em português
+  e identificam o modo atual dos monitores.
+- O relatório local usa a versão R12.3. O transporte do relatório remoto
+  mantém a extensão R12.2 para compatibilidade com o Apps Script já implantado;
+  não é necessário publicar uma nova URL.
+- No Docker, `make test` e `make preview` executam antes de gerar a imagem.
+  As prévias Cairo são apenas para revisão de layout, com dados simulados.

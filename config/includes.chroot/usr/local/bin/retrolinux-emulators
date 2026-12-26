@@ -189,6 +189,11 @@ def launch_tracked(system, game):
             try:
                 fd=proc.stdin.fileno()
                 quick=subprocess.Popen(["/usr/local/bin/retrolinux-quick",str(fd),str(proc.pid),str(request),str(clock)],pass_fds=(fd,),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                def watch_quick(helper,emulator):
+                    rc=helper.wait()
+                    if emulator.poll() is None and rc!=0:
+                        diag.log("emuladores","menu_rapido_indisponivel",True,returncode=rc)
+                threading.Thread(target=watch_quick,args=(quick,proc),daemon=True).start()
             except OSError:diag.log("emuladores","menu_rapido_indisponivel",True)
         capture.start(proc)
         def collect():

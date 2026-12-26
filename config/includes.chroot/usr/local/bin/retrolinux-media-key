@@ -1,0 +1,74 @@
+#!/usr/bin/python3
+"""Session-wide notebook media shortcuts; no root process or background daemon."""
+import fcntl
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ACTIONS={"volume-up","volume-down","mute","mic-mute","brightness-up","brightness-down"}
+def run(*args):
+    try:
+        r=subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=2,env={**os.environ,"LC_ALL":"C"})
+        return r.stdout if r.returncode==0 else None
+    except (OSError,subprocess.SubprocessError):return None
+
+def audio(action,command=run):
+    if action=="mic-mute":
+        return command("pactl","set-source-mute","@DEFAULT_SOURCE@","toggle") is not None
+    if action=="mute":
+        if command("pactl","set-sink-mute","@DEFAULT_SINK@","toggle") is not None:return True
+        return command("amixer","-q","sset","Master","toggle") is not None
+    raw=command("pactl","get-sink-volume","@DEFAULT_SINK@")
+    if raw is not None:
+        values=[int(x) for x in re.findall(r"\b(\d+)%",raw)]
+        if values:
+            current=max(values)
+            # Normal steps preserve channel differences. Never amplify above 100%.
+            delta=min(5,max(0,100-current)) if action=="volume-up" else -min(5,current)
+            if not delta:
+                return command("pactl","set-sink-mute","@DEFAULT_SINK@","0") is not None if action=="volume-up" else True
+            if command("pactl","set-sink-volume","@DEFAULT_SINK@",f"{delta:+d}%") is not None:
+                if delta>0:command("pactl","set-sink-mute","@DEFAULT_SINK@","0")
+                return True
+            return False
+    if action=="volume-up":
+        return command("amixer","-q","sset","Master","5%+","unmute") is not None
+    return command("amixer","-q","sset","Master","5%-") is not None
+
+def brightness(action,command=run,root=Path("/sys/class/backlight")):
+    devices=[]
+    preference={"raw":0,"platform":1,"firmware":2}
+    for d in root.glob("*"):
+        try:
+            maxval=int((d/"max_brightness").read_text())
+            current=int((d/"brightness").read_text())
+            try:kind=(d/"type").read_text().strip()
+            except OSError:kind=""
+            if maxval>0 and re.fullmatch(r"[A-Za-z0-9_.:+-]{1,80}",d.name):
+                devices.append((preference.get(kind,3),d.name,maxval,current))
+        except (OSError,ValueError):continue
+    if not devices:return False
+    _,name,maxval,current=min(devices)
+    step=max(1,round(maxval*.05))
+    floor=max(1,round(maxval*.05))
+    target=min(maxval,current+step) if action=="brightness-up" else min(current,max(floor,current-step))
+    if target==current:return True
+    if command("busctl","--system","call","org.freedesktop.login1","/org/freedesktop/login1/session/auto","org.freedesktop.login1.Session","SetBrightness","ssu","backlight",name,str(target)) is not None:return True
+    return command("brightnessctl","-q","-c","backlight","-d",name,"set",str(target)) is not None
+
+def main():
+    if len(sys.argv)!=2 or sys.argv[1] not in ACTIONS:return 2
+    action=sys.argv[1]
+    # A nonblocking per-user lock prevents a repeat-key process backlog.
+    runtime=os.environ.get("XDG_RUNTIME_DIR")
+    if not runtime:return 1
+    try:
+        with open(Path(runtime)/"retrolinux-media.lock","a") as lock:
+            try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError:return 0
+            ok=brightness(action) if action.startswith("brightness-") else audio(action)
+            return 0 if ok else 1
+    except OSError:return 1
+if __name__=="__main__":sys.exit(main())

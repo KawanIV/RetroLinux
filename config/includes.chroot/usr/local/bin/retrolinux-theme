@@ -15,7 +15,7 @@ choice=$(zenity --list --radiolist --title="Tema da interface — RetroLinux" \
   --text="Escolha o visual do menu. A mudança aparece ao voltar." \
   --width=520 --height=270 --column="Selecionar" --column="Identificador" \
   --column="Tema" --hide-column=2 --print-column=2 \
-  "$h" horizonte "RetroLinux R12.2 — interface clara" \
+  "$h" horizonte "RetroLinux R12.3 — interface clara" \
   "$c" classic "Clássico — grade original") || exit 0
 case "$choice" in horizonte|classic) ;; *) exit 0 ;; esac
 mkdir -p "$dir"
