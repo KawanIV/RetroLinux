@@ -15,7 +15,7 @@ $outputDir = $null
 $transcript = $false
 $privateFlag = if ($PrivateTestRoms) { "1" } else { "0" }
 $ltoFlag = if ($LTO) { "1" } else { "0" }
-$image = 'retrolinux-iso-builder:0.1-r12'
+$image = 'retrolinux-iso-builder:0.1-r12.1'
 
 function Invoke-Docker {
     param([string[]]$DockerArguments)
@@ -26,7 +26,7 @@ function Invoke-Docker {
 }
 
 try {
-    Write-Host '=== RetroLinux 0.1 R12 | Gerador de ISO Live ===' -ForegroundColor Cyan
+    Write-Host '=== RetroLinux 0.1 R12.1 | Gerador de ISO Live ===' -ForegroundColor Cyan
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
         throw 'Docker CLI nao encontrado. Instale e abra o Docker Desktop.'
     }
@@ -41,6 +41,14 @@ try {
     if (-not (Test-Path -LiteralPath (Join-Path $baseDir 'Dockerfile'))) {
         throw 'Extraia o ZIP inteiro antes de executar este arquivo.'
     }
+    if (-not $PrivateTestRoms -and -not $env:GITHUB_ACTIONS -and -not [Console]::IsInputRedirected) {
+        $localRoms = Get-ChildItem -LiteralPath (Join-Path $baseDir 'roms-test') -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.nes','.n64','.z64','.v64' } | Select-Object -First 1
+        if ($localRoms) {
+            $answer = Read-Host 'ROMs locais encontradas. Gerar ISO PRIVADA de testes (nao distribuir)? [s/N]'
+            if ($answer -match '^[sS]$') { $PrivateTestRoms = $true; $privateFlag = '1' }
+        }
+    }
+    if ($PrivateTestRoms -and $env:GITHUB_ACTIONS) { throw "ROMs privadas nao sao permitidas no CI." }
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
     $suffix = [Guid]::NewGuid().ToString('N').Substring(0,8)
     $container = "retrolinux-build-$stamp-$suffix"
@@ -61,7 +69,7 @@ try {
     $created = $true
     if ($PrivateTestRoms) {
         $romDir = Join-Path $baseDir 'roms-test'
-        if (-not (Test-Path $romDir -PathType Container)) { throw 'Crie roms-test/NES e roms-test/N64 e forneca suas ROMs.' }
+        if (-not (Test-Path $romDir -PathType Container)) { throw 'Crie roms-test/NES ou roms-test/N64 e forneca suas ROMs.' }
         Invoke-Docker -DockerArguments @('cp',$romDir,"${container}:/tmp/retrolinux-private-roms")
     }
     Write-Host '[3/4] Gerando ISO. Este passo pode demorar bastante...'
@@ -73,7 +81,7 @@ try {
 
     Write-Host '[4/4] Copiando ISO e conferindo SHA-256...'
     Invoke-Docker -DockerArguments @('cp',"${container}:/opt/retrolinux/dist/.",$outputDir)
-    $isoName = if ($PrivateTestRoms) { 'RetroLinux-0.1-R12-PRIVATE-TEST-amd64.iso' } else { 'RetroLinux-0.1-R12-amd64.iso' }
+    $isoName = if ($PrivateTestRoms) { 'RetroLinux-0.1-R12.1-PRIVATE-TEST-amd64.iso' } else { 'RetroLinux-0.1-R12.1-amd64.iso' }
     $iso = Join-Path $outputDir $isoName
     $checksum = "$iso.sha256"
     if (-not (Test-Path -LiteralPath $iso -PathType Leaf) -or -not (Test-Path -LiteralPath $checksum -PathType Leaf)) {

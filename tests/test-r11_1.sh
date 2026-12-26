@@ -7,9 +7,9 @@ cat > "$t/test.cpp" <<'CPP'
 #include <cassert>
 #include <numeric>
 int main(){
- for(int kind=0;kind<6;kind++){
+ for(int kind=0;kind<7;kind++){
     auto a=rlsound::tone(kind,100),mute=rlsound::tone(kind,0),half=rlsound::tone(kind,50);
-    assert(!a.empty()&&a.size()<=rlsound::rate/2);
+    assert(!a.empty()&&a.size()<=rlsound::rate);
     int peak=0;
     for(size_t i=0;i<a.size();i++){
       peak=std::max(peak,std::abs(int(a[i])));
@@ -23,4 +23,4 @@ int main(){
 CPP
 ${CXX:-g++} -std=c++17 -I src "$t/test.cpp" -o "$t/test"
 "$t/test"
-echo 'OK: seis sons originais, envelopes, volume, silêncio e amplitude limitada.'
+echo 'OK: sete sons originais, envelopes, volume, silêncio e amplitude limitada.'

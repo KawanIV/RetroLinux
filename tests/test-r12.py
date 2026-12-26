@@ -22,6 +22,22 @@ class R12(unittest.TestCase):
         self.assertIn('1366x0',r.snapshot(d))
         self.assertIn('--primary',r.layout(d,'two'))
         with self.assertRaises(ValueError):r.layout(d[:1],'mirror')
+    def test_preferred_and_persistent_display(self):
+        fixture=FIXTURE.replace("1920x1080+1366+0","1024x768+1366+0").replace("1920x1080 60.00*+","1920x1080 60.00+").replace("1024x768 60.00\n","1024x768 60.00*\n",1)
+        ds=r.displays(fixture);self.assertEqual(ds[1]["preferred"],"1920x1080")
+        self.assertIn("1920x1080",r.layout(ds,"extend"))
+        with tempfile.TemporaryDirectory() as h,patch.dict(os.environ,{"HOME":h}),patch.object(r,"displays",return_value=ds),patch.object(r,"command") as cmd:
+            r.confirm_display()
+            self.assertEqual(r.remembered()[r.topology(ds)],r.snapshot(ds))
+            r.restore_display(initial=True)
+            cmd.assert_called_once_with("xrandr",*r.snapshot(ds),timeout=10)
+    def test_private_rom_single_console(self):
+        with tempfile.TemporaryDirectory() as h:
+            root=Path(h);src=root/"roms";(src/"NES").mkdir(parents=True)
+            (src/"NES"/"synthetic.nes").write_bytes(b"synthetic test fixture")
+            dst=root/"dest"
+            subprocess.run([sys.executable,str(ROOT/"scripts/private-test-roms.py"),str(src),str(dst)],check=True,capture_output=True)
+            self.assertEqual((dst/"NES"/"synthetic.nes").read_bytes(),b"synthetic test fixture")
     def test_music_and_backup(self):
         with tempfile.TemporaryDirectory() as h,patch.dict(os.environ,{'HOME':h}):
             self.assertEqual(ui.preferences()['music'],'1')

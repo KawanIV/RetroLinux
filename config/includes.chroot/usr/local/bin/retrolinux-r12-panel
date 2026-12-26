@@ -13,10 +13,10 @@ ACTIONS={
 def draw(c,page,index=0,status='',data=None):
     data=data or {}
     s.rect(c,0,0,W,H,'bg');s.rect(c,0,0,W,80,'panel');s.brand(c,28,19,40)
-    s.text(c,'R12',202,47,18,'muted');s.text(c,{'updates':'Atualizações do sistema','video':'Configurações de vídeo','recovery':'Recuperação e manutenção'}[page],320,48,27,'text',True)
+    s.text(c,'R12.1',202,47,18,'muted');s.text(c,{'updates':'Atualizações do sistema','video':'Configurações de vídeo','recovery':'Recuperação e manutenção'}[page],320,48,27,'text',True)
     if page=='updates':
         s.text(c,'RetroLinux',38,120,24,'green',True)
-        s.text(c,'Versão instalada',38,165,20,'muted');s.text(c,data.get('version','R12'),320,165,22,'text',True)
+        s.text(c,'Versão instalada',38,165,20,'muted');s.text(c,data.get('version','R12.1'),320,165,22,'text',True)
         s.text(c,'Canal de atualização',38,205,20,'muted');s.text(c,data.get('channel','Não configurado'),320,205,20,'text')
         s.rect(c,526,100,398,350,'panel');s.text(c,'Resultado da verificação',546,137,22,'text',True)
         for n,line in enumerate((status or 'Nenhuma verificação realizada.').splitlines()[:10]):s.text(c,line,546,176+n*24,17,'muted',width=358)
@@ -111,7 +111,7 @@ def run(page):
                     else:raise ValueError('Ação inválida.')
                 elif key=='confirm':r12.confirm_display();msg='Configuração mantida.'
                 else:
-                    ds=r12.displays();r12.apply_display(r12.layout(ds,key),ds);msg='Confirme em 15 segundos para manter.'
+                    ds=r12.displays();r12.apply_display(r12.layout(ds,key),ds);msg='Confirme em 30 segundos para manter.'
             except Exception as e:msg=str(e)
             GLib.idle_add(done,msg)
         threading.Thread(target=worker,daemon=True).start()

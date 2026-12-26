@@ -39,15 +39,18 @@ python3 "$project/scripts/fetch-modern.py" config/includes.chroot/opt/retrolinux
 python3 "$project/scripts/build-packages.py" config/includes.chroot "$project/dist/packages"
 mkdir -p config/packages.chroot
 cp "$project/dist/packages/"*.deb config/packages.chroot/
-iso_name=RetroLinux-0.1-R12-amd64.iso
+iso_name=RetroLinux-0.1-R12.1-amd64.iso
 if [[ ${RETROLINUX_PRIVATE_TEST_ROMS:-0} == 1 ]]; then
   [[ -z "${GITHUB_ACTIONS:-}" ]] || { echo "ROMs privadas não são permitidas no CI."; exit 1; }
   python3 "$project/scripts/private-test-roms.py" /tmp/retrolinux-private-roms config/includes.chroot/usr/share/retrolinux-private-test-roms
-  iso_name=RetroLinux-0.1-R12-PRIVATE-TEST-amd64.iso
+  iso_name=RetroLinux-0.1-R12.1-PRIVATE-TEST-amd64.iso
 fi
 lb build 2>&1 | tee "$project/dist/build.log"
 # Validate the actual compressed tree used in the binary image, after all cleanup hooks.
 bash "$project/scripts/verify-live-image.sh" "$work/binary/live/filesystem.squashfs" 2>&1 | tee "$project/dist/live-check.txt"
+if [[ ${RETROLINUX_PRIVATE_TEST_ROMS:-0} == 1 ]]; then
+  python3 "$project/scripts/check-private-roms.py" "$work/binary/live/filesystem.squashfs" "$work/config/includes.chroot/usr/share/retrolinux-private-test-roms" | tee "$project/dist/private-roms-check.txt"
+fi
 shopt -s nullglob
 isos=("$work"/*.iso)
 (( ${#isos[@]} == 1 )) || { echo "Não foi encontrada exatamente uma ISO."; exit 1; }

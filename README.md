@@ -1,4 +1,14 @@
-# RetroLinux 0.1 R12 — candidato de teste para computadores antigos
+# RetroLinux 0.1 R12.1 — candidato de teste para computadores antigos
+
+## R12.1 — correções após os testes da R12
+
+- Foco pelo mouse e página Apps em um monitor secundário estendido, com atualização sob demanda.
+- Vídeo usa o modo preferencial anunciado pelo monitor, confirma alterações por 30 segundos e salva o layout por conjunto de monitores. No Live sem persistência, as preferências não sobrevivem ao reinício.
+- Wi-Fi assíncrono, indicador de Caps Lock e mensagens de conexão, sucesso ou falha.
+- Retorno animado de aplicativos; confirmação explícita de desligamento e reinício, música interrompida, assinatura sonora original e animações de despedida. Desativar efeitos sonoros silencia a despedida, e o modo máximo desempenho omite a animação.
+- Compiladores perguntam se ROMs locais devem integrar uma ISO privada. As ROMs não fazem parte deste ZIP, dos pacotes de atualização nem das builds públicas. O build privado verifica os arquivos na imagem comprimida.
+- Versão dos pacotes: 0.1.12.1. Protocolo de envio de diagnósticos permanece R12 para manter o Google Apps Script já implantado compatível.
+- Consulte TESTE-R12.1.md. A compilação integral da ISO, SDL em hardware real, Wi-Fi e TV devem ser validados no ambiente de destino.
 
 ## R12 — distribuição, manutenção e experiência de console (candidato de teste)
 
@@ -258,8 +268,8 @@ Os doze núcleos são obtidos do servidor oficial Libretro durante a compilaçã
 
 O script constrói um ambiente Debian 13 amd64, instala as ferramentas, baixa os doze núcleos e perfis de controle, compila o menu, monta a ISO, confere suas entradas BIOS e UEFI e verifica o SHA-256 depois de copiá-la para o Windows. Cada execução salva em `dist/<data-hora>-<id>/`:
 
-- RetroLinux-0.1-R12-amd64.iso
-- RetroLinux-0.1-R12-amd64.iso.sha256
+- RetroLinux-0.1-R12.1-amd64.iso
+- RetroLinux-0.1-R12.1-amd64.iso.sha256
 - build.log
 - docker-build.log
 - boot-report.txt
@@ -328,8 +338,8 @@ sudo bash build.sh
 ```
 
 Saídas esperadas:
-- dist/RetroLinux-0.1-R12-amd64.iso
-- dist/RetroLinux-0.1-R12-amd64.iso.sha256
+- dist/RetroLinux-0.1-R12.1-amd64.iso
+- dist/RetroLinux-0.1-R12.1-amd64.iso.sha256
 - dist/build.log
 
 O build usa live-build, cria uma área isolada .build e não grava nenhuma unidade física. Se o WSL não permitir montagens ou chroot, execute os mesmos comandos em uma VM Debian. O tempo e o tamanho final variam conforme downloads, drivers e hardware.

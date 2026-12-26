@@ -1,4 +1,4 @@
-import contextlib, io, runpy, sys, unittest
+import contextlib, io, runpy, sys, unittest, subprocess
 from pathlib import Path
 from unittest.mock import patch
 BIN=Path(__file__).resolve().parents[1]/'config/includes.chroot/usr/local/bin'
@@ -26,6 +26,27 @@ class NetworkSignal(unittest.TestCase):
             self.assertEqual(rows[4][4],'secret');self.assertEqual(rows[5][2],'Sem leitura')
             capture('nm-connection-editor')
             self.assertEqual(seen[-1][-1],'no')
+    def test_wifi_connection_keeps_password_off_argv(self):
+        out=io.StringIO()
+        password="fixture-password"
+        with patch("subprocess.run",return_value=subprocess.CompletedProcess([],0,"","")) as run,contextlib.redirect_stdout(out):
+            native["act"]("nm-connection-editor","wifi:Home",password)
+        args=run.call_args.args[0]
+        self.assertNotIn(password,args)
+        self.assertIn("--ask",args)
+        self.assertEqual(run.call_args.kwargs["input"],password+"\n")
+        self.assertGreaterEqual(run.call_args.kwargs["timeout"],60)
+        self.assertIn("wifi-success",out.getvalue())
+        self.assertNotIn(password,out.getvalue())
+    def test_wifi_timeout_checks_actual_connection(self):
+        out=io.StringIO()
+        with patch("subprocess.run",side_effect=subprocess.TimeoutExpired("nmcli",70)),patch.dict(g,command=lambda *a,**kw:"*:Home"),contextlib.redirect_stdout(out):
+            native["act"]("nm-connection-editor","wifi:Home","test")
+        self.assertIn("wifi-success",out.getvalue())
+        out=io.StringIO()
+        with patch("subprocess.run",side_effect=subprocess.TimeoutExpired("nmcli",70)),patch.dict(g,command=lambda *a,**kw:":Home"),contextlib.redirect_stdout(out):
+            native["act"]("nm-connection-editor","wifi:Home","test")
+        self.assertIn("wifi-failure",out.getvalue())
     def test_wifi_escaped_backslash_and_colon(self):
         self.assertEqual(native['split_nmcli'](r':A\\B\:C:50:WPA2'),['','A\\B:C','50','WPA2'])
     def test_wifi_disabled(self):

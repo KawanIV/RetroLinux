@@ -9,7 +9,15 @@ caption_image = Image.Text("RetroLinux",0.15,0.24,0.19);
 caption = Sprite(caption_image);
 caption.SetX(Window.GetWidth()/2-caption_image.GetWidth()/2);
 caption.SetY(Window.GetHeight()/2+44);
-loading_image = Image.Text("Preparando o sistema",0.25,0.37,0.29);
+mode = Plymouth.GetMode();
+message = "Preparando o sistema";
+if (mode == "shutdown") {
+    message = "Desligando o sistema";
+}
+if (mode == "reboot") {
+    message = "Reiniciando o sistema";
+}
+loading_image = Image.Text(message,0.25,0.37,0.29);
 loading = Sprite(loading_image);
 loading.SetX(Window.GetWidth()/2-loading_image.GetWidth()/2);
 loading.SetY(Window.GetHeight()/2+88);

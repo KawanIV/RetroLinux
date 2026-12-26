@@ -54,7 +54,7 @@ def options(page,k):
         ds=r12.displays()
         if k=="display-layout":return [(v,l) for v,l in (("one","Somente tela 1"),("two","Somente tela 2"),("mirror","Espelhar"),("extend","Estender")) if v=="one" or len(ds)>=2]
         if k=="display-primary":return [(d["name"],d["name"]) for d in ds if d["current"]]
-        if k=="screen-mode":return [(m,m) for m in dict.fromkeys(resolution()[2])]
+        if k=="screen-mode":return [("auto","Automática (recomendada)")]+[(m,m) for m in dict.fromkeys(resolution()[2])]
         if k=="display-rate":return [(v,v+" Hz") for d in ds if d["primary"] for v in d["modes"].get(d["current"],[])]
         if k=="display-rotation":return [("normal","Horizontal"),("left","Esquerda"),("right","Direita"),("inverted","Invertida")]
     if k=="n64-resolution":return list(perf.N64_RESOLUTIONS.items())
@@ -181,8 +181,8 @@ def rows(page,refresh=False):
         g=perf.game_options(page[5:]);row("game-performance","Desempenho",g.get("performance","inherit"),"Perfil exclusivo deste jogo.");row("game-resolution","Resolução",g.get("display","inherit"),"Escala exclusiva deste jogo.")
     elif page=="arandr":
         name,current,modes=resolution()
-        row("confirm","Manter resolução",current,"Confirma a alteração antes do retorno automático em 15 segundos.")
-        row("screen-mode","Resolução da tela",current,"Tela "+name+" • confirme em 15 segundos para manter.")
+        row("confirm","Manter resolução",current,"Confirma a alteração antes do retorno automático em 30 segundos.")
+        row("screen-mode","Resolução da tela",current,"Tela "+name+" • confirme em 30 segundos para manter.")
         ds=r12.displays()
         row("display-layout","Modo de exibição",str(len([d for d in ds if d["current"]]))+" tela(s)","Somente 1, somente 2, espelhar ou estender.")
         row("display-primary","Monitor principal",next((d["name"] for d in ds if d["primary"]),name),"Selecione uma tela ativa.")
@@ -271,7 +271,7 @@ def act(page,k,v):
             primary=next((d for d in ds if d["primary"]),ds[0])
             if k=="display-layout":args=r12.layout(ds,v)
             elif k=="display-primary":args=["--output",v,"--primary"]
-            elif k=="screen-mode":args=["--output",primary["name"],"--mode",v]
+            elif k=="screen-mode":args=["--output",primary["name"],"--auto"] if v=="auto" else ["--output",primary["name"],"--mode",v]
             elif k=="display-rate":args=["--output",primary["name"],"--rate",v]
             elif k=="display-rotation":args=["--output",primary["name"],"--rotate",v]
             else:raise RuntimeError("Opção inválida.")
@@ -310,11 +310,24 @@ def act(page,k,v):
         if k=="wifi":command("nmcli","radio","wifi","on" if v=="true" else "off")
         elif k=="refresh":pass # Rescan and list in the same request below.
         elif k.startswith("wifi:"):
-            args=["nmcli","device","wifi","connect",k[5:]]
-            if v:
-                r=subprocess.run(["nmcli","--ask",*args[1:]],input=v+"\n",text=True,capture_output=True,timeout=15)
-                if r.returncode:raise RuntimeError("Falha ao conectar. Verifique a rede e a senha.")
-            else:command(*args,timeout=15)
+            ssid=k[5:]
+            # NetworkManager normally allows up to 90s; the old parent killed it after 15s.
+            # Password is supplied on stdin, not command line, logs or temporary files.
+            try:
+                args=["nmcli","--wait","60"]
+                if v:args+=["--ask"]
+                args+=["device","wifi","connect",ssid]
+                r=subprocess.run(args,input=v+"\n" if v else None,text=True,capture_output=True,timeout=70,env={**os.environ,"LC_ALL":"C"})
+                if r.returncode==0:row("","Wi-Fi conectado","Sucesso","Conexão estabelecida.","wifi-success");return
+                error=r.returncode
+            except subprocess.TimeoutExpired:error=3
+            # NetworkManager may complete after nmcli's timeout; verify active SSID.
+            try:
+                active=command("nmcli","-t","-e","yes","-f","IN-USE,SSID","device","wifi","list","--rescan","no",timeout=5)
+                if any(split_nmcli(l)==["*",ssid] for l in active.splitlines()):
+                    row("","Wi-Fi conectado","Sucesso","Conexão estabelecida.","wifi-success");return
+            except (OSError,RuntimeError):pass
+            row("","Não foi possível conectar","Falha","Tempo limite excedido. Confira sinal e DHCP." if error==3 else "Verifique senha, segurança da rede e adaptador.","wifi-failure")
     elif page=="blueman-manager":
         if k=="power":command("bluetoothctl","power","on" if v=="true" else "off")
         elif k=="scan":pass # Scan and snapshot RSSI in the same request below.
@@ -365,7 +378,7 @@ def act(page,k,v):
         fn=dest/("RetroLinux-diagnostico-"+time.strftime("%Y%m%d-%H%M%S")+".zip")
         import retrolinux_log as log
         try: summary=script("retrolinux-diagnostics")["summary"]()
-        except Exception: summary="RetroLinux R12 — diagnóstico"
+        except Exception: summary="RetroLinux R12.1 — diagnóstico"
         log.export(fn,summary)
         row("", "Exportado", str(fn), "Arquivo de diagnóstico.")
 if __name__=="__main__":

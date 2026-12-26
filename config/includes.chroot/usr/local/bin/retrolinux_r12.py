@@ -1,5 +1,5 @@
 """R12 services: bounded XRandR commands, safe backup, local hardware diagnostics."""
-import datetime, json, os, re, shutil, subprocess, sys, tempfile, time, zipfile
+import datetime, fcntl, json, os, re, shutil, subprocess, sys, tempfile, time, zipfile
 from pathlib import Path
 import retrolinux_profiles as p
 
@@ -22,10 +22,11 @@ def displays(raw=None):
             m=re.match(r'^\s+(\d+x\d+)\s+(.*)',line)
             if m:
                 rates=re.findall(r'\d+(?:\.\d+)?',m[2]);current['modes'][m[1]]=rates
+                if '+' in m[2] and 'preferred' not in current:current['preferred']=m[1]
                 if '*' in m[2]:
                     cur=re.search(r'(\d+(?:\.\d+)?)\*',m[2])
                     if cur:current['rate']=cur[1];current['current']=m[1]
-    return out
+    return sorted(out,key=lambda d:(not bool(re.match(r"^(eDP|LVDS|DSI)",d["name"],re.I)),d["name"]))
 
 def snapshot(outputs):
     args=[]
@@ -52,37 +53,84 @@ def layout(outputs,mode):
     for d in outputs:
         args+=['--output',d['name']]
         if d not in selected:args+=['--off'];continue
-        res=shared[0] if shared else d['current'] or next(iter(d['modes']),None)
+        res=shared[0] if shared else d.get('preferred') or d['current'] or next(iter(d['modes']),None)
         if not res:raise ValueError('Monitor sem modos disponíveis.')
         args+=['--mode',res,'--pos',f'{x}x0','--rotate','normal']
         if d==selected[0]:args+=['--primary']
         if mode=='extend':x+=int(res.split('x')[0])
     return args
 
+DISPLAY_TIMEOUT=30
 def pending_path():return p.base()/'display-pending.json'
+def display_settings():return p.base()/'display-layouts.json'
+def topology(outputs):return '|'.join(sorted(d['name']+':'+(d.get('preferred') or '-')+':'+','.join(sorted(d['modes'])) for d in outputs))
+def remembered():
+    try:
+        data=json.loads(display_settings().read_text())
+        if isinstance(data,dict):return data
+    except (OSError,ValueError):pass
+    return {}
+def remember(outputs):
+    if not any(d['current'] for d in outputs):raise ValueError('Nenhuma tela ativa.')
+    data=remembered();data[topology(outputs)]=snapshot(outputs)
+    p.atomic(display_settings(),json.dumps(dict(list(data.items())[-8:])))
+def display_lock():
+    p.base().mkdir(parents=True,exist_ok=True)
+    return (p.base()/'display.lock').open('a')
 def apply_display(args,outputs):
-    f=pending_path()
-    if f.exists():raise ValueError('Confirme a mudança anterior ou espere 15 segundos.')
-    state={'restore':snapshot(outputs),'token':os.urandom(16).hex()}
-    p.atomic(f,json.dumps(state))
-    try:
-        subprocess.Popen([sys.executable,__file__,'rollback',state['token']],start_new_session=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-        command('xrandr',*args)
-    except Exception:
-        f.unlink(missing_ok=True)
-        try:command('xrandr',*state['restore'])
-        except Exception:pass
-        raise
-
-def confirm_display():pending_path().unlink(missing_ok=True)
+    with display_lock() as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        f=pending_path()
+        if f.exists():raise ValueError('Confirme a mudança anterior ou espere 30 segundos.')
+        state={'restore':snapshot(outputs),'token':os.urandom(16).hex()}
+        p.atomic(f,json.dumps(state))
+        try:
+            command('xrandr',*args,timeout=10)
+            subprocess.Popen([sys.executable,__file__,'rollback',state['token']],start_new_session=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        except Exception:
+            f.unlink(missing_ok=True)
+            try:command('xrandr',*state['restore'])
+            except Exception:pass
+            raise
+def confirm_display():
+    with display_lock() as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        remember(displays());pending_path().unlink(missing_ok=True)
 def rollback(token):
-    time.sleep(15)
-    f=pending_path()
-    try:
-        state=json.loads(f.read_text())
-        if state['token']==token:
-            command('xrandr',*state['restore']);f.unlink(missing_ok=True)
-    except (OSError,ValueError,subprocess.SubprocessError):pass
+    time.sleep(DISPLAY_TIMEOUT)
+    with display_lock() as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        f=pending_path()
+        try:
+            state=json.loads(f.read_text())
+            if state['token']==token:
+                try:command('xrandr',*state['restore'])
+                finally:f.unlink(missing_ok=True)
+        except (OSError,ValueError,subprocess.SubprocessError):pass
+def restore_display(initial=False):
+    with display_lock() as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        if initial:pending_path().unlink(missing_ok=True)
+        elif pending_path().exists():return
+        ds=displays()
+        if not ds:return
+        saved=remembered().get(topology(ds))
+        if isinstance(saved,list) and all(isinstance(x,str) for x in saved):
+            try:command('xrandr',*saved,timeout=10);return
+            except (OSError,subprocess.SubprocessError):pass
+        # EDID preferred mode, fallback to any supported mode. Never force a generic TV resolution.
+        mode='one' if len(ds)==1 else 'extend'
+        command('xrandr',*layout(ds,mode),timeout=10)
+def watch_display():
+    from retrolinux_performance import game_active
+    last=topology(displays())
+    while True:
+        time.sleep(6)
+        try:
+            if game_active() or pending_path().exists():continue
+            current=topology(displays())
+            if current and current!=last:restore_display();last=current
+        except (OSError,ValueError,subprocess.SubprocessError):pass
 
 def battery(root=Path('/sys/class/power_supply')):
     for d in sorted(root.glob('*')):
@@ -218,4 +266,6 @@ def assign_profile(index,pid):
 if __name__=='__main__':
     if len(sys.argv)==3 and sys.argv[1]=='rollback':rollback(sys.argv[2])
     elif len(sys.argv)==2 and sys.argv[1]=='backup-once':backup_once()
+    elif len(sys.argv)==2 and sys.argv[1]=='restore-display':restore_display(True)
+    elif len(sys.argv)==2 and sys.argv[1]=='watch-display':watch_display()
 

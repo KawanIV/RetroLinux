@@ -37,3 +37,11 @@
 - Rede e Wi-Fi: intensidade real de 0 a 100% informada pelo NetworkManager, redes ordenadas por conexão/sinal e botão Atualizar redes (força nova busca).
 - Bluetooth: Atualizar dispositivos inicia descoberta por 6 segundos, lê RSSI durante a busca e encerra sua própria sessão de descoberta. O nível é expresso em dBm, com indicação aproximada de qualidade; alguns dispositivos conectados/pareados não expõem RSSI e são exibidos como Sem leitura.
 - Ambas as operações usam o backend assíncrono das configurações; não há varredura periódica extra. Testar no notebook com Wi-Fi e Bluetooth reais, inclusive descoberta em adaptadores antigos.
+
+
+## Revisão pós-R12 — pendente de teste real
+- Passe o mouse sobre blocos/linhas: o foco deve seguir o ponteiro, sem abrir nada até clicar.
+- Conecte uma TV: resolução preferencial do monitor (EDID), sem corte de interface. Teste somente 1/2, espelhar e estender (Apps no segundo monitor). Após aplicar, confirme em até 30 segundos por F2 ou pela linha Manter resolução. Reinicie e confira o modo lembrado (modo instalado ou Live com persistência).
+- Conecte ao Wi-Fi com senha correta/incorreta: confira Caps Lock, animação durante autenticação, resultado e atualização das redes. Senha não deve aparecer em relatório.
+- Feche navegador ou Arquivos: retorno animado ao bloco selecionado (desabilitado no modo máximo desempenho).
+- ROMs próprias em roms-test/NES e/ou roms-test/N64: confirme geração PRIVADA no compilador interativo ou use a opção explícita; a versão pública e o CI não incluem ROMs.

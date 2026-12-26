@@ -24,6 +24,9 @@ cleanup_loading(){
   if [ -n "$wm_dir" ]; then rm -rf -- "$wm_dir"; fi
 }
 trap cleanup_loading EXIT
+if [ -n "${DISPLAY:-}" ] && [ "${RETROLINUX_FORCE_CLASSIC:-}" = "" ]; then
+  timeout 12s /usr/bin/python3 /usr/local/bin/retrolinux_r12.py restore-display || true
+fi
 if [ -n "${DISPLAY:-}" ] && [ "${RETROLINUX_FORCE_CLASSIC:-}" = "" ] && [ "$(cat "$HOME/.config/retrolinux/theme" 2>/dev/null || echo horizonte)" != classic ]; then
   loading_dir=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/retrolinux-loading.XXXXXX") || loading_dir=""
   if [ -n "$loading_dir" ]; then
@@ -114,7 +117,8 @@ lxpolkit &
 /usr/local/bin/retrolinux-supervisor /usr/local/bin/retrolinux-menu &
 supervisor=$!
 /usr/local/bin/retrolinux-remote --start >/dev/null 2>&1 || true
-importer=""
+importer=""; displaywatch=""
+if [ -n "${DISPLAY:-}" ] && [ "${RETROLINUX_FORCE_CLASSIC:-}" = "" ]; then nice -n 10 /usr/bin/python3 /usr/local/bin/retrolinux_r12.py watch-display & displaywatch=$!; fi
 if [ "${RETROLINUX_FORCE_CLASSIC:-}" = "" ]; then nice -n 10 /usr/local/bin/retrolinux-import --watch & importer=$!; fi
-trap 'kill "$supervisor" "$wm" 2>/dev/null || true; if [ -n "$importer" ]; then kill "$importer" 2>/dev/null || true; fi; /usr/local/bin/retrolinux-remote --clean >/dev/null 2>&1 || true; cleanup_loading' EXIT HUP INT TERM
+trap 'kill "$supervisor" "$wm" 2>/dev/null || true; if [ -n "$importer" ]; then kill "$importer" 2>/dev/null || true; fi; if [ -n "$displaywatch" ]; then kill "$displaywatch" 2>/dev/null || true; fi; /usr/local/bin/retrolinux-remote --clean >/dev/null 2>&1 || true; cleanup_loading' EXIT HUP INT TERM
 wait "$supervisor"
