@@ -10,3 +10,8 @@
 !src/**
 !tests/
 !tests/**
+
+roms-test/
+private-keys/
+**/__pycache__/
+**/*.pyc

@@ -125,3 +125,19 @@ wine
 wine64
 mesa-vulkan-drivers
 libfuse2t64
+
+# R12
+mpg123
+libinput-tools
+xinput
+upower
+
+# R12 updater uses Debian OpenPGP verification
+gpgv
+curl
+
+xvkbd
+libxtst6
+dpkg-repack
+xserver-xorg-input-libinput
+libarchive13t64

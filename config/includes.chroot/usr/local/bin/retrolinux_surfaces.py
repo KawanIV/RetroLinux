@@ -104,12 +104,30 @@ def hit(rects,x,y):
     for name,(a,b,w,h) in rects:
         if a<=x<a+w and b<=y<b+h:return name
     return None
-def draw_guide(c,tab="game",selected=0,hardcore=False,name="Jogador",avatar=None,message="",stats=None,session_seconds=None):
+def draw_player_status(c,players):
+    for i in range(4):
+        x=540+i*52;y=31;item=players[i] if i<len(players) else None
+        ellipse(c,x,y,19,19,"edge")
+        ellipse(c,x,y,16,16,"panel")
+        if item:
+            if item.get("avatar") is not None:draw_avatar(c,item["avatar"],x-13,y-13,26,26)
+            else:
+                ellipse(c,x,y-5,5,5,"muted")
+                ellipse(c,x,y+6,9,6,"muted")
+            c.set_source_rgb(*rgb("green"));c.set_line_width(4)
+            angle=(-math.pi,-math.pi/2,math.pi/2,0)[i]
+            c.arc(x,y,19,angle+.2,angle+1.36);c.stroke()
+        text(c,"P"+str(i+1),x-8,65,12,"green" if item else "muted",True)
+        if item and item.get("power", -1) in (0,1,2,3,4,5):
+            bars={0:0,1:1,2:2,3:3,4:3,5:3}[item["power"]]
+            for j in range(3):rect(c,x-7+j*5,50,4,4,"green" if j<bars else "edge")
+def draw_guide(c,tab="game",selected=0,hardcore=False,name="Jogador",avatar=None,message="",stats=None,session_seconds=None,players=None):
     stats=stats or {}
     W,H=GUIDE_SIZE
     rect(c,0,0,W,H,"bg");rect(c,0,0,W,77,"panel");brand(c,20,20,37)
     text(c,"Menu rápido",206,45,25,"text",True)
-    text(c,"Em jogo",650,45,18,"green",True,95)
+    if players:draw_player_status(c,players)
+    else:text(c,"Em jogo",650,45,18,"green",True,95)
     rect(c,0,77,208,H-128,"panel")
     for i,(key,label) in enumerate((("game","Jogo"),("profile","Perfil"))):
         y=99+i*49;rect(c,18,y,174,43,"green" if tab==key else "white")
@@ -147,14 +165,14 @@ def draw_guide(c,tab="game",selected=0,hardcore=False,name="Jogador",avatar=None
 TOOLBAR_H=62
 def toolbar_layout(mode,width):
     buttons=([("return","‹  Voltar ao menu",174)] if mode!="webkit" else [("return","‹  Menu",110)])
-    right=( [("games","Jogos",98),("downloads","Downloads",132),("archives","Abrir compactado",183)] if mode=="files" else
+    right=( [("games","Jogos",98),("downloads","Downloads",132),("import","Importar jogos",151),("archives","Abrir compactado",183)] if mode=="files" else
            [("downloads","Downloads",132),("close","Fechar navegador",174)] if mode=="browser" else
            [("downloads","Downloads",132),("close","Fechar app",140)] if mode=="webapp" else
            [("downloads","Downloads",132)] if mode=="webapp-lite" else
            [("back","‹ Anterior",104),("forward","Próxima ›",104),("reload","Atualizar",105),("downloads","Downloads",130)])
     # Fit narrow monitors: preserve every action, shrink labels with available width.
     if width<720:
-        short={"return":"Menu","games":"Jogos","downloads":"Downloads","archives":"ZIP / RAR","close":"Fechar","back":"‹","forward":"›","reload":"Atualizar"}
+        short={"return":"Menu","games":"Jogos","downloads":"Downloads","archives":"ZIP / RAR","import":"Importar","close":"Fechar","back":"‹","forward":"›","reload":"Atualizar"}
         buttons=[(k,short[k],w) for k,_,w in buttons];right=[(k,short[k],w) for k,_,w in right]
     scale=min(1,max(.15,(width-16-8*len(right))/(sum(v for _,_,v in buttons+right))))
     out=[];x=8
@@ -206,3 +224,20 @@ def toolbar_widget(mode,actions,caption):
         return True
     area.connect("draw",draw);area.connect("motion-notify-event",move);area.connect("leave-notify-event",leave);area.connect("button-press-event",click)
     return area,status
+
+# Compact, original profile picker used by the real controller overlay.
+PICKER_SIZE=(620,380)
+def draw_profile_picker(c,player,profiles,index=0):
+    w,h=PICKER_SIZE;rect(c,0,0,w,h,'bg');rect(c,0,0,w,62,'panel')
+    brand(c,18,14,34);text(c,f'Selecionar perfil • P{player+1}',232,39,23,'text',True)
+    start=max(0,min(index-2,len(profiles)-4))
+    for y,(pid,name,emblem) in enumerate(profiles[start:start+4]):
+        row=start+y;top=77+y*56;focus=row==index
+        rect(c,18,top,584,50,'green' if focus else 'white')
+        draw_avatar(c,emblem,26,top+4,42,42);text(c,name,84,top+32,20,'white' if focus else 'text',True,470)
+    text(c,'Perfil P1 será aplicado ao sair do jogo.' if player==0 else 'Associação local; a sessão do jogo será mantida.',22,320,15,'muted',width=580)
+    rect(c,0,335,w,45,'panel');text(c,'↑ ↓  Navegar',22,363,16,'muted')
+    text(c,'A / Enter  Confirmar',265,363,16,'green',True);text(c,'B / Esc  Cancelar',465,363,16,'muted')
+def export_profile_picker(path,player,profiles,index=0):
+    import cairo
+    im=cairo.ImageSurface(cairo.FORMAT_ARGB32,*PICKER_SIZE);draw_profile_picker(cairo.Context(im),player,profiles,index);im.write_to_png(str(path))

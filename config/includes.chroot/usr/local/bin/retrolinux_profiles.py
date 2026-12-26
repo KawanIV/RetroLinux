@@ -59,11 +59,9 @@ def retroarch_config(pid=None):
     pid = active() if pid is None else pid
     return Path.home() / ".config/retroarch/retroarch.cfg" if pid == "default" else profile(pid) / "retroarch.cfg"
 
-def create(name):
-    name = name.strip()
-    if not name or len(name) > 32 or any(ord(c) < 32 for c in name):
-        raise ValueError("Informe um nome de até 32 caracteres.")
-    pid = uuid.uuid4().hex
+def ensure_profile_config(pid):
+    if not valid(pid):raise ValueError("Perfil inválido.")
+    if retroarch_config(pid).is_file():return
     p = profile(pid)
     root = data_root(pid)
     for folder in ("Saves", "States", "Screenshots", "Config", "Playlists"):
@@ -94,6 +92,13 @@ def create(name):
         "cheevos_visibility_unlock": "true",
     }
     atomic(retroarch_config(pid), "".join(f'{k} = "{v}"\n' for k, v in cfg.items()))
+def create(name):
+    name = name.strip()
+    if not name or len(name) > 32 or any(ord(c) < 32 for c in name):
+        raise ValueError("Informe um nome de até 32 caracteres.")
+    pid = uuid.uuid4().hex
+    p = profile(pid)
+    ensure_profile_config(pid)
     atomic(p / "name", name + "\n")
     atomic(p / "created-at", str(int(time.time())) + "\n")
     select(pid)

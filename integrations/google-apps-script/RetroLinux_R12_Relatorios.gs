@@ -1,0 +1,136 @@
+// RetroLinux R12 — receptor de relatórios. Cole todo este arquivo em Código.gs.
+const EVENTS = {"sistema":["boot_espera","journalctl","kernel","menu_inicio","menu_saida","systemd-analyze"],"interface":["aplicativo_saida","aplicativo_voltar","estatistica","inicio_operacao","janela_aplicativo","jogo_importado","operacao"],"desempenho":["amostra","processo"],"emuladores":["falha_execucao","falha_lancamento","falha_preparacao","fim","inicio","mensagem_alerta","menu_rapido_aberto","menu_rapido_indisponivel","menu_rapido_pronto","primeiro_log_video","processo_iniciado","resultado_estado","solicitacao"],"falhas":["aguardando_aplicativo_apos_falha_menu","boot_timeout_r11","config_retroarch_recuperada","emulador_indisponivel","historico_gravacao","menu_falha","menu_indisponivel","menu_respondeu","menu_saida","menu_sem_resposta","reiniciar_menu","tema_classico_recuperacao"],"benchmark":["resultado"],"artes":["resultado","worker_indisponivel"]};
+const NUMERIC = ["MemAvailable","MemTotal","SwapFree","SwapTotal","benchmark_rss_kib","count","cpu0","cpu1","cpu2","cpu3","cpu4","cpu5","cpu6","cpu7","cpu_pct","cpu_system_s","cpu_user_s","disk_free_mib","duration_s","elapsed_ms","file_read_buffered_mib_s","file_write_sync_mib_s","firmware_s","found","graphical_target_s","initrd_s","involuntary_ctx","kernel_s","loader_s","logical_cpus","major_faults","max_ms","max_rss_kib","max_thermal_c","mean_ms","mem_available_mib","mem_total_mib","memavailable_mib","memory_copy_mib_s","ms","n","oom_kill","p95_ms","peak_kib","pgfault","pgmajorfault","pswpin","pswpout","ram_mib","returncode","rss_kib","seconds","service_s","session_s","sha256_mib_s","swap_kib","swapfree_mib","swaptotal_mib","threads","ui_animation_frames","ui_animation_mean_ms","ui_animation_over_16ms","ui_animation_p95_ms","ui_compose_mean_ms","ui_composition_p95_ms","ui_fps","ui_frame_count","ui_frames","ui_idle_frames","ui_max_ms","ui_mean_ms","ui_p50_ms","ui_p95_ms","ui_p99_ms","ui_rss_kib","ui_transfer_mean_ms","ui_transfer_p95_ms","uptime_s","userspace_s","voluntary_ctx"];
+const BOOL = ["auto_save","classic","keyboard","native_found","new_state","performance_override","previous_boot","screenshot","standalone","state_found"];
+const CATEGORICAL = {"console":["MasterSystem","MegaDrive","N64","NES","PS1","PS2","PS3","SNES","Saturn","Xbox360"],"performance":["auto","balanced","custom","legacy","quality"],"profile":["auto","balanced","custom","legacy","quality"],"mode":["boot","child","idle"],"app":["browser","files","webapp","webkit"],"video":["auto","gl","glcore","null","sdl2","vulkan","xvideo"],"audio":["alsa","auto","null","pipewire","pulse","sdl2"],"game_display":["fit","integer","original","stretch"],"error":["CalledProcessError","FileNotFoundError","OSError","PermissionError","RuntimeError","TimeoutExpired","ValueError"],"reason":["binario_ausente","cpu_incompativel","jogo_invalido_ou_ausente"],"ui_backend":["hardware","software"],"name":["X","Xorg","Xwayland","calamares","firefox","firefox-esr","openbox","pcmanfm","pipewire","pulseaudio","python3","retroarch","retrolinux-menu","xarchiver","zenity"],"governor":["conservative","ondemand","performance","powersave","schedutil","userspace"]};
+const ACTIONS = ["abrir_aplicativo","biblioteca_atualizar","biblioteca_cache_hit","biblioteca_indexar","boot_janela","boot_menu","boot_primeiro_quadro","boot_renderer","boot_sdl","boot_ttf","evento","janela_app_foco","janela_app_timeout","quadro","renderizacao","retorno_aplicativo","startup","transferencia"];
+const CORES = ["fceumm","genesis_plus_gx","mednafen_psx","mednafen_saturn","mupen64plus_next","parallel_n64","pcsx_rearmed","picodrive","quicknes","snes9x","snes9x2010","yabause"];
+
+const DESTINATARIO = 'relatorios.retrolinux@gmail.com';
+const LIMITE_BYTES = 384 * 1024;
+const LIMITE_DIA = 50;            // limite global, abaixo da cota pessoal do Google
+const LIMITE_DISPOSITIVO = 5;      // por identificador e dia (não é autenticação)
+const CHAVE_ESTADO = 'retrolinux_r12_rate_v1';
+
+function resposta(ok, code, reportId) {
+  const result = {ok: ok, code: code};
+  if (reportId) result.report_id = reportId;
+  return ContentService.createTextOutput(JSON.stringify(result))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// Teste de disponibilidade: não envia e-mails nem retorna informações privadas.
+function doGet() {
+  return resposta(true, 'ready');
+}
+
+function isObject(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+function hex32(v) {
+  return typeof v === 'string' && /^[a-f0-9]{32}$/.test(v);
+}
+function numberOk(v) {
+  return typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e15;
+}
+function inList(a, v) {
+  return Array.isArray(a) && a.indexOf(v) !== -1;
+}
+
+// Reconstrução por lista de campos permitidos. Nunca encaminha o JSON bruto,
+// texto de terceiros, URLs, anexos recebidos ou destino escolhido pelo cliente.
+function sanitize(input) {
+  if (!isObject(input) || input.schema !== 1 || input.release !== 'R12' ||
+      !hex32(input.device_id) || !hex32(input.report_id) ||
+      !inList(['failure','benchmark','unclean','manual'], input.reason) ||
+      typeof input.created_utc !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|\+00:00)$/.test(input.created_utc) ||
+      !Number.isFinite(Date.parse(input.created_utc)) ||
+      !isObject(input.hardware) || !Array.isArray(input.events) ||
+      input.events.length > 750) return null;
+
+  const hw = {};
+  const h = input.hardware;
+  if (typeof h.architecture === 'string' && /^(x86_64|i[3-6]86|aarch64|armv[5-8]l|riscv64)$/.test(h.architecture)) hw.architecture=h.architecture;
+  if (typeof h.kernel === 'string' && /^[0-9][0-9A-Za-z._+-]{0,79}$/.test(h.kernel)) hw.kernel=h.kernel;
+  if (typeof h.cpu_model === 'string' && /^[A-Za-z0-9 ()@.+_-]{1,120}$/.test(h.cpu_model)) hw.cpu_model=h.cpu_model;
+  for (const k of ['logical_cpus','MemTotal_kib','MemAvailable_kib','SwapTotal_kib','SwapFree_kib']) {
+    if (numberOk(h[k]) && h[k]>=0) hw[k]=h[k];
+  }
+  hw.gpu_pci_ids = Array.isArray(h.gpu_pci_ids) ? h.gpu_pci_ids.slice(0,4)
+    .filter(x => isObject(x) && typeof x.vendor==='string' && typeof x.device==='string' &&
+      /^0x[0-9a-fA-F]{4}$/.test(x.vendor) && /^0x[0-9a-fA-F]{4}$/.test(x.device))
+    .map(x => ({vendor:x.vendor, device:x.device})) : [];
+  const events = [];
+  for (const e of input.events) {
+    if (!isObject(e) || !Object.prototype.hasOwnProperty.call(EVENTS,e.channel) ||
+        !inList(EVENTS[e.channel],e.event)) continue;
+    const out = {channel:e.channel, event:e.event};
+    for (const k of Object.keys(e)) {
+      const v = e[k];
+      if ((inList(NUMERIC,k) || /^core_cpu\d{1,3}$/.test(k) ||
+           /^psi_(cpu|memory|io)_(avg10|avg60|avg300|total)$/.test(k) ||
+           /^io_(read_bytes|write_bytes|rchar|wchar)$/.test(k)) && numberOk(v)) out[k]=v;
+      else if (inList(BOOL,k) && typeof v==='boolean') out[k]=v;
+      else if (Object.prototype.hasOwnProperty.call(CATEGORICAL,k) && inList(CATEGORICAL[k],v)) out[k]=v;
+      else if (inList(['action','last_action','screen'],k) && typeof v==='string' &&
+               (inList(ACTIONS,v) || /^tela_\d{1,2}$/.test(v))) out[k]=v;
+      else if (k==='core' && typeof v==='string' && inList(CORES,v.replace(/_libretro$/,''))) out[k]=v;
+      else if (inList(['boot','launch_id'],k) && typeof v==='string' && /^[a-f0-9-]{32,36}$/.test(v)) out[k]=v;
+      else if (k==='category' && inList(['memory','gpu','storage','thermal','usb'],v)) out[k]=v;
+      else if (k==='service' && typeof v==='string' && /^(live-config|ldconfig|console-setup|blueman-mechanism|NetworkManager|systemd-udev-trigger|systemd-journald)\.service$/.test(v)) out[k]=v;
+    }
+    events.push(out);
+  }
+  return {schema:1, release:'R12', created_utc:input.created_utc, reason:input.reason,
+    device_id:input.device_id, report_id:input.report_id, hardware:hw, events:events};
+}
+
+function doPost(e) {
+  let data, raw;
+  try {
+    if (!e || !e.postData || typeof e.postData.contents !== 'string' ||
+        !/^application\/json(?:\s*;|$)/i.test(e.postData.type || '')) return resposta(false,'invalid_request');
+    raw=e.postData.contents;
+    if (e.contentLength>LIMITE_BYTES || raw.length>LIMITE_BYTES ||
+        Utilities.newBlob(raw).getBytes().length>LIMITE_BYTES) return resposta(false,'too_large');
+    data=sanitize(JSON.parse(raw));
+    if (!data) return resposta(false,'invalid_report');
+  } catch (_) { return resposta(false,'invalid_request'); }
+
+  const lock=LockService.getScriptLock();
+  if (!lock.tryLock(3000)) return resposta(false,'busy',data.report_id);
+  try {
+    const props=PropertiesService.getScriptProperties();
+    // Chave única e tamanho limitado por LIMITE_DIA. Não armazena os relatórios.
+    const day=new Date().toISOString().slice(0,10);
+    let state;
+    try { state=JSON.parse(props.getProperty(CHAVE_ESTADO)||'null'); }
+    catch (_) { return resposta(false,'retry',data.report_id); }
+    if (!state || state.day!==day) state={day:day, count:0, ids:{}, devices:{}};
+    if (state.ids[data.report_id]) return resposta(true,'duplicate',data.report_id);
+    if (state.count>=LIMITE_DIA || (state.devices[data.device_id]||0)>=LIMITE_DISPOSITIVO ||
+        MailApp.getRemainingDailyQuota()<1) return resposta(false,'rate_limited',data.report_id);
+    const report=Utilities.newBlob(JSON.stringify(data,null,2),'application/json','relatorio.json');
+    const attachment=Utilities.zip([report],'retrolinux-'+data.report_id+'.zip');
+    // Reserva antes de enviar: uma tentativa com resultado incerto também consome a cota interna.
+    state.count++;
+    state.devices[data.device_id]=(state.devices[data.device_id]||0)+1;
+    props.setProperty(CHAVE_ESTADO,JSON.stringify(state));
+    MailApp.sendEmail({
+      to:DESTINATARIO,
+      subject:'[RetroLinux R12] Diagnóstico — '+data.reason,
+      body:'Relatório técnico recebido pelo RetroLinux.\nMotivo: '+data.reason+
+        '\nID: '+data.report_id+'\nO arquivo ZIP contém o JSON de diagnóstico.',
+      attachments:[attachment],
+      name:'RetroLinux — Diagnósticos'
+    });
+    state.ids[data.report_id]=true;
+    props.setProperty(CHAVE_ESTADO,JSON.stringify(state));
+    return resposta(true,'sent',data.report_id);
+  } catch (_) {
+    return resposta(false,'retry',data.report_id);
+  } finally {
+    lock.releaseLock();
+  }
+}

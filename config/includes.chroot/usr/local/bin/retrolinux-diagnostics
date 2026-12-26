@@ -10,7 +10,7 @@ import retrolinux_log as diag
 import retrolinux_profiles as profiles
 
 def summary():
-    lines=["RetroLinux R11.5 — diagnóstico", "Boot: "+diag.BOOT,
+    lines=["RetroLinux R12 — diagnóstico", "Boot: "+diag.BOOT,
            "Destino local: ~/RetroLinux/Diagnosticos",
            "Destino externo: "+(str(diag.external()) if diag.external() else "não selecionado / desconectado")]
     if Path("/run/live/medium/live/filesystem.squashfs").exists():
@@ -48,7 +48,7 @@ def show():
     from gi.repository import Gtk,GLib
     from retrolinux_ui import style
     style()
-    d=Gtk.Dialog(title="Diagnóstico — RetroLinux R11.5")
+    d=Gtk.Dialog(title="Diagnóstico — RetroLinux R12")
     from retrolinux_ui import decorate_dialog
     decorate_dialog(d,"Diagnóstico")
     d.set_default_size(930,650)
@@ -58,7 +58,8 @@ def show():
     toolbar=Gtk.Box(spacing=8);box.pack_start(toolbar,False,False,0)
     refresh=Gtk.Button(label="Atualizar"); export=Gtk.Button(label="Exportar diagnóstico completo")
     destination=Gtk.Button(label="Destino externo…")
-    for b in (refresh,export,destination): toolbar.pack_start(b,False,False,0)
+    remote=Gtk.Button(label="Diagnóstico remoto");remote.connect("clicked",lambda *_:subprocess.Popen(["retrolinux-remote","--configure"],start_new_session=True))
+    for b in (refresh,export,destination,remote): toolbar.pack_start(b,False,False,0)
     detailed=Gtk.CheckButton(label="Coleta detalhada (2 s; padrão: 10 s)")
     marker=diag.root()/".detalhado";detailed.set_active(marker.exists());box.pack_start(detailed,False,False,0)
     def toggle(b):

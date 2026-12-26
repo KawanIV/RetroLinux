@@ -1,0 +1,48 @@
+name: RetroLinux build
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: retrolinux-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test diagnostic relay
+        run: node tests/test-report-relay.js
+      - name: Build and validate
+        env:
+          RETROLINUX_PACKAGE_VERSION: 0.1.12+${{ github.run_number }}
+        run: bash GerarISO.sh
+      - name: Boot smoke test (BIOS)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 tesseract-ocr
+          iso="$(find dist -name 'RetroLinux-*.iso' -print -quit)"
+          python3 scripts/smoke-iso.py "$iso"
+      - name: Collect ISO and packages
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: retrolinux-${{ github.sha }}
+          path: |
+            dist/**/RetroLinux-*.iso
+            dist/**/RetroLinux-*.iso.sha256
+            dist/**/packages/*.deb
+            dist/**/packages/manifest.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ github.sha }}
+          path: |
+            dist/**/*.log
+            smoke-last-frame.ppm
+          if-no-files-found: ignore

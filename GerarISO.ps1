@@ -3,6 +3,7 @@
 param(
     [switch]$KeepContainer,
     [switch]$LTO,
+    [switch]$PrivateTestRoms,
     [ValidateSet("zstd","xz","lz4")][string]$Compression = "zstd"
 )
 $ErrorActionPreference = 'Stop'
@@ -12,8 +13,9 @@ $created = $false
 $completed = $false
 $outputDir = $null
 $transcript = $false
+$privateFlag = if ($PrivateTestRoms) { "1" } else { "0" }
 $ltoFlag = if ($LTO) { "1" } else { "0" }
-$image = 'retrolinux-iso-builder:0.1-r11.3'
+$image = 'retrolinux-iso-builder:0.1-r12'
 
 function Invoke-Docker {
     param([string[]]$DockerArguments)
@@ -24,7 +26,7 @@ function Invoke-Docker {
 }
 
 try {
-    Write-Host '=== RetroLinux 0.1 R11.5 | Gerador de ISO Live ===' -ForegroundColor Cyan
+    Write-Host '=== RetroLinux 0.1 R12 | Gerador de ISO Live ===' -ForegroundColor Cyan
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
         throw 'Docker CLI nao encontrado. Instale e abra o Docker Desktop.'
     }
@@ -55,8 +57,13 @@ try {
     Write-Host '[2/4] Criando container temporario de compilacao...'
     # --privileged e necessario para live-build montar o chroot.
     # Nenhuma pasta do Windows, socket Docker ou disco do host e montado.
-    Invoke-Docker -DockerArguments @('create','--name',$container,'--platform','linux/amd64','--privileged','--init','-e',"RETROLINUX_COMPRESSION=$Compression",'-e',"RETROLINUX_LTO=$ltoFlag",$image)
+    Invoke-Docker -DockerArguments @('create','--name',$container,'--platform','linux/amd64','--privileged','--init','-e',"RETROLINUX_COMPRESSION=$Compression",'-e',"RETROLINUX_LTO=$ltoFlag",'-e',"RETROLINUX_PRIVATE_TEST_ROMS=$privateFlag",$image)
     $created = $true
+    if ($PrivateTestRoms) {
+        $romDir = Join-Path $baseDir 'roms-test'
+        if (-not (Test-Path $romDir -PathType Container)) { throw 'Crie roms-test/NES e roms-test/N64 e forneca suas ROMs.' }
+        Invoke-Docker -DockerArguments @('cp',$romDir,"${container}:/tmp/retrolinux-private-roms")
+    }
     Write-Host '[3/4] Gerando ISO. Este passo pode demorar bastante...'
     Invoke-Docker -DockerArguments @('start','--attach',$container)
     $exitCode = & docker inspect --format '{{.State.ExitCode}}' $container
@@ -66,7 +73,8 @@ try {
 
     Write-Host '[4/4] Copiando ISO e conferindo SHA-256...'
     Invoke-Docker -DockerArguments @('cp',"${container}:/opt/retrolinux/dist/.",$outputDir)
-    $iso = Join-Path $outputDir 'RetroLinux-0.1-R11.5-amd64.iso'
+    $isoName = if ($PrivateTestRoms) { 'RetroLinux-0.1-R12-PRIVATE-TEST-amd64.iso' } else { 'RetroLinux-0.1-R12-amd64.iso' }
+    $iso = Join-Path $outputDir $isoName
     $checksum = "$iso.sha256"
     if (-not (Test-Path -LiteralPath $iso -PathType Leaf) -or -not (Test-Path -LiteralPath $checksum -PathType Leaf)) {
         throw 'A compilacao nao retornou a ISO e seu checksum.'

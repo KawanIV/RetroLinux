@@ -129,9 +129,10 @@ def run(menu):
     while not STOP:
         rd,wr=os.pipe2(os.O_NONBLOCK|os.O_CLOEXEC)
         env=os.environ.copy(); env["RETROLINUX_DIAG_FD"]=str(wr)
-        if not safe:
+        forced=(Path.home()/".config/retrolinux/safe-mode").is_file() or os.environ.get("RETROLINUX_FORCE_CLASSIC")=="1"
+        if not safe and not forced:
             env["RETROLINUX_WINDOW_MODE"]="legacy" if failures%2 else "borderless"
-        if safe:
+        if safe or forced:
             env["RETROLINUX_FORCE_CLASSIC"]="1"
             env["RETROLINUX_WINDOW_MODE"]="legacy"
         else: env.pop("RETROLINUX_FORCE_CLASSIC",None)

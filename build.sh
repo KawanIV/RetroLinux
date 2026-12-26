@@ -36,16 +36,25 @@ install -D -m 755 "$project/retrolinux-menu" config/includes.chroot/usr/local/bi
 bash "$project/scripts/fetch-cores.sh" config/includes.chroot/usr/lib/retrolinux/cores
 bash "$project/scripts/fetch-autoconfig.sh" config/includes.chroot/usr/share/libretro/autoconfig
 python3 "$project/scripts/fetch-modern.py" config/includes.chroot/opt/retrolinux/modern
+python3 "$project/scripts/build-packages.py" config/includes.chroot "$project/dist/packages"
+mkdir -p config/packages.chroot
+cp "$project/dist/packages/"*.deb config/packages.chroot/
+iso_name=RetroLinux-0.1-R12-amd64.iso
+if [[ ${RETROLINUX_PRIVATE_TEST_ROMS:-0} == 1 ]]; then
+  [[ -z "${GITHUB_ACTIONS:-}" ]] || { echo "ROMs privadas não são permitidas no CI."; exit 1; }
+  python3 "$project/scripts/private-test-roms.py" /tmp/retrolinux-private-roms config/includes.chroot/usr/share/retrolinux-private-test-roms
+  iso_name=RetroLinux-0.1-R12-PRIVATE-TEST-amd64.iso
+fi
 lb build 2>&1 | tee "$project/dist/build.log"
 # Validate the actual compressed tree used in the binary image, after all cleanup hooks.
 bash "$project/scripts/verify-live-image.sh" "$work/binary/live/filesystem.squashfs" 2>&1 | tee "$project/dist/live-check.txt"
 shopt -s nullglob
 isos=("$work"/*.iso)
 (( ${#isos[@]} == 1 )) || { echo "Não foi encontrada exatamente uma ISO."; exit 1; }
-cp "${isos[0]}" "$project/dist/RetroLinux-0.1-R11.5-amd64.iso"
+cp "${isos[0]}" "$project/dist/$iso_name"
 # Check that both requested boot entries are actually present.
-xorriso -indev "$project/dist/RetroLinux-0.1-R11.5-amd64.iso" -report_el_torito plain 2>&1 | tee "$project/dist/boot-report.txt"
+xorriso -indev "$project/dist/$iso_name" -report_el_torito plain 2>&1 | tee "$project/dist/boot-report.txt"
 grep -Eq 'El Torito boot img.*BIOS' "$project/dist/boot-report.txt"
 grep -Eq 'El Torito boot img.*UEFI' "$project/dist/boot-report.txt"
-(cd "$project/dist" && sha256sum RetroLinux-0.1-R11.5-amd64.iso > RetroLinux-0.1-R11.5-amd64.iso.sha256)
+(cd "$project/dist" && sha256sum "$iso_name" > "$iso_name.sha256")
 echo "ISO gerada em $project/dist/"

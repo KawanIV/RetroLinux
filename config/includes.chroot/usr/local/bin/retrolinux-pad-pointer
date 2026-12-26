@@ -1,0 +1,89 @@
+#!/usr/bin/python3
+"""Scoped controller-to-pointer bridge. Never launched for an emulator."""
+import ctypes as C, os, subprocess, sys, time
+if len(sys.argv)<2 or sys.argv[1] not in ('retrolinux-app','retrolinux-webapp','retrolinux-r12-panel','retrolinux-import-panel','retrolinux-import','retrolinux-remote'):sys.exit(2)
+child=subprocess.Popen(sys.argv[1:])
+try:
+    s=C.CDLL('libSDL2-2.0.so.0');x=C.CDLL('libX11.so.6');t=C.CDLL('libXtst.so.6')
+    x.XOpenDisplay.restype=C.c_void_p;x.XOpenDisplay.argtypes=[C.c_char_p]
+    d=x.XOpenDisplay(None)
+    if not d:sys.exit(child.wait())
+    x.XFlush.argtypes=[C.c_void_p];x.XCloseDisplay.argtypes=[C.c_void_p]
+    x.XKeysymToKeycode.argtypes=[C.c_void_p,C.c_ulong];x.XKeysymToKeycode.restype=C.c_ubyte
+    t.XTestFakeRelativeMotionEvent.argtypes=[C.c_void_p,C.c_int,C.c_int,C.c_ulong]
+    t.XTestFakeButtonEvent.argtypes=[C.c_void_p,C.c_uint,C.c_int,C.c_ulong]
+    t.XTestFakeKeyEvent.argtypes=[C.c_void_p,C.c_uint,C.c_int,C.c_ulong]
+    s.SDL_GameControllerOpen.restype=C.c_void_p;s.SDL_GameControllerOpen.argtypes=[C.c_int]
+    s.SDL_GameControllerGetAxis.argtypes=[C.c_void_p,C.c_int];s.SDL_GameControllerGetAxis.restype=C.c_int16
+    s.SDL_GameControllerGetButton.argtypes=[C.c_void_p,C.c_int];s.SDL_GameControllerGetButton.restype=C.c_ubyte
+    s.SDL_GameControllerGetAttached.argtypes=[C.c_void_p];s.SDL_GameControllerClose.argtypes=[C.c_void_p]
+    s.SDL_SetHint.argtypes=[C.c_char_p,C.c_char_p]
+    s.SDL_SetHint(b"SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS",b"1")
+    if s.SDL_Init(0x2000)!=0:sys.exit(child.wait())
+except (OSError,AttributeError):sys.exit(child.wait())
+class GUID(C.Structure):_fields_=[("data",C.c_ubyte*16)]
+s.SDL_JoystickOpen.argtypes=[C.c_int];s.SDL_JoystickOpen.restype=C.c_void_p
+s.SDL_JoystickGetGUID.argtypes=[C.c_void_p];s.SDL_JoystickGetGUID.restype=GUID
+s.SDL_JoystickGetGUIDString.argtypes=[GUID,C.c_char_p,C.c_int]
+s.SDL_GameControllerAddMapping.argtypes=[C.c_char_p]
+for f in ("SDL_JoystickNumButtons","SDL_JoystickNumAxes","SDL_JoystickNumHats","SDL_JoystickClose"):getattr(s,f).argtypes=[C.c_void_p]
+def generic(i):
+    j=s.SDL_JoystickOpen(i)
+    if not j:return
+    try:
+        buttons=s.SDL_JoystickNumButtons(j);axes=s.SDL_JoystickNumAxes(j);hats=s.SDL_JoystickNumHats(j)
+        if buttons>=8 and (axes>=2 or hats):
+            guid=C.create_string_buffer(33);s.SDL_JoystickGetGUIDString(s.SDL_JoystickGetGUID(j),guid,33)
+            mapping=guid.value+b",Controle USB generico,a:b0,b:b1,x:b2,y:b3,"
+            if axes>=2:mapping+=b"leftx:a0,lefty:a1,"
+            if axes>=4:mapping+=b"rightx:a2,righty:a3,"
+            if hats:mapping+=b"dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,"
+            s.SDL_GameControllerAddMapping(mapping)
+    finally:s.SDL_JoystickClose(j)
+pad=None;pressed=set();lastscan=lastscroll=0;keyboard=None;nav_until=0
+def button(b,down):t.XTestFakeButtonEvent(d,b,int(down),0)
+def key(sym):
+    k=x.XKeysymToKeycode(d,sym)
+    if k:t.XTestFakeKeyEvent(d,k,1,0);t.XTestFakeKeyEvent(d,k,0,0)
+try:
+    while child.poll() is None:
+        now=time.monotonic();s.SDL_GameControllerUpdate()
+        if now-lastscan>1:
+            lastscan=now
+            if pad and not s.SDL_GameControllerGetAttached(pad):
+                for b in pressed & {0,2}:button(1 if b==0 else 3,False)
+                pressed.clear();s.SDL_GameControllerClose(pad);pad=None
+            if not pad:
+                for i in range(s.SDL_NumJoysticks()):
+                    if not s.SDL_IsGameController(i):generic(i)
+                    if s.SDL_IsGameController(i):
+                        pad=s.SDL_GameControllerOpen(i)
+                        if pad:break
+        if pad:
+            def axis(i):
+                v=s.SDL_GameControllerGetAxis(pad,i);return 0 if abs(v)<8000 else round(v/2300)
+            dx,dy=axis(0),axis(1)
+            if dx or dy:t.XTestFakeRelativeMotionEvent(d,dx,dy,0)
+            scroll=axis(3)
+            if scroll and now-lastscroll>.12:
+                b=4 if scroll<0 else 5;button(b,True);button(b,False);lastscroll=now
+            state={i for i in (0,1,2,3,9,10,11,12,13,14) if s.SDL_GameControllerGetButton(pad,i)}
+            for b in (state^pressed)&{0,2}:
+                if b==0 and sys.argv[1] in ('retrolinux-r12-panel','retrolinux-import-panel','retrolinux-import'):
+                    if b in state:key(0xff0d)
+                else:button(1 if b==0 else 3,b in state)
+            for b in state-pressed:
+                if b==1:key(0xff1b)
+                elif b in (11,12,13,14):key({11:0xff52,12:0xff54,13:0xff51,14:0xff53}[b])
+                elif b==3 and (keyboard is None or keyboard.poll() is not None):
+                    try:keyboard=subprocess.Popen(['xvkbd','-compact'])
+                    except OSError:pass
+            pressed=state;x.XFlush(d)
+        time.sleep(.025 if pad else .2)
+finally:
+    for b in pressed&{0,2}:button(1 if b==0 else 3,False)
+    x.XFlush(d)
+    if pad:s.SDL_GameControllerClose(pad)
+    if keyboard and keyboard.poll() is None:keyboard.terminate()
+    s.SDL_Quit();x.XCloseDisplay(d)
+sys.exit(child.returncode or 0)

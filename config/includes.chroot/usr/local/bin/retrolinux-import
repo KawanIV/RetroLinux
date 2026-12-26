@@ -1,0 +1,128 @@
+#!/usr/bin/python3
+"""Single worker and persistent inotify queue for completed downloads."""
+import argparse, ctypes as C, fcntl, json, os, select, signal, struct, subprocess, sys, time
+from pathlib import Path
+import retrolinux_import as imp
+import retrolinux_profiles as p
+from retrolinux_performance import game_active
+
+def locked(fn,*args):
+    imp.state().mkdir(mode=0o700,parents=True,exist_ok=True)
+    with (imp.state()/'worker.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        return fn(*args)
+def signature(path):
+    s=path.stat();return f'{s.st_dev}:{s.st_ino}:{s.st_size}:{s.st_mtime_ns}'
+def watch():
+    if p.read(p.base()/'safe-mode')=='1':return
+    signal.signal(signal.SIGTERM,lambda *_:sys.exit(0))
+    imp.state().mkdir(mode=0o700,parents=True,exist_ok=True);imp.downloads().mkdir(parents=True,exist_ok=True)
+    with (imp.state()/'watch.lock').open('a') as lock:
+        try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:return
+        libc=C.CDLL(None,use_errno=True);libc.inotify_init1.argtypes=[C.c_int];libc.inotify_add_watch.argtypes=[C.c_int,C.c_char_p,C.c_uint32]
+        fd=libc.inotify_init1(os.O_NONBLOCK|os.O_CLOEXEC)
+        if fd<0:raise OSError('inotify indisponível.')
+        mask=0x8|0x80|0x400|0x800
+        if libc.inotify_add_watch(fd,os.fsencode(imp.downloads()),mask)<0:os.close(fd);raise OSError('Downloads indisponível.')
+        path=imp.state()/'processed.json'
+        try:processed=json.loads(path.read_text())
+        except (OSError,ValueError):processed={}
+        if not isinstance(processed,dict):processed={}
+        queue={};running=None;paused_at=None
+        locked(imp.prune_stages)
+        def enqueue(name):
+            f=imp.downloads()/name
+            if f.suffix.lower() in imp.FORMATS|imp.ARCHIVES and f.is_file() and not f.is_symlink():
+                try:
+                    sig=signature(f)
+                    if processed.get(name)!=sig and len(queue)<1024:queue[name]=(sig,time.monotonic()+4)
+                except OSError:pass
+        # One bounded startup reconciliation; then sleep waiting for close/rename events.
+        for i,f in enumerate(imp.downloads().iterdir()):
+            if i>=1024:break
+            enqueue(f.name)
+        try:
+            while True:
+                ready,_,_=select.select([fd],[],[],2 if queue or running else 60)
+                if ready:
+                    try:buf=os.read(fd,65536)
+                    except BlockingIOError:buf=b''
+                    pos=0
+                    while pos+16<=len(buf):
+                        wd,event,cookie,n=struct.unpack_from('iIII',buf,pos);pos+=16
+                        name=os.fsdecode(buf[pos:pos+n].split(b'\0',1)[0]);pos+=n
+                        if event&0x4000: # queue overflow: bounded reconciliation
+                            for i,f in enumerate(imp.downloads().iterdir()):
+                                if i>=1024:break
+                                enqueue(f.name)
+                        if event&(0x8|0x80) and not event&0x40000000:enqueue(name)
+                        if event&(0x400|0x800):return
+                if running:
+                    child,name,sig,started=running
+                    if child.poll() is None:
+                        if game_active():
+                            if paused_at is None:child.send_signal(signal.SIGSTOP);paused_at=time.monotonic()
+                            continue
+                        if paused_at is not None:
+                            child.send_signal(signal.SIGCONT);started+=time.monotonic()-paused_at;running=(child,name,sig,started);paused_at=None
+                        if time.monotonic()-started<1800:continue
+                    if child.poll() is None:child.terminate();child.wait(timeout=10)
+                    processed[name]=sig;processed=dict(list(processed.items())[-2048:]);p.atomic(path,json.dumps(processed));running=None
+                if game_active() or not queue or p.read(p.base()/'auto-import','true')!='true':continue
+                now=time.monotonic()
+                for name,(sig,due) in list(queue.items()):
+                    if due>now:continue
+                    f=imp.downloads()/name
+                    try:
+                        if f.is_symlink() or not f.is_file():queue.pop(name);continue
+                        current=signature(f)
+                        if current!=sig or Path(str(f)+'.part').exists() or f.stat().st_size==0:
+                            queue[name]=(current,now+4);continue
+                    except OSError:queue.pop(name);continue
+                    queue.pop(name)
+                    running=(subprocess.Popen([sys.executable,__file__,'--prepare',str(f)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL),name,sig,now)
+                    break
+        finally:
+            os.close(fd)
+            if running and running[0].poll() is None:
+                if paused_at is not None:running[0].send_signal(signal.SIGCONT)
+                running[0].terminate()
+def choose():
+    import gi
+    gi.require_version('Gtk','3.0')
+    from gi.repository import Gtk
+    from retrolinux_ui import style
+    style()
+    if imp.pending(True):
+        return subprocess.call(['retrolinux-import-panel','--manual'])
+    d=Gtk.FileChooserDialog(title='Importar jogos',action=Gtk.FileChooserAction.OPEN)
+    d.add_buttons('Cancelar',Gtk.ResponseType.CANCEL,'Importar',Gtk.ResponseType.OK)
+    d.set_current_folder(str(imp.downloads()));d.set_select_multiple(True)
+    paths=d.get_filenames() if d.run()==Gtk.ResponseType.OK else [];d.destroy()
+    if paths:
+        from gi.repository import GLib
+        import threading
+        dialog=Gtk.Dialog(title='Importando jogos')
+        dialog.set_deletable(False);bar=Gtk.ProgressBar();bar.set_show_text(True);bar.set_text('Verificando arquivos…')
+        dialog.get_content_area().add(bar);dialog.set_default_size(420,90)
+        def work():
+            for file in paths:
+                try:locked(imp.prepare,file)
+                except (OSError,ValueError) as e:imp.notice('Importação não concluída: '+str(e))
+            GLib.idle_add(dialog.response,Gtk.ResponseType.OK)
+        pulse=GLib.timeout_add(250,lambda:(bar.pulse(),True)[1])
+        threading.Thread(target=work,daemon=True).start();dialog.show_all();dialog.run();GLib.source_remove(pulse);dialog.destroy()
+    if imp.pending(True):return subprocess.call(['retrolinux-import-panel','--manual'])
+    return 0
+if __name__=='__main__':
+    a=argparse.ArgumentParser();a.add_argument('--watch',action='store_true');a.add_argument('--prepare');a.add_argument('--choose',action='store_true')
+    args=a.parse_args()
+    try:
+        if args.watch:watch()
+        elif args.prepare:locked(imp.prepare,args.prepare)
+        elif args.choose:sys.exit(choose())
+    except (OSError,ValueError,RuntimeError) as e:
+        try:imp.notice('Importação não concluída: '+str(e))
+        except OSError:pass
+        sys.exit(1)

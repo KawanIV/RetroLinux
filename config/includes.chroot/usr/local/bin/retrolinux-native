@@ -4,17 +4,18 @@ import os, sys, re, subprocess, runpy, json, shutil, zipfile
 from pathlib import Path
 import retrolinux_profiles as p
 import retrolinux_performance as perf
+import retrolinux_r12 as r12
 BASE=p.base()
 HERE=Path(__file__).parent
 def command(*args, timeout=4):
     try:
-        r=subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=timeout)
+        r=subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=timeout,env={**os.environ,"LC_ALL":"C"} if args[0]=="nmcli" else None)
         if r.returncode: raise RuntimeError(r.stderr.strip()[:220] or "Operação não disponível")
         return r.stdout.strip()
     except subprocess.TimeoutExpired: raise RuntimeError("Tempo limite excedido")
 def script(n): return runpy.run_path(str(HERE/n),run_name="native_backend")
 def row(key,label,value="",desc="",kind=""):
-    if not kind and key in {"game-performance","game-resolution","screen-mode","n64-resolution","resume","theme","ui-mode","boot","sounds","slides","notifications","quick","volume","interval","performance","menu-renderer","game-display","game-mode","controller-mode","mute","wifi","power","joy","ra","hardcore","auto","NES","MegaDrive","SNES","PS1","N64","MasterSystem","Saturn"}:kind="choice"
+    if not kind and key in {"game-performance","game-resolution","screen-mode","display-layout","display-primary","display-rate","display-rotation","n64-resolution","resume","theme","ui-mode","boot","sounds","slides","notifications","quick","music","music-volume","volume","interval","performance","menu-renderer","game-display","game-mode","controller-mode","mute","wifi","power","joy","ra","hardcore","auto","auto-import","NES","MegaDrive","SNES","PS1","N64","MasterSystem","Saturn"}:kind="choice"
     print("\t".join(str(x).replace("\t"," ").replace("\n"," ") for x in (key,label,value,desc,kind)))
 def choice(path,options,default):
     old=p.read(path,default); return options[(options.index(old)+1)%len(options)] if old in options else options[0]
@@ -27,6 +28,9 @@ def setcfg(key,val):
     p.atomic(path,old.rstrip()+"\n"+key+' = "'+val+'"\n')
 def resolution():
     output=command("xrandr","--query")
+    ds=r12.displays(output)
+    if ds:
+        d=next((d for d in ds if d["primary"]),ds[0]);return d["name"],d["current"],list(d["modes"])
     for line in output.splitlines():
         if re.match(r'^\S+ connected',line):
             name=line.split()[0]; modes=[]; current=""
@@ -40,13 +44,19 @@ def resolution():
     raise RuntimeError("Nenhuma tela conectada")
 def options(page,k):
     # Values are allowlisted and applied only after an explicit selection.
-    toggles=("resume","boot","sounds","slides","notifications","quick","mute","wifi","power","joy","ra","hardcore","auto","game-mode")
+    toggles=("auto-import","resume","boot","sounds","slides","notifications","quick","mute","wifi","power","joy","ra","hardcore","auto","game-mode","music")
     if page.startswith("game:"):
         return ([("inherit","Usar configuração global"),*perf.MODES.items()] if k=="game-performance" else list(perf.DISPLAY_MODES.items()) if k=="game-resolution" else [])
     if page=="retrolinux-emulators":
         m=script(page)
         if k in m["SYSTEMS"]:return [(c,l) for c,l in m["SYSTEMS"][k][1] if m["core_path"](c).is_file()]
-    if k=="screen-mode" and page=="arandr":return [(m,m) for m in dict.fromkeys(resolution()[2])]
+    if page=="arandr":
+        ds=r12.displays()
+        if k=="display-layout":return [(v,l) for v,l in (("one","Somente tela 1"),("two","Somente tela 2"),("mirror","Espelhar"),("extend","Estender")) if v=="one" or len(ds)>=2]
+        if k=="display-primary":return [(d["name"],d["name"]) for d in ds if d["current"]]
+        if k=="screen-mode":return [(m,m) for m in dict.fromkeys(resolution()[2])]
+        if k=="display-rate":return [(v,v+" Hz") for d in ds if d["primary"] for v in d["modes"].get(d["current"],[])]
+        if k=="display-rotation":return [("normal","Horizontal"),("left","Esquerda"),("right","Direita"),("inverted","Invertida")]
     if k=="n64-resolution":return list(perf.N64_RESOLUTIONS.items())
     if k=="performance":return list(perf.MODES.items())
     if k=="menu-renderer":return [("software","Software (compatibilidade)"),("hardware","Acelerado")]
@@ -54,7 +64,7 @@ def options(page,k):
     if k=="game-display":return [("original","Proporção original"),("fit","Ajustar ao monitor"),("integer","Escala inteira"),("stretch","Preencher (deforma)")]
     if k=="theme":return [("horizonte","Horizonte"),("classic","Clássico")]
     if k=="ui-mode":return [("auto","Automático"),("full","Completo"),("light","Leve"),("max","Máximo desempenho")]
-    if k=="volume":return [(str(i),str(i)+"%") for i in range(0,101,10)]
+    if k in ("volume","music-volume"):return [(str(i),str(i)+"%") for i in range(0,101,10)]
     if k=="interval":return [(str(i),str(i)+" segundos") for i in range(3,16)]
     if k in toggles:return [("true","Ativado"),("false","Desativado")]
     return []
@@ -65,17 +75,121 @@ def select_rows(page,k):
     current=next((l.split("\t")[2] for l in output.getvalue().splitlines() if l.split("\t")[0]==k),"")
     for val,label in options(page,k):
         match=current.casefold() in {val.casefold(),label.casefold()} or (val=="true" and current.lower() in ("yes","enabled","ativado")) or (val=="false" and current.lower() in ("no","disabled","desativado"))
-        if k=="volume":match=current.rstrip("%")==val
+        if k in ("volume","music-volume"):match=current.rstrip("%")==val
         if k=="interval":match=current.split()[0:1]==[val]
         row("option:"+val,label,"Atual" if match else "","Confirmar esta opção.","option")
 
-def rows(page):
+def split_nmcli(line):
+    # nmcli -t escapes colons and backslashes; preserve literal SSID characters.
+    fields=[];part=[];escaped=False
+    for char in line:
+        if escaped:
+            part.append(char);escaped=False
+        elif char=="\\":escaped=True
+        elif char==":":fields.append("".join(part));part=[]
+        else:part.append(char)
+    if escaped:part.append("\\")
+    return fields+["".join(part)]
+
+def wifi_rows(refresh=False):
+    try:power=command("nmcli","radio","wifi")
+    except (OSError,RuntimeError):power="Indisponível"
+    row("wifi","Rádio Wi-Fi",{"enabled":"Ativado","disabled":"Desativado"}.get(power,power),"Ativa/desativa o adaptador.")
+    row("refresh","Atualizar redes","Buscar","Busca novamente as redes disponíveis e mede o sinal.")
+    if power.strip().lower() in ("disabled","off","desativado"):
+        row("","Wi-Fi desligado","","Ative o adaptador para buscar redes.");return
+    try:
+        raw=command("nmcli","-t","-e","yes","-f","IN-USE,SSID,SIGNAL,SECURITY","device","wifi","list","--rescan","yes" if refresh else "no",timeout=20 if refresh else 5)
+    except (OSError,RuntimeError) as exc:
+        row("","Busca indisponível","",str(exc));return
+    networks={}
+    for line in raw.splitlines():
+        a=split_nmcli(line)
+        if len(a)!=4:continue
+        active,ssid,signal,security=a
+        if not ssid or any(c in ssid for c in "\t\n\r"):continue
+        n=int(signal) if re.fullmatch(r"[0-9]{1,3}",signal) and 0<=int(signal)<=100 else None
+        item=(active=="*",n,ssid,security)
+        old=networks.get(ssid)
+        if old is None or (item[0],n if n is not None else -1)>(old[0],old[1] if old[1] is not None else -1):networks[ssid]=item
+    for active,n,ssid,security in sorted(networks.values(),key=lambda x:(not x[0],-(x[1] if x[1] is not None else -1),x[2].casefold()))[:40]:
+        level="Sem leitura" if n is None else str(n)+"%"
+        quality="" if n is None else " • "+("Forte" if n>=70 else "Médio" if n>=40 else "Fraco")
+        protection=security.strip() if security.strip() not in ("","--") else "Aberta"
+        row("" if active else "wifi:"+ssid,ssid,level+(" • Conectado" if active else ""),("Rede conectada." if active else "Selecionar para conectar.")+" Sinal: "+level+quality+". Segurança: "+protection+".","" if active or protection=="Aberta" else "secret")
+    if not networks:row("","Nenhuma rede encontrada","","Selecione Atualizar redes para buscar novamente.")
+
+def bluetooth_snapshot(refresh=False):
+    # One D-Bus snapshot rather than a bluetoothctl subprocess per device.
+    # Read RSSI while discovery is active: BlueZ may remove it after stopping.
+    from gi.repository import Gio
+    bus=Gio.bus_get_sync(Gio.BusType.SYSTEM,None)
+    def call(path,interface,method):
+        return bus.call_sync("org.bluez",path,interface,method,None,None,Gio.DBusCallFlags.NONE,4000,None)
+    def objects():return call("/","org.freedesktop.DBus.ObjectManager","GetManagedObjects").unpack()[0]
+    current=objects()
+    adapters=[(path,props["org.bluez.Adapter1"]) for path,props in current.items() if "org.bluez.Adapter1" in props]
+    if not adapters:return [],False,False
+    adapter,power=next(((path,props) for path,props in adapters if props.get("Powered")),adapters[0])
+    powered=bool(power.get("Powered"))
+    if refresh and powered:
+        import time
+        started=False
+        try:
+            call(adapter,"org.bluez.Adapter1","StartDiscovery");started=True
+            time.sleep(6)
+            current=objects()
+        finally:
+            if started:
+                try:call(adapter,"org.bluez.Adapter1","StopDiscovery")
+                except Exception:pass
+    devices=[]
+    for path,props in current.items():
+        d=props.get("org.bluez.Device1")
+        if d is None or d.get("Adapter")!=adapter:continue
+        mac=str(d.get("Address",""))
+        if not re.fullmatch(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}",mac):continue
+        name=str(d.get("Alias") or d.get("Name") or mac)
+        rssi=d.get("RSSI")
+        if type(rssi)!=int or not -127<=rssi<=20:rssi=None
+        devices.append((mac,name,rssi,bool(d.get("Connected")),bool(d.get("Paired"))))
+    return devices,powered,True
+
+def bluetooth_rows(refresh=False):
+    try:devices,powered,present=bluetooth_snapshot(refresh)
+    except Exception:
+        # Leave power and refresh controls available even if discovery fails.
+        try:powered="Powered: yes" in command("bluetoothctl","show")
+        except (OSError,RuntimeError):powered=False
+        row("power","Bluetooth","Ativado" if powered else "Desativado","Alternar adaptador.")
+        row("scan","Atualizar dispositivos","Buscar","Busca dispositivos e atualiza o nível de sinal.")
+        row("","Busca indisponível","","Verifique o adaptador ou tente novamente.");return
+    row("power","Bluetooth","Ativado" if powered else "Desativado","Alternar adaptador.")
+    row("scan","Atualizar dispositivos","Buscar","Busca dispositivos próximos por 6 segundos.")
+    if not present:row("","Adaptador não encontrado","","Conecte um adaptador Bluetooth.");return
+    if not powered:row("","Bluetooth desligado","","Ative o adaptador para buscar dispositivos.");return
+    for mac,name,rssi,connected,paired in sorted(devices,key=lambda d:(not d[3],d[2] is None,-(d[2] if d[2] is not None else -127),d[1].casefold()))[:40]:
+        signal="Sem leitura" if rssi is None else str(rssi)+" dBm"
+        quality="" if rssi is None else " • "+("Forte" if rssi>=-60 else "Médio" if rssi>=-80 else "Fraco")
+        state="Conectado" if connected else "Emparelhado" if paired else "Encontrado"
+        desc=state+". Sinal: "+signal+quality+". "+("Selecione Atualizar dispositivos para medir novamente." if rssi is None else "Valor recebido durante a descoberta.")
+        row("" if connected else "bt:"+mac,name,signal+(" • Conectado" if connected else ""),desc)
+    if not devices:row("","Nenhum dispositivo encontrado","","Selecione Atualizar dispositivos para iniciar a busca.")
+
+def rows(page,refresh=False):
     if page.startswith("game:"):
         g=perf.game_options(page[5:]);row("game-performance","Desempenho",g.get("performance","inherit"),"Perfil exclusivo deste jogo.");row("game-resolution","Resolução",g.get("display","inherit"),"Escala exclusiva deste jogo.")
     elif page=="arandr":
         name,current,modes=resolution()
         row("confirm","Manter resolução",current,"Confirma a alteração antes do retorno automático em 15 segundos.")
         row("screen-mode","Resolução da tela",current,"Tela "+name+" • confirme em 15 segundos para manter.")
+        ds=r12.displays()
+        row("display-layout","Modo de exibição",str(len([d for d in ds if d["current"]]))+" tela(s)","Somente 1, somente 2, espelhar ou estender.")
+        row("display-primary","Monitor principal",next((d["name"] for d in ds if d["primary"]),name),"Selecione uma tela ativa.")
+        row("display-rate","Taxa de atualização",next((d.get("rate","—") for d in ds if d["primary"]),"—"),"Escolha uma frequência suportada.")
+        row("display-rotation","Orientação",next((d["rotation"] for d in ds if d["primary"]),"normal"),"Rotação do monitor principal.")
+        for d in ds:row("",d["name"],d["current"] or "Desativada","Monitor conectado.")
+        row("video-panel","Painel de monitores","Abrir","Modo de exibição visual.","launch")
     elif page=="retrolinux-emulators":
         m=script(page); choices=m["read_choices"](m["config_path"]())
         for key,(label,cores) in m["SYSTEMS"].items(): row(key,label,dict(cores)[choices[key]],"Selecione o núcleo desejado na lista.")
@@ -86,8 +200,8 @@ def rows(page):
         row("theme","Tema",p.read(BASE/"theme","horizonte"),"Alterar entre Horizonte e clássico.")
         row("ui-mode","Animações",p.read(BASE/"ui-mode","auto"),"Alterna automático, completo, leve e máximo desempenho.")
         opts=dict(x.split(maxsplit=1) for x in p.read(p.profile()/"ui.conf").splitlines() if len(x.split(maxsplit=1))==2)
-        for k,l,d in [("boot","Animação inicial","1"),("sounds","Sons","1"),("slides","Imagens automáticas","1"),("notifications","Notificações","1"),("quick","Menu rápido (F10 / Start + Select)","1"),("volume","Volume do menu","70"),("interval","Intervalo de imagens","6")]:
-            v=opts.get(k,d);row(k,l,("Ativado" if v=="1" else "Desativado") if k not in ("volume","interval") else v,"Personalização por perfil.")
+        for k,l,d in [("boot","Animação inicial","1"),("sounds","Sons","1"),("slides","Imagens automáticas","1"),("notifications","Notificações","1"),("quick","Menu rápido (F10 / Start + Select)","1"),("volume","Volume do menu","70"),("interval","Intervalo de imagens","6"),("music","Música ambiente","1"),("music-volume","Volume da música","30")]:
+            v=opts.get(k,d);row(k,l,("Ativado" if v=="1" else "Desativado") if k not in ("volume","interval","music-volume") else v,"Personalização por perfil.")
     elif page=="retrolinux-performance":
         row("performance","Modo dos jogos",perf.MODES[perf.selected()],"O modo legado desativa efeitos custosos apenas na execução.")
         row("menu-renderer","Renderizador do menu",p.read(BASE/"menu-renderer","software"),"A mudança será aplicada ao reiniciar a sessão.")
@@ -98,20 +212,8 @@ def rows(page):
         for l in command("pactl","list","short","sinks").splitlines():
             a=l.split()
             if len(a)>1: row("sink:"+a[1],a[1],"Selecionar","Saída de áudio padrão.")
-    elif page=="nm-connection-editor":
-        row("wifi","Rádio Wi-Fi",command("nmcli","radio","wifi"),"Ativa/desativa.")
-        row("refresh","Atualizar redes","","Atualiza a lista.")
-        for i,l in enumerate(command("nmcli","-t","-f","SSID,SIGNAL,SECURITY","device","wifi","list","--rescan","no").splitlines()):
-            if i>=40: break
-            bits=re.split(r'(?<!\\):',l); ssid=bits[0].replace(r'\:',':').replace(r'\\','\\')
-            if ssid: row("wifi:"+ssid,ssid," • ".join(bits[1:]),"Conectar; informe senha se necessária.","secret")
-    elif page=="blueman-manager":
-        out=command("bluetoothctl","show")
-        row("power","Bluetooth","Ativado" if "Powered: yes" in out else "Desativado","Alternar adaptador.")
-        row("scan","Buscar dispositivos","","Busca por alguns segundos.")
-        for l in command("bluetoothctl","devices").splitlines():
-            a=l.split(maxsplit=2)
-            if len(a)==3: row("bt:"+a[1],a[2],"Conectar","Emparelhar/dispositivo conhecido.")
+    elif page=="nm-connection-editor":wifi_rows(refresh)
+    elif page=="blueman-manager":bluetooth_rows(refresh)
     elif page=="retrolinux-emulators --menu":
         _,c=cfg()
         row("controller-mode","Perfil do controle",p.read(BASE/"controller-mode","auto"),"Tente USB genérico se a autoconfiguração falhar.");row("joy","Autoconfiguração",c.get("input_autodetect_enable","true"),"Detecta controles automaticamente.")
@@ -137,13 +239,22 @@ def rows(page):
         except RuntimeError: pass
     elif page=="retrolinux-diagnostics":
         for l in command("systemd-analyze").splitlines():row("",l,"","Tempo de inicialização")
+        row("remote-diagnostic","Diagnóstico remoto","Abrir","Envio opcional por e-mail para o RetroLinux.","launch")
         row("export","Exportar diagnóstico","ZIP","Salva logs do RetroLinux em Downloads.")
         row("dest","Destino adicional",p.read(BASE/"diagnostic-destination","Não configurado"),"Informe uma pasta em mídia montada; manterá logs após reinício do modo Live.","text")
         row("bench","Benchmark","Executar","Mede desempenho.","launch")
         row("","RAM",str(perf.memory_mib())+" MiB","Memória física")
     elif page=="retrolinux-art":
+        row("auto-import","Importar downloads automaticamente",p.read(BASE/"auto-import","true"),"Organiza jogos e preserva os downloads originais.")
+        row("import-games","Importar jogos manualmente","Abrir","Escolha arquivos ou resolva pendências.","launch")
         row("auto","Buscar automaticamente",p.read(BASE/"art-auto","false"),"Busca de artes após jogar.")
         row("art","Buscar artes da biblioteca","Executar","Busca imagens na fonte de metadados.","launch")
+    elif page=="retrolinux-tools":
+        row("recovery","Recuperação e manutenção","Abrir","Backup, importação, modo seguro e recuperação.", "launch")
+        row("","Bateria",r12.battery(),"Informação do notebook, quando disponível.")
+        row("","Touchpad",", ".join(r12.touchpads()) or "Não detectado","Verificação de dispositivos XInput.")
+        row("hardware","Hardware e drivers","Abrir","Diagnóstico detalhado.","launch")
+        row("update","Atualizações RetroLinux","Abrir","Verifica atualizações assinadas.","launch")
     elif page=="retrolinux-install-menu":
         row("install","Instalar no computador","Abrir instalador","O instalador solicita confirmação antes de alterar discos.","launch")
     else: row("","Configuração indisponível","","Nenhuma alteração foi realizada.")
@@ -152,14 +263,23 @@ def act(page,k,v):
     if opts and v not in dict(opts):raise RuntimeError("Escolha uma opção válida.")
     if page.startswith("game:") and k in ("game-performance","game-resolution"):
         perf.save_game_option(page[5:],"performance" if k=="game-performance" else "display",v)
-    elif page=="arandr" and (k=="screen-mode" or k.startswith("mode:")):
-        name,old,modes=resolution(); mode=v if k=="screen-mode" else k[5:]
-        if mode not in modes: raise RuntimeError("Resolução inválida")
-        # External independent rollback; keep only after user confirms.
-        token=BASE/"resolution-confirm";token.parent.mkdir(parents=True,exist_ok=True); token.unlink(missing_ok=True)
-        subprocess.Popen([sys.executable,__file__,"rollback",name,old,str(token)],start_new_session=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-        command("xrandr","--output",name,"--mode",mode)
-    elif page=="arandr" and k=="confirm": p.atomic(BASE/"resolution-confirm","yes")
+    elif page=="arandr":
+        if k=="confirm":r12.confirm_display()
+        else:
+            ds=r12.displays()
+            if not ds:raise RuntimeError("Nenhum monitor conectado.")
+            primary=next((d for d in ds if d["primary"]),ds[0])
+            if k=="display-layout":args=r12.layout(ds,v)
+            elif k=="display-primary":args=["--output",v,"--primary"]
+            elif k=="screen-mode":args=["--output",primary["name"],"--mode",v]
+            elif k=="display-rate":args=["--output",primary["name"],"--rate",v]
+            elif k=="display-rotation":args=["--output",primary["name"],"--rotate",v]
+            else:raise RuntimeError("Opção inválida.")
+            if v not in dict(opts):raise RuntimeError("Opção inválida.")
+            r12.apply_display(args,ds)
+    elif page=="retrolinux-art" and k=="auto-import":p.atomic(BASE/"auto-import",v+"\n")
+    elif page=="retrolinux-tools" and k=="backup":
+        row("","Backup criado",str(r12.backup()),"Cópia de segurança local.")
     elif page=="retrolinux-emulators":
         m=script(page); path=m["config_path"](); choices=m["read_choices"](path)
         opts=[c for c in m["allowed"](k) if m["core_path"](c).is_file()]
@@ -178,7 +298,7 @@ def act(page,k,v):
             p.atomic(BASE/k,v+"\n")
         else:
             path=p.profile()/"ui.conf";d=dict(x.split(maxsplit=1) for x in p.read(path).splitlines() if len(x.split(maxsplit=1))==2)
-            if k in ("volume","interval"):
+            if k in ("volume","interval","music-volume"):
                 d[k]=v
             else:d[k]="1" if v=="true" else "0"
             p.atomic(path,"".join(f"{a} {b}\n" for a,b in d.items()))
@@ -188,7 +308,7 @@ def act(page,k,v):
         elif k.startswith("sink:"):command("pactl","set-default-sink",k[5:])
     elif page=="nm-connection-editor":
         if k=="wifi":command("nmcli","radio","wifi","on" if v=="true" else "off")
-        elif k=="refresh":command("nmcli","device","wifi","rescan")
+        elif k=="refresh":pass # Rescan and list in the same request below.
         elif k.startswith("wifi:"):
             args=["nmcli","device","wifi","connect",k[5:]]
             if v:
@@ -197,7 +317,7 @@ def act(page,k,v):
             else:command(*args,timeout=15)
     elif page=="blueman-manager":
         if k=="power":command("bluetoothctl","power","on" if v=="true" else "off")
-        elif k=="scan":command("bluetoothctl","--timeout","5","scan","on",timeout=8)
+        elif k=="scan":pass # Scan and snapshot RSSI in the same request below.
         elif k.startswith("bt:"):
             mac=k[3:]
             if not re.fullmatch(r'[0-9A-Fa-f:]{17}',mac):raise RuntimeError("Dispositivo inválido")
@@ -245,7 +365,7 @@ def act(page,k,v):
         fn=dest/("RetroLinux-diagnostico-"+time.strftime("%Y%m%d-%H%M%S")+".zip")
         import retrolinux_log as log
         try: summary=script("retrolinux-diagnostics")["summary"]()
-        except Exception: summary="RetroLinux R11.5 — diagnóstico"
+        except Exception: summary="RetroLinux R12 — diagnóstico"
         log.export(fn,summary)
         row("", "Exportado", str(fn), "Arquivo de diagnóstico.")
 if __name__=="__main__":
@@ -259,5 +379,5 @@ if __name__=="__main__":
             if sys.argv[1]=="act" and sys.argv[3].startswith("@choices:"):select_rows(page,sys.argv[3][9:])
             else:
                 if sys.argv[1]=="act":act(page,sys.argv[3],sys.stdin.read(512))
-                rows(page)
+                rows(page,refresh=sys.argv[1]=="act" and ((page=="nm-connection-editor" and sys.argv[3]=="refresh") or (page=="blueman-manager" and sys.argv[3]=="scan")))
     except Exception as exc:row("", "Não foi possível concluir", "", str(exc))

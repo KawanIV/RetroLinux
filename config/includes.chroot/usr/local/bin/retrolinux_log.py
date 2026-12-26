@@ -86,6 +86,11 @@ def log(channel,event,critical=False,**fields):
     ok=append_at(root(),channel,payload,critical)
     dest=external()
     if dest is not None: append_at(dest,channel,payload,critical)
+    if critical and channel in ("falhas","benchmark","emuladores") and (Path.home()/".config/retrolinux/remote-diagnostics/settings.json").is_file():
+        try:
+            from retrolinux_remote import on_event
+            on_event(channel,event,fields)
+        except (OSError,ValueError,ImportError):pass
     return ok
 
 def sync_logs():

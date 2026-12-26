@@ -1,0 +1,31 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const script=fs.readFileSync(require('path').join(__dirname,'../integrations/google-apps-script/RetroLinux_R12_Relatorios.gs'),'utf8');
+let state={},received=[],quota=100,busy=false,fail=false;
+const box={
+  ContentService:{MimeType:{JSON:'json'},createTextOutput:contents=>({contents,setMimeType(){return this;}})},
+  Utilities:{newBlob:(text,type,name)=>({text,type,name,getBytes:()=>Buffer.from(text)}),zip:(blobs,name)=>({blobs,name})},
+  LockService:{getScriptLock:()=>({tryLock:()=>!busy,releaseLock(){}})},
+  PropertiesService:{getScriptProperties:()=>({getProperty:k=>state[k],setProperty:(k,v)=>{state[k]=v;}})},
+  MailApp:{getRemainingDailyQuota:()=>quota,sendEmail:m=>{if(fail)throw Error('fail');received.push(m);}}
+};
+vm.createContext(box);vm.runInContext(script,box);
+const id=n=>n.toString(16).padStart(32,'0');
+const report=(n,d=1)=>({schema:1,release:'R12',created_utc:'2026-12-25T20:30:00+00:00',reason:'benchmark',device_id:id(d),report_id:id(n),hardware:{architecture:'x86_64',cpu_model:'Intel Celeron',serial:'secret'},events:[{channel:'benchmark',event:'resultado',mean_ms:18,game:'test private',url:'https://bad.invalid'}],recipient:'attacker@example.org'});
+function send(obj){const raw=JSON.stringify(obj);return JSON.parse(box.doPost({contentLength:Buffer.byteLength(raw),postData:{contents:raw,type:'application/json; charset=utf-8'}}).contents);}
+assert.equal(JSON.parse(box.doGet().contents).code,'ready');
+assert.equal(send({}).code,'invalid_report');
+assert.equal(send(report(1)).code,'sent');
+assert.equal(received[0].to,'relatorios.retrolinux@gmail.com');
+assert.equal(received[0].attachments[0].name,'retrolinux-'+id(1)+'.zip');
+const filtered=JSON.parse(received[0].attachments[0].blobs[0].text);
+assert.equal(filtered.events[0].mean_ms,18);assert.equal(filtered.events[0].game,undefined);assert.equal(filtered.hardware.serial,undefined);assert.equal(filtered.recipient,undefined);
+assert.equal(send(report(1)).code,'duplicate');
+for(let i=2;i<=5;i++)assert.equal(send(report(i)).code,'sent');
+assert.equal(send(report(6)).code,'rate_limited');
+for(let i=7;i<=51;i++)assert.equal(send(report(i,i)).code,'sent');
+assert.equal(received.length,50);assert.equal(send(report(52,52)).code,'rate_limited');
+state={};quota=0;assert.equal(send(report(53,53)).code,'rate_limited');
+quota=100;busy=true;assert.equal(send(report(53,53)).code,'busy');busy=false;fail=true;assert.equal(send(report(54)).code,'retry');
+assert.equal(send({...report(55),events:Array(751).fill({})}).code,'invalid_report');
+assert.equal(send({...report(56),padding:'x'.repeat(400*1024)}).code,'too_large');
+console.log('OK: endpoint, filtro, duplicatas, cotas, destinatário fixo e falhas simulados.');

@@ -36,6 +36,10 @@ test: retrolinux-menu
 	python3 -B tests/test-webapps.py
 	python3 -B tests/test-avatar16.py
 	python3 -B tests/test-emblems.py
+	python3 -B tests/test-r12.py
+	python3 -B tests/test-import.py
+	python3 -B tests/test-remote.py
+	python3 -B tests/test-network-signal.py
 	bash tests/test-watchdog.sh
 preview: retrolinux-menu
 	bash tests/preview.sh ./retrolinux-menu dist/preview

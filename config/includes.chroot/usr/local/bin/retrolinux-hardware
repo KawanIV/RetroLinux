@@ -50,7 +50,7 @@ def cpu_info():
 
 
 def report():
-    yield "RetroLinux R11.5 — Hardware e drivers\n\n"
+    yield "RetroLinux R12 — Hardware e drivers\n\n"
     yield "Processador\n" + cpu_info() + "\n\n"
     for title, args, seconds in PROBES:
         yield title + "\n"

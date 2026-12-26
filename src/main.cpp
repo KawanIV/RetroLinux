@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdint>
 #include <ctime>
+#include <csignal>
 #include <fstream>
 #include <cstdlib>
 #include <cstring>
@@ -98,7 +99,13 @@ std::vector<fs::path> games(const fs::path& root,const System& sys){
  auto dir=root/sys.folder;
  fs::recursive_directory_iterator it(dir,fs::directory_options::skip_permission_denied,ec), end;
  for(;!ec&&it!=end;it.increment(ec)){
-  std::error_code e; if(!it->is_regular_file(e)||it->is_symlink(e))continue;
+  std::error_code e;if(it->is_symlink(e))continue;
+  if(it->is_directory(e)){
+   auto marker=it->path()/".retrolinux-entry";
+   if(fs::is_regular_file(marker,e)&&!fs::is_symlink(marker,e)){std::ifstream f(marker);string line;std::getline(f,line);auto rel=fs::path(line).lexically_normal();auto entry=it->path()/rel;auto ext=lower(entry.extension().string());if(!rel.empty()&&!rel.is_absolute()&&*rel.begin()!=".."&&fs::is_regular_file(entry,e)&&!fs::is_symlink(entry,e)&&std::find(sys.ext.begin(),sys.ext.end(),ext)!=sys.ext.end()){out.push_back(entry);it.disable_recursion_pending();}}
+   continue;
+  }
+  if(!it->is_regular_file(e))continue;
   auto ext=lower(it->path().extension().string());if(sys.folder=="PS3"&&ext==".bin"&&lower(it->path().filename().string())!="eboot.bin")continue;
   if(std::find(sys.ext.begin(),sys.ext.end(),ext)!=sys.ext.end())out.push_back(it->path());
  }
@@ -202,7 +209,7 @@ struct Menu{
  fs::path root,themeFile; string theme; int lastConsole=0; int home=0,system=-1,selected=0,offset=0; bool dirty=true,done=false,windowed=false,power=false; bool powerConfirm=false;
  string status; fs::path coverKey; SDL_Texture* cover=nullptr; int coverW=0,coverH=0; std::vector<fs::path> list; std::map<SDL_JoystickID,SDL_GameController*> pads; pid_t child=-1; int axis=0;
  Menu(SDL_Window* win,SDL_Renderer* ren,SDL_Surface* surface,fs::path p,bool winmode,fs::path preference):w(win),r(ren),canvas(surface),root(std::move(p)),themeFile(std::move(preference)),theme(readTheme(themeFile)),windowed(winmode){loadProfile();for(int i=0;i<SDL_NumJoysticks();i++)connect(i);}
- ~Menu(){if(audio)SDL_CloseAudioDevice(audio);endMotion();closePads();clearCover();clearPictures();clearAvatarTextures();clearTexts();}
+ ~Menu(){stopMusic();if(audio)SDL_CloseAudioDevice(audio);endMotion();closePads();clearCover();clearPictures();clearAvatarTextures();clearTexts();}
  #include "dashboard.hpp"
  void clearCover(){if(cover)SDL_DestroyTexture(cover);cover=nullptr;coverKey.clear();}
  bool drawCover(const fs::path& rom,SDL_Rect area){
@@ -237,8 +244,8 @@ struct Menu{
  void connect(int i){if(!SDL_IsGameController(i)){
    SDL_Joystick* j=SDL_JoystickOpen(i);if(j){char guid[33]{};SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(j),guid,sizeof(guid));int buttons=SDL_JoystickNumButtons(j),axes=SDL_JoystickNumAxes(j),hats=SDL_JoystickNumHats(j);
     if(buttons>=4&&(hats>0||axes>=2)){string mapping=string(guid)+",Controle USB genérico,a:b0,b:b1,x:b2,y:b3,";if(buttons>=8)mapping+="leftshoulder:b4,rightshoulder:b5,";if(buttons>=10)mapping+="back:b8,start:b9,";else if(buttons>=8)mapping+="back:b6,start:b7,";if(axes>=2)mapping+="leftx:a0,lefty:a1,";if(hats>0)mapping+="dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,";SDL_GameControllerAddMapping(mapping.c_str());}SDL_JoystickClose(j);
-   }}if(SDL_IsGameController(i)){auto* c=SDL_GameControllerOpen(i);if(c){auto id=SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(c));if(pads.count(id))SDL_GameControllerClose(c);else {pads[id]=c;if(!windowed)notify("Controle conectado");}}}dirty=true;}
- void closePads(){for(auto& p:pads)SDL_GameControllerClose(p.second);pads.clear();axis=0;}
+   }}if(SDL_IsGameController(i)){auto* c=SDL_GameControllerOpen(i);if(c){auto id=SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(c));if(pads.count(id))SDL_GameControllerClose(c);else {pads[id]=c;assignPad(id,c);if(!windowed)notify("Controle conectado");}}}dirty=true;}
+ void closePads(){for(auto& p:pads){SDL_GameControllerClose(p.second);releasePad(p.first);}pads.clear();axis=0;}
  void refresh(){if(modern()){libraryStale=true;forceScan=true;dashRefresh();return;}if(system>=0){clearCover();list=games(root,systems[system]);ensureVisible();}dirty=true;}
  void start(std::vector<string> args){
   telemetry::Span span("abrir_aplicativo",true);inputPending=false;
@@ -249,9 +256,10 @@ struct Menu{
   startNow(std::move(args));
  }
  void startNow(std::vector<string> args){
-  if(!launchWaiting)endMotion();if(audio){SDL_CloseAudioDevice(audio);audio=0;}
+  stopMusic();if(!launchWaiting)endMotion();if(audio){SDL_CloseAudioDevice(audio);audio=0;}
   clearPictures();clearAvatarTextures();clearTexts();presented.clear();forcePresent=true;
   if(args[0]=="retrolinux-app")libraryStale=true;
+  if(args[0]=="retrolinux-app"||args[0]=="retrolinux-webapp"||args[0]=="retrolinux-r12-panel"||args[0]=="retrolinux-import-panel"||args[0]=="retrolinux-import"||args[0]=="retrolinux-remote")args.insert(args.begin(),"retrolinux-pad-pointer");
   // Apply the native theme only to settings and applications, never RetroArch.
   if(modern()&&args[0]!="systemctl"&&!(args[0]=="retrolinux-emulators"&&args.size()>1&&(args[1]=="--launch"||args[1]=="--menu"))){
    args.insert(args.begin(),"retrolinux-themed");
@@ -263,7 +271,7 @@ struct Menu{
   if(rc!=0){launchWaiting=false;endMotion();status="Não foi possível abrir o aplicativo.";restore();return;}child=p;char childState[64];std::snprintf(childState,sizeof(childState),"child tela_%d %d",modern()?screen:10+system,int(child));telemetry::message("beat",childState);status.clear();
  }
  void restore(){launchWaiting=false;endMotion();forcePresent=true;SDL_RestoreWindow(w);SDL_ShowWindow(w);SDL_RaiseWindow(w);SDL_SetWindowInputFocus(w);for(int i=0;i<SDL_NumJoysticks();i++)connect(i);SDL_FlushEvents(SDL_KEYDOWN,SDL_KEYUP);SDL_FlushEvents(SDL_CONTROLLERAXISMOTION,SDL_CONTROLLERBUTTONUP);dirty=true;}
- void poll(){if(child<=0)return;int st=0;pid_t p=waitpid(child,&st,WNOHANG);if(p==child){telemetry::Span span("retorno_aplicativo",true);telemetry::message("exit","aplicativo",WIFEXITED(st)?WEXITSTATUS(st):128+WTERMSIG(st));child=-1;if(!WIFEXITED(st)||WEXITSTATUS(st)!=0){notify("Aplicativo encerrado com erro");}if(!WIFEXITED(st)||WEXITSTATUS(st)!=0)status="Aplicativo encerrado com erro. Confira os arquivos e a configuração.";reloadTheme();if(modern())dashRefresh();ensureVisible();restore();}}
+ void poll(){tickMusic();if(child<=0)return;int st=0;pid_t p=waitpid(child,&st,WNOHANG);if(p==child){telemetry::Span span("retorno_aplicativo",true);telemetry::message("exit","aplicativo",WIFEXITED(st)?WEXITSTATUS(st):128+WTERMSIG(st));child=-1;if(!WIFEXITED(st)||WEXITSTATUS(st)!=0){notify("Aplicativo encerrado com erro");}if(!WIFEXITED(st)||WEXITSTATUS(st)!=0)status="Aplicativo encerrado com erro. Confira os arquivos e a configuração.";reloadTheme();if(modern())dashRefresh();ensureVisible();restore();}}
  void move(int dx,int dy){
   if(dx||dy)playTone(0);
   if(power){if(powerConfirm)return;if(dx||dy){selected=(selected+(dx?dx:dy)+3)%3;dirty=true;}return;}
@@ -307,8 +315,9 @@ struct Menu{
   if(e.type==SDL_QUIT){if(windowed)done=true;return;}
   if(e.type==SDL_WINDOWEVENT){if(e.window.event==SDL_WINDOWEVENT_EXPOSED||e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED||e.window.event==SDL_WINDOWEVENT_RESTORED){forcePresent=true;dirty=true;}return;}
   if(e.type==SDL_CONTROLLERDEVICEADDED||e.type==SDL_JOYDEVICEADDED){connect(e.cdevice.which);return;}
-  if(e.type==SDL_CONTROLLERDEVICEREMOVED){auto it=pads.find(e.cdevice.which);if(it!=pads.end()){SDL_GameControllerClose(it->second);pads.erase(it);}axis=0;comboStart=comboSelect=comboUsed=false;dirty=true;return;}
+  if(e.type==SDL_CONTROLLERDEVICEREMOVED){auto it=pads.find(e.cdevice.which);if(it!=pads.end()){SDL_GameControllerClose(it->second);pads.erase(it);}releasePad(e.cdevice.which);axis=0;comboStart=comboSelect=comboUsed=false;dirty=true;return;}
   if(!power){
+   if(!keyboardActive()&&playerChord(e))return;
    bool shortcut=(e.type==SDL_KEYDOWN&&(e.key.keysym.sym==SDLK_F8||e.key.keysym.sym==SDLK_F10))
     ||((e.type==SDL_CONTROLLERBUTTONDOWN||e.type==SDL_CONTROLLERBUTTONUP)&&(e.cbutton.button==SDL_CONTROLLER_BUTTON_START||e.cbutton.button==SDL_CONTROLLER_BUTTON_BACK));
    if((modern()||shortcut)&&dashEvent(e))return;

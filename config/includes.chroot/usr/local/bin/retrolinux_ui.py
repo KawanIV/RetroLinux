@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import retrolinux_profiles as p
 
-DEFAULTS={"boot":"1","slides":"1","interval":"6","sounds":"1","volume":"70","notifications":"1","quick":"1"}
+DEFAULTS={"boot":"1","slides":"1","interval":"6","sounds":"1","volume":"70","notifications":"1","quick":"1","music":"1","music-volume":"30"}
 def preferences(pid=None):
     d=DEFAULTS.copy()
     for line in p.read(p.profile(pid)/"ui.conf").splitlines():
@@ -11,8 +11,8 @@ def preferences(pid=None):
         if len(fields)!=2 or fields[0] not in d:continue
         k,v=fields
         if k=="interval" and v.isdigit() and 3<=int(v)<=15:d[k]=v
-        elif k=="volume" and v.isdigit() and 0<=int(v)<=100:d[k]=v
-        elif k not in ("interval","volume") and v in ("0","1"):d[k]=v
+        elif k in ("volume","music-volume") and v.isdigit() and 0<=int(v)<=100:d[k]=v
+        elif k not in ("interval","volume","music-volume") and v in ("0","1"):d[k]=v
     return d
 def save(values,pid=None):
     p.atomic(p.profile(pid)/"ui.conf","".join(f"{k} {values[k]}\n" for k in DEFAULTS))
@@ -39,7 +39,7 @@ def brand():
     try:logo=Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(file),32,32,True))
     except Exception:logo=Gtk.Image.new_from_icon_name("applications-games-symbolic",Gtk.IconSize.DIALOG)
     row.pack_start(logo,False,False,0)
-    label=Gtk.Label();label.set_markup('<b><i>Retro<span foreground="#377900">Linux</span></i></b> <small>R11.5</small>')
+    label=Gtk.Label();label.set_markup('<b><i>Retro<span foreground="#377900">Linux</span></i></b> <small>R12</small>')
     row.pack_start(label,False,False,0)
     return row
 

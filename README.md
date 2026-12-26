@@ -1,4 +1,17 @@
-# RetroLinux 0.1 R11.5 — protótipo para computadores antigos
+# RetroLinux 0.1 R12 — candidato de teste para computadores antigos
+
+## R12 — distribuição, manutenção e experiência de console (candidato de teste)
+
+- Música ambiente original, volume independente e pausa durante jogos; animação de surgimento dos novos Apps.
+- Até quatro jogadores identificados com emblemas e indicação de bateria quando disponível. Start + Select seleciona o perfil do controle; P2–P4 são associações do menu e ainda não garantem roteamento das portas do emulador.
+- Monitores: somente 1/2, espelhar, estender, resolução, frequência, orientação e reversão automática; suporte a touchpad, bateria e cursor/teclado virtual por controle.
+- Wi-Fi/Bluetooth: barras de intensidade, conexão e busca manual; RSSI indisponível em alguns dispositivos.
+- Importador de downloads: detecção de console, extração segura ZIP/RAR/7Z, conjuntos multi-CD, duplicatas, busca de artes e seletor manual; PCManFM preservado.
+- Recuperação: modo seguro, exportação/importação de perfis, backup de saves, restauração e reset sem excluir ROMs.
+- GitHub Actions: build da ISO, pacotes por componente, manifesto com hashes, teste de boot QEMU e publicação controlada por canal com assinatura GPG. Atualizador no sistema instalado; configuração de chave e repositório é necessária.
+- Diagnóstico remoto opcional via Google Apps Script, destinatário fixo relatorios.retrolinux@gmail.com, sem senhas na ISO; fila persistente quando instalada e reenvio automático. Não envia logs brutos ou ROMs.
+- Compilação Docker em Windows e Linux. ROMs de teste privadas somente mediante opção explícita e arquivos do próprio usuário; não estão incluídas neste pacote.
+- Consulte TESTE-R12.md para critérios de validação. A compilação integral e o boot/driver/envio real ainda precisam de teste.
 
 ## R11.5 — usabilidade e regressões (candidato de teste)
 
@@ -245,8 +258,8 @@ Os doze núcleos são obtidos do servidor oficial Libretro durante a compilaçã
 
 O script constrói um ambiente Debian 13 amd64, instala as ferramentas, baixa os doze núcleos e perfis de controle, compila o menu, monta a ISO, confere suas entradas BIOS e UEFI e verifica o SHA-256 depois de copiá-la para o Windows. Cada execução salva em `dist/<data-hora>-<id>/`:
 
-- RetroLinux-0.1-R11.5-amd64.iso
-- RetroLinux-0.1-R11.5-amd64.iso.sha256
+- RetroLinux-0.1-R12-amd64.iso
+- RetroLinux-0.1-R12-amd64.iso.sha256
 - build.log
 - docker-build.log
 - boot-report.txt
@@ -255,6 +268,25 @@ O script constrói um ambiente Debian 13 amd64, instala as ferramentas, baixa os
 O script não grava pendrive nem altera outros containers. Usa um container temporário com `--privileged` porque live-build precisa montar o chroot. **Execute apenas com o Docker Desktop local e se confiar no código e nas fontes.** Não monta pastas ou unidades do Windows nem o socket Docker; a imagem é copiada ao final. O .cmd permite executar o script PowerShell apenas nesse processo, sem alterar a política global. Uma imagem de compilação própria fica no cache para acelerar novas execuções. Em caso de erro, o script salva logs se o container foi criado; a janela também permanece aberta. Se o Docker bloquear operações privilegiadas, use a alternativa Debian abaixo.
 
 A automatização Docker e o instalador são experimentais, pois ainda não foram executados de ponta a ponta neste ambiente.
+
+### Gerar a ISO no Linux pelo Docker
+
+Com Docker Engine instalado e em execução (Ubuntu ou outra distribuição com Docker Linux amd64):
+
+```bash
+bash GerarISO.sh
+```
+
+O script usa o mesmo ambiente Debian 13 do Windows e verifica o SHA-256 no fim. O resultado fica em `dist/<data-hora>-<id>/`.
+
+### ISO privada para testes com ROMs próprias
+
+Crie `roms-test/NES` e `roms-test/N64` e coloque somente arquivos que você tem autorização para usar. Essas pastas são ignoradas pelo Git e pelo contexto Docker. Para incluí-las apenas em uma ISO privada de teste:
+
+- Windows (PowerShell): `.\GerarISO.cmd -PrivateTestRoms`
+- Linux: `bash GerarISO.sh --private-test-roms`
+
+A saída recebe o sufixo `PRIVATE-TEST`; não a distribua. A compilação normal não incorpora ROMs.
 
 ## 2. Desenvolvimento no Windows via WSL ou VM
 
@@ -296,8 +328,8 @@ sudo bash build.sh
 ```
 
 Saídas esperadas:
-- dist/RetroLinux-0.1-R11.5-amd64.iso
-- dist/RetroLinux-0.1-R11.5-amd64.iso.sha256
+- dist/RetroLinux-0.1-R12-amd64.iso
+- dist/RetroLinux-0.1-R12-amd64.iso.sha256
 - dist/build.log
 
 O build usa live-build, cria uma área isolada .build e não grava nenhuma unidade física. Se o WSL não permitir montagens ou chroot, execute os mesmos comandos em uma VM Debian. O tempo e o tamanho final variam conforme downloads, drivers e hardware.

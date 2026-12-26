@@ -3,3 +3,10 @@ dist/
 retrolinux-menu
 *.iso
 *.iso.sha256
+
+# Local-only files (never publish in releases)
+roms-test/
+private-keys/
+*.key
+__pycache__/
+*.pyc

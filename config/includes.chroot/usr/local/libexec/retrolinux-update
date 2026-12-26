@@ -1,0 +1,122 @@
+#!/usr/bin/python3
+"""Opt-in updater: root-owned repository configuration and OpenPGP trust root.
+Never accept a URL, package path or key from a regular user."""
+import hashlib,json,os,re,shutil,subprocess,sys,tempfile
+from pathlib import Path
+BASE=Path('/var/lib/retrolinux/update')
+CFG=Path('/etc/retrolinux/update.json')
+KEY=Path('/etc/retrolinux/update-key.gpg')
+MARK=Path('/usr/local/share/retrolinux/components')
+NAMES={'interface','resources','tools','cores','modern'}
+def run(*args,timeout=900):return subprocess.run(args,check=True,timeout=timeout,text=True,capture_output=True).stdout
+def digest(f):
+    with f.open('rb') as s:return hashlib.file_digest(s,'sha256').hexdigest()
+def config():
+    if not CFG.is_file() or not KEY.is_file():raise ValueError('Repositório e chave pública ainda não configurados.')
+    for f in (CFG,KEY):
+        if f.is_symlink() or f.stat().st_uid!=0 or f.stat().st_mode&0o022:raise ValueError('Configuração de confiança inválida.')
+    c=json.loads(CFG.read_text());repo=c.get('repository','');tag=c.get('channel','stable')
+    if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repo) or tag not in ('stable','beta','development'):raise ValueError('Repositório ou canal inválido.')
+    return f'https://github.com/{repo}/releases/download/{tag}/'
+def download(base,name,dst,limit):
+    if not re.fullmatch(r'[A-Za-z0-9_.+~-]+',name):raise ValueError('Nome inválido.')
+    run('curl','--fail','--silent','--show-error','--location','--proto','=https','--proto-redir','=https','--max-filesize',str(limit),'--connect-timeout','10','--max-time','900','-o',str(dst),base+name)
+def manifest(base,stage):
+    f=stage/'manifest.json';sig=stage/'manifest.json.sig'
+    download(base,'manifest.json',f,1024*1024);download(base,'manifest.json.sig',sig,65536)
+    run('gpgv','--keyring',str(KEY),str(sig),str(f),timeout=15)
+    m=json.loads(f.read_text())
+    if m.get('schema')!=1 or not re.fullmatch(r'[0-9][0-9A-Za-z.+~-]*',m.get('version','')):raise ValueError('Manifesto inválido.')
+    seen=set()
+    for x in m['components']:
+        name=x['name']
+        if name not in NAMES or name in seen or x['package']!='retrolinux-'+name or x['file']!=f"retrolinux-{name}_{m['version']}_amd64.deb" or not all(re.fullmatch('[a-f0-9]{64}',x[k]) for k in ('sha256','content')) or not 0<x['size']<2*1024**3:raise ValueError('Componente inválido.')
+        seen.add(name)
+    if seen!=NAMES:raise ValueError('Manifesto incompleto.')
+    return m
+def changes(m):
+    out=[]
+    for x in m['components']:
+        name=x['name'];marker=MARK/name
+        installed=subprocess.run(['dpkg-query','-W','-f=${Version}',x['package']],capture_output=True,text=True)
+        if installed.returncode==0 and subprocess.run(['dpkg','--compare-versions',m['version'],'lt',installed.stdout]).returncode==0:raise ValueError('Atualização mais antiga foi rejeitada.')
+        if not marker.is_file() or marker.read_text().strip()!=x['content']:out.append(x)
+    return out
+def durable_json(path,value):
+    tmp=path.with_suffix('.part')
+    with tmp.open('w') as f:
+        json.dump(value,f);f.flush();os.fsync(f.fileno())
+    os.replace(tmp,path)
+    fd=os.open(path.parent,os.O_DIRECTORY)
+    try:os.fsync(fd)
+    finally:os.close(fd)
+
+def checkpoint(todo):
+    target=BASE/'recovery';pending=BASE/'pending.json'
+    if pending.exists():raise ValueError('Atualização interrompida: execute Recuperar atualização.')
+    stage=Path(tempfile.mkdtemp(prefix='checkpoint-',dir=BASE))
+    try:
+        records=[]
+        for x in todo:
+            name=x['package']
+            version=run('dpkg-query','-W','-f=${Version}',name).strip()
+            subprocess.run(['dpkg-repack',name],cwd=stage,check=True,timeout=900,capture_output=True)
+            files=list(stage.glob(name+'_*.deb'))
+            if len(files)!=1:raise ValueError('Não foi possível preservar '+name)
+            f=files[0]
+            if run('dpkg-deb','-f',str(f),'Version').strip()!=version:raise ValueError('Versão do backup incorreta.')
+            with f.open('rb') as stream:os.fsync(stream.fileno())
+            records.append({'file':f.name,'sha256':digest(f),'package':name,'version':version})
+        if target.exists():shutil.rmtree(target)
+        os.replace(stage,target);durable_json(pending,records)
+    finally:
+        if stage.exists():shutil.rmtree(stage)
+
+def recover():
+    target=BASE/'recovery';pending=BASE/'pending.json'
+    if not pending.exists():raise ValueError('Não há atualização interrompida para recuperar.')
+    records=json.loads(pending.read_text())
+    files=[]
+    for x in records:
+        if x['package'] not in {'retrolinux-'+n for n in NAMES} or Path(x['file']).name!=x['file']:raise ValueError('Checkpoint inválido.')
+        f=target/x['file']
+        if not f.is_file() or digest(f)!=x['sha256']:raise ValueError('Checkpoint corrompido.')
+        if run('dpkg-deb','-f',str(f),'Package').strip()!=x['package']:raise ValueError('Checkpoint incompatível.')
+        files.append(str(f))
+    if not files:raise ValueError('Checkpoint vazio.')
+    subprocess.run(['dpkg','-i',*files],check=True,timeout=900)
+    pending.unlink()
+    print('Componentes anteriores restaurados. Reinicie o sistema.',flush=True)
+
+def main():
+    if os.geteuid()!=0 or len(sys.argv)!=2 or sys.argv[1] not in ('check','install','recover'):raise ValueError('Operação inválida.')
+    if Path('/run/live/medium/live/filesystem.squashfs').exists():raise ValueError('Instale o RetroLinux antes de atualizar.')
+    BASE.mkdir(mode=0o700,parents=True,exist_ok=True)
+    import fcntl
+    with (BASE/'lock').open('w') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if sys.argv[1]=='recover':recover();return
+        if (BASE/'pending.json').exists():raise ValueError('Atualização interrompida. Abra Recuperação do sistema.')
+        base=config()
+        with tempfile.TemporaryDirectory(dir=BASE) as t:
+            stage=Path(t);m=manifest(base,stage);todo=changes(m)
+            print('Versão disponível:',m['version'],flush=True)
+            print('Componentes:',', '.join(x['name'] for x in todo) or 'Todos atualizados',flush=True)
+            print('Download:',sum(x['size'] for x in todo),'bytes',flush=True)
+            if sys.argv[1]=='check' or not todo:return
+            if shutil.disk_usage(BASE).free<sum(x['size'] for x in todo)*3+128*1024**2:raise ValueError('Espaço insuficiente.')
+            packages=[]
+            for x in todo:
+                dst=stage/x['file'];download(base,x['file'],dst,x['size'])
+                if dst.stat().st_size!=x['size'] or digest(dst)!=x['sha256']:raise ValueError('SHA256 inválido.')
+                for field,expected in (('Package',x['package']),('Version',m['version']),('Architecture','amd64')):
+                    if run('dpkg-deb','-f',str(dst),field).strip()!=expected:raise ValueError('Pacote incompatível.')
+                packages.append(str(dst))
+            # Only validated, signed local packages; no shell evaluation.
+            checkpoint(todo)
+            subprocess.run(['dpkg','-i',*packages],check=True,timeout=900)
+            (BASE/'pending.json').unlink()
+            print('Atualização concluída; reinicie a sessão.',flush=True)
+if __name__=='__main__':
+    try:main()
+    except Exception as e:print('Falha:',str(e),file=sys.stderr);sys.exit(1)

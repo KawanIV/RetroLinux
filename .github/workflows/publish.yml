@@ -1,0 +1,57 @@
+name: Publish approved packages
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful build run ID from the main branch
+        required: true
+      channel:
+        type: choice
+        options: [development, beta, stable]
+        required: true
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    environment: ${{ inputs.channel }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate build origin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > run.json
+          jq -e '.conclusion == "success" and .head_branch == "main" and .path == ".github/workflows/build.yml"' run.json
+          sha=$(jq -r .head_sha run.json)
+          echo "ARTIFACT=retrolinux-$sha" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: output
+      - name: Sign manifest and upload approved packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGN_KEY: ${{ secrets.RETROLINUX_SIGNING_KEY }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          set -euo pipefail
+          test -n "$SIGN_KEY"
+          export GNUPGHOME=$(mktemp -d)
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          printf '%s' "$SIGN_KEY" | gpg --batch --import
+          manifest=$(find output -name manifest.json -path '*/packages/*' -print -quit)
+          test -n "$manifest"
+          cd "$(dirname "$manifest")"
+          gpg --batch --yes --detach-sign --output manifest.json.sig manifest.json
+          # Create first, then upload packages before the manifest. A client
+          # seeing an older manifest will fail closed if assets are absent.
+          gh release view "$CHANNEL" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$CHANNEL" --repo "$GITHUB_REPOSITORY" --title "RetroLinux $CHANNEL" --prerelease
+          gh release upload "$CHANNEL" ./*.deb --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$CHANNEL" manifest.json manifest.json.sig --repo "$GITHUB_REPOSITORY" --clobber

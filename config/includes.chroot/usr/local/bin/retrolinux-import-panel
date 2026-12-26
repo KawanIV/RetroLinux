@@ -1,0 +1,87 @@
+#!/usr/bin/python3
+"""Real native ambiguity picker. Offline export calls the live Cairo renderer."""
+import sys, threading, fcntl
+from pathlib import Path
+import retrolinux_surfaces as s
+import retrolinux_import as imp
+W,H=960,560
+def size_text(n):
+    return f'{n/1024**3:.1f} GiB' if n>=1024**3 else f'{n/1024**2:.1f} MiB'
+def rows(item):
+    return [(k,imp.CONSOLES[k]) for k in item['choices']]+[('later','Decidir depois'),('cancel','Cancelar importação')]
+def draw(c,item,index=0,status=''):
+    s.rect(c,0,0,W,H,'bg');s.rect(c,0,0,W,77,'panel');s.brand(c,28,19,40)
+    s.text(c,'Importar jogo',320,47,28,'text',True)
+    s.text(c,'Escolha o console',38,118,25,'green',True)
+    entries=rows(item);start=max(0,min(index-4,len(entries)-8))
+    for i,(key,label) in enumerate(entries[start:start+8],start):
+        y=138+(i-start)*42;focus=i==index
+        s.rect(c,38,y,446,38,'green' if focus else 'white')
+        if focus:s.rect(c,38,y,5,38,'lime')
+        s.text(c,label,56,y+25,19,'white' if focus else 'text',focus,width=409)
+    s.rect(c,512,98,410,374,'panel')
+    s.text(c,'Arquivo identificado',532,136,22,'text',True)
+    s.text(c,Path(item['primary']).name,532,174,19,'green',True,width=368)
+    s.text(c,'Origem: '+item['source'],532,204,16,'muted',width=368)
+    s.text(c,size_text(item['size'])+' • '+str(len(item['files']))+' arquivo(s)',532,232,16,'muted')
+    s.line(c,532,248,900,248,'edge',1)
+    s.text(c,'Não foi possível determinar o console',532,282,17,'text',True,width=368)
+    s.text(c,'com segurança. Selecione uma opção.',532,308,17,'muted',width=368)
+    key=entries[index][0]
+    if key in imp.CONSOLES:
+        s.text(c,'Destino: Jogos/'+key,532,350,17,'green',True,width=368)
+        if key in ('PS1','Saturn','PS2','PS3'):s.text(c,'Verifique a BIOS / firmware do núcleo.',532,378,16,'muted',width=368)
+    else:s.text(c,'O download original será preservado.',532,350,16,'muted',width=368)
+    if status:s.text(c,status,532,430,16,'muted',width=368)
+    s.rect(c,0,508,W,52,'panel');s.text(c,'↑ ↓  Navegar',38,542,18,'muted')
+    s.text(c,'A / Enter  Confirmar',540,542,18,'green',True)
+    s.text(c,'B / Esc  Depois',790,542,18,'text')
+def export(path,item,index=0):
+    import cairo
+    im=cairo.ImageSurface(cairo.FORMAT_ARGB32,W,H);draw(cairo.Context(im),item,index);im.write_to_png(str(path))
+def run(manual=False):
+    import gi
+    gi.require_version('Gtk','3.0')
+    from gi.repository import Gtk,Gdk,GLib
+    jobs=imp.pending(manual)
+    if not jobs:return
+    item=[jobs[0]];idx=[0];busy=[False];status=['']
+    win=Gtk.Window(title='RetroLinux — Importar jogo');win.set_default_size(W,H);win.set_position(Gtk.WindowPosition.CENTER)
+    area=Gtk.DrawingArea();win.add(area)
+    def paint(w,c):
+        c.scale(w.get_allocated_width()/W,w.get_allocated_height()/H);draw(c,item[0],idx[0],status[0]);return False
+    def done(error=''):
+        busy[0]=False
+        if error:status[0]=error;area.queue_draw();return False
+        jobs=imp.pending(False)
+        if not jobs:Gtk.main_quit();return False
+        item[0]=jobs[0];idx[0]=0;status[0]='';area.queue_draw();return False
+    def act(key):
+        if busy[0]:return
+        busy[0]=True;status[0]='Aguarde…';area.queue_draw()
+        def worker():
+            try:
+                with (imp.state()/'worker.lock').open('a') as lock:
+                    fcntl.flock(lock,fcntl.LOCK_EX)
+                    imp.resolve(item[0]['id'],key if key in imp.CONSOLES else None,key=='later')
+                GLib.idle_add(done)
+            except (OSError,ValueError,KeyError) as e:GLib.idle_add(done,str(e))
+        threading.Thread(target=worker,daemon=True).start()
+    def key(w,e):
+        name=Gdk.keyval_name(e.keyval)
+        if busy[0]:return True
+        if name=='Escape':act('later')
+        elif name in ('Up','Left'):idx[0]=(idx[0]-1)%len(rows(item[0]))
+        elif name in ('Down','Right'):idx[0]=(idx[0]+1)%len(rows(item[0]))
+        elif name in ('Return','KP_Enter','space'):act(rows(item[0])[idx[0]][0])
+        area.queue_draw();return True
+    def click(w,e):
+        x=e.x*W/w.get_allocated_width();y=e.y*H/w.get_allocated_height()
+        if not busy[0] and 38<=x<484 and 138<=y<474:
+            start=max(0,min(idx[0]-4,len(rows(item[0]))-8));i=start+int((y-138)//42)
+            if i<len(rows(item[0])):idx[0]=i;act(rows(item[0])[i][0])
+        return True
+    area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK);area.connect('draw',paint);area.connect('button-press-event',click)
+    win.connect('key-press-event',key);win.connect('delete-event',lambda *_:(act('later'),True)[1])
+    win.show_all();Gtk.main()
+if __name__=='__main__':run('--manual' in sys.argv)

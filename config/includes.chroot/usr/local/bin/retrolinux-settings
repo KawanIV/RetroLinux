@@ -1,6 +1,6 @@
 #!/bin/sh
 while :; do
- set -- "Interface e personalização" "Tema da interface" "Rede e Wi-Fi" "Bluetooth" "Volume e áudio" "Resolução de tela" "Emuladores" "RetroAchievements" "Retomar jogos" "Controles e RetroArch" "Diagnóstico" "Hardware e drivers" "Biblioteca e artes" "Desempenho"
+ set -- "Interface e personalização" "Tema da interface" "Rede e Wi-Fi" "Bluetooth" "Volume e áudio" "Resolução de tela" "Emuladores" "RetroAchievements" "Retomar jogos" "Controles e RetroArch" "Diagnóstico" "Hardware e drivers" "Biblioteca e artes" "Desempenho" "Recuperação e manutenção"
  if [ -e /run/live/medium/live/filesystem.squashfs ] && command -v calamares >/dev/null; then
    set -- "$@" "Instalar RetroLinux no computador"
  fi
@@ -20,6 +20,7 @@ while :; do
  "Hardware e drivers") retrolinux-hardware ;;
  "Biblioteca e artes") retrolinux-art ;;
  "Desempenho") retrolinux-performance ;;
+ "Recuperação e manutenção") retrolinux-r12-panel recovery ;;
  "Instalar RetroLinux no computador")
    zenity --question --title="Instalação experimental" --width=540 --text="O instalador pode apagar dados do disco escolhido. Faça backup antes de continuar e confira o disco na tela de particionamento. A instalação requer Internet. Deseja abrir o instalador?" || continue
    retrolinux-install

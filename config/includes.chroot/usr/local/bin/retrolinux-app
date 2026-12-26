@@ -60,6 +60,7 @@ def make_toolbar(mode,path,leave,close_browser_windows,preview=False,webapp_titl
                 try:subprocess.Popen(["xarchiver",filename],start_new_session=True)
                 except OSError as exc:status.set_text("Falha ao abrir: "+str(exc))
         actions["archives"]=open_archive
+        actions["import"]=lambda:subprocess.Popen(["retrolinux-import","--choose"],start_new_session=True) if not preview else None
     else:
         def close_browser():
             if preview:return

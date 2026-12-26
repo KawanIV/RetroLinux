@@ -1,0 +1,139 @@
+#!/usr/bin/python3
+"""Controller-friendly native panel drawn with the same lightweight Cairo renderer as the guide."""
+import math,os,sys,subprocess,threading
+from pathlib import Path
+import retrolinux_surfaces as s
+import retrolinux_r12 as r12
+W,H=960,560
+ACTIONS={
+ 'updates':[('check','Verificar atualizações'),('install','Instalar atualização assinada'),('back','Voltar')],
+ 'recovery':[('backup','Criar backup completo'),('export','Exportar perfil ativo'),('import','Importar backup ou perfil'),('safe','Ativar / desativar modo seguro'),('recover','Recuperar atualização interrompida'),('reset','Restaurar preferências de fábrica'),('back','Voltar')],
+ 'video':[('one','Somente tela 1'),('two','Somente tela 2'),('mirror','Espelhar'),('extend','Estender'),('confirm','Manter configuração'),('back','Voltar')],
+}
+def draw(c,page,index=0,status='',data=None):
+    data=data or {}
+    s.rect(c,0,0,W,H,'bg');s.rect(c,0,0,W,80,'panel');s.brand(c,28,19,40)
+    s.text(c,'R12',202,47,18,'muted');s.text(c,{'updates':'Atualizações do sistema','video':'Configurações de vídeo','recovery':'Recuperação e manutenção'}[page],320,48,27,'text',True)
+    if page=='updates':
+        s.text(c,'RetroLinux',38,120,24,'green',True)
+        s.text(c,'Versão instalada',38,165,20,'muted');s.text(c,data.get('version','R12'),320,165,22,'text',True)
+        s.text(c,'Canal de atualização',38,205,20,'muted');s.text(c,data.get('channel','Não configurado'),320,205,20,'text')
+        s.rect(c,526,100,398,350,'panel');s.text(c,'Resultado da verificação',546,137,22,'text',True)
+        for n,line in enumerate((status or 'Nenhuma verificação realizada.').splitlines()[:10]):s.text(c,line,546,176+n*24,17,'muted',width=358)
+        for i,(_,label) in enumerate(ACTIONS[page]):
+            q=(38,262+i*62,460,54);s.rect(c,*q,'green' if index==i else 'white');s.text(c,label,54,q[1]+34,20,'white' if index==i else 'text',True)
+    elif page=='recovery':
+        for i,(_,label) in enumerate(ACTIONS[page]):
+            q=(38,100+i*54,490,48);s.rect(c,*q,'green' if index==i else 'white');s.text(c,label,54,q[1]+30,19,'white' if index==i else 'text',True,width=459)
+        s.rect(c,550,100,374,350,'panel')
+        s.text(c,'Proteção dos seus dados',568,137,21,'text',True)
+        s.text(c,'Modo seguro: '+data.get('safe','Desativado'),568,175,17,'green',True)
+        for n,line in enumerate((status or 'Os jogos e saves serão preservados.\nImportar exige um ZIP do RetroLinux.\nAlterações são confirmadas antes\nde serem aplicadas.').splitlines()[:9]):
+            s.text(c,line,568,211+n*25,17,'muted',width=337)
+    else:
+        ds=data.get('displays',[]);s.text(c,'Modo de exibição',38,119,24,'green',True)
+        for i,(_,label) in enumerate(ACTIONS[page][:4]):
+            x=38+i*223;y=143;col='green' if index==i else 'white';s.rect(c,x,y,213,158,col)
+            for j in range(2):
+                active=(i==0 and j==0) or (i==1 and j==1) or i>=2
+                mx=x+16+j*93;s.rect(c,mx,y+24,86,61,'dark' if active else 'edge')
+                s.text(c,str(1 if i==2 else j+1),mx+35,y+62,22,'white',True)
+                s.rect(c,mx+30,y+87,26,5,'muted')
+            s.text(c,label,x+10,y+136,17,'white' if index==i else 'text',True,width=198)
+        for i,d in enumerate(ds[:3]):s.text(c,f"{i+1}. {d['name']}  •  {d['current'] or 'Desativada'}"+('  •  Principal' if d['primary'] else ''),38,338+i*30,19,'text')
+        for i,(_,label) in enumerate(ACTIONS[page][4:],4):
+            q=(38+(i-4)*442,432,432,48);s.rect(c,*q,'green' if index==i else 'white');s.text(c,label,q[0]+15,463,19,'white' if index==i else 'text',True)
+        s.text(c,status,38,413,16,'muted',width=886)
+    s.rect(c,0,508,W,52,'panel');s.text(c,'← ↑ ↓ →  Navegar',32,541,18,'muted');s.text(c,'Enter / A  Selecionar',542,541,18,'text');s.text(c,'Esc / B  Voltar',788,541,18,'text')
+def export(path,page,data,status='',selected=0):
+    import cairo
+    surface=cairo.ImageSurface(cairo.FORMAT_ARGB32,W,H);draw(cairo.Context(surface),page,selected,status,data);surface.write_to_png(path)
+def run(page):
+    import gi
+    gi.require_version('Gtk','3.0')
+    from gi.repository import Gtk,Gdk,GLib
+    win=Gtk.Window(title='RetroLinux — '+page);win.set_default_size(W,H);win.set_position(Gtk.WindowPosition.CENTER)
+    area=Gtk.DrawingArea();win.add(area);index=[0];status=[''];busy=[False]
+    data={}
+    def refresh():
+        if page=='video':
+            try:data['displays']=r12.displays()
+            except Exception:status[0]='Não foi possível consultar os monitores.'
+        elif page=='recovery':data['safe']='Ativado' if (r12.p.base()/'safe-mode').exists() else 'Desativado'
+        else:
+            try:
+                import json
+                data['channel']=json.loads(Path('/etc/retrolinux/update.json').read_text()).get('channel','stable')
+            except Exception:data['channel']='Não configurado'
+        area.queue_draw()
+    def repaint(_,c):
+        c.scale(area.get_allocated_width()/W,area.get_allocated_height()/H);draw(c,page,index[0],status[0],data);return False
+    def done(msg):
+        busy[0]=False;status[0]=msg;refresh();return False
+    def activate():
+        if busy[0]:return
+        key=ACTIONS[page][index[0]][0]
+        if key=='back':Gtk.main_quit();return
+        if page=='updates' and key=='install':
+            d=Gtk.MessageDialog(transient_for=win,modal=True,buttons=Gtk.ButtonsType.OK_CANCEL,text='Instalar atualização assinada? Feche os jogos antes de continuar.')
+            ok=d.run()==Gtk.ResponseType.OK;d.destroy()
+            if not ok:return
+        archive=None
+        if page=='recovery':
+            if key=='import':
+                chooser=Gtk.FileChooserDialog(title='Selecionar backup do RetroLinux',transient_for=win,action=Gtk.FileChooserAction.OPEN)
+                chooser.add_buttons('Cancelar',Gtk.ResponseType.CANCEL,'Importar',Gtk.ResponseType.OK)
+                filt=Gtk.FileFilter();filt.set_name('Backup ZIP');filt.add_pattern('*.zip');chooser.add_filter(filt)
+                if chooser.run()==Gtk.ResponseType.OK:archive=chooser.get_filename()
+                chooser.destroy()
+                if not archive:return
+            if key in ('import','reset','safe','recover'):
+                d=Gtk.MessageDialog(transient_for=win,modal=True,buttons=Gtk.ButtonsType.OK_CANCEL,text='Confirmar '+dict(ACTIONS[page])[key]+'?')
+                d.format_secondary_text('Feche os jogos antes de continuar. As preferências do menu são aplicadas ao reiniciar a sessão.')
+                ok=d.run()==Gtk.ResponseType.OK;d.destroy()
+                if not ok:return
+        busy[0]=True;status[0]='Aguarde…';area.queue_draw()
+        def worker():
+            try:
+                if page=='updates':
+                    r=subprocess.run(['pkexec','/usr/local/libexec/retrolinux-update',key],text=True,capture_output=True,timeout=1200)
+                    msg=(r.stdout+'\n'+r.stderr).strip() or ('Concluído' if r.returncode==0 else 'Operação cancelada.')
+                elif page=='recovery':
+                    if key=='backup':msg='Backup criado:\n'+r12.backup().name
+                    elif key=='export':msg='Perfil exportado:\n'+r12.export_profile().name
+                    elif key=='import':r12.restore_archive(archive);msg='Dados importados.\nBackup anterior preservado.\nReinicie a sessão.'
+                    elif key=='reset':r12.reset_preferences();msg='Preferências restauradas.\nBackup anterior preservado.'
+                    elif key=='safe':
+                        r12.safe_mode(not (r12.p.base()/'safe-mode').exists());msg='Configuração salva.\nReinicie para aplicar.'
+                    elif key=='recover':
+                        r=subprocess.run(['pkexec','/usr/local/libexec/retrolinux-update','recover'],text=True,capture_output=True,timeout=1200)
+                        msg=(r.stdout+'\n'+r.stderr).strip() or 'Operação cancelada.'
+                    else:raise ValueError('Ação inválida.')
+                elif key=='confirm':r12.confirm_display();msg='Configuração mantida.'
+                else:
+                    ds=r12.displays();r12.apply_display(r12.layout(ds,key),ds);msg='Confirme em 15 segundos para manter.'
+            except Exception as e:msg=str(e)
+            GLib.idle_add(done,msg)
+        threading.Thread(target=worker,daemon=True).start()
+    def keys(_,e):
+        n=Gdk.keyval_name(e.keyval)
+        if n in ('Escape',):
+            if not busy[0]:Gtk.main_quit()
+        elif n in ('Up','Left'):index[0]=(index[0]-1)%len(ACTIONS[page])
+        elif n in ('Down','Right'):index[0]=(index[0]+1)%len(ACTIONS[page])
+        elif n in ('Return','KP_Enter','space'):activate()
+        area.queue_draw();return True
+    def click(_,e):
+        x=e.x*W/area.get_allocated_width();y=e.y*H/area.get_allocated_height()
+        if page=='updates' and 38<=x<498 and 262<=y<440:index[0]=min(2,int((y-262)//62));activate()
+        elif page=='recovery' and 38<=x<528 and 100<=y<472:index[0]=min(6,int((y-100)//54));activate()
+        elif page=='video':
+            if 38<=x<924 and 143<=y<301:index[0]=min(3,int((x-38)//223));activate()
+            elif 38<=x<912 and 432<=y<480:index[0]=4+int(x>=480);activate()
+        area.queue_draw();return True
+    area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK);area.connect('button-press-event',click);area.connect('draw',repaint)
+    win.connect('key-press-event',keys);win.connect('delete-event',lambda *_:busy[0]);win.connect('destroy',Gtk.main_quit)
+    refresh();win.show_all();Gtk.main()
+if __name__=='__main__':
+    if len(sys.argv)!=2 or sys.argv[1] not in ACTIONS:sys.exit(2)
+    run(sys.argv[1])

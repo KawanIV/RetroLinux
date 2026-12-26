@@ -226,6 +226,9 @@ def launch_tracked(system, game):
                 new_state=bool(state and Path(state).stat().st_mtime>=started)
                 diag.log("emuladores","resultado_estado",True,new_state=new_state,state_found=bool(state),native_found=bool(native and native.is_file()),screenshot=bool(shot))
                 profiles.update_history(pid, system, game, time.monotonic()-clock, shot, state)
+                if not Path("/run/live/medium/live/filesystem.squashfs").exists():
+                    try:subprocess.Popen([sys.executable,str(Path(__file__).with_name("retrolinux_r12.py")),"backup-once"],start_new_session=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                    except OSError:pass
             except OSError as exc:
                 diag.log("falhas","historico_gravacao",True,error=type(exc).__name__)
             if profiles.read(profiles.base() / "art-auto") == "true":

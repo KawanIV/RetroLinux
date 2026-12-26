@@ -1,0 +1,120 @@
+#!/usr/bin/python3
+"""Background remote reporting and explicit consent/configuration UI."""
+import fcntl, os, signal, subprocess, sys, threading, time
+from pathlib import Path
+import retrolinux_remote as remote
+from retrolinux_profiles import read
+STOP=False
+def stop(*_):
+    global STOP
+    STOP=True
+def service():
+    remote.base().mkdir(mode=0o700,parents=True,exist_ok=True)
+    with (remote.base()/'service.lock').open('a') as singleton:
+        try:fcntl.flock(singleton,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:return
+        delay=20
+        while not STOP:
+            c=remote.config();session=remote.read_json(remote.base()/'session.json',{})
+            if not c['enabled'] or (isinstance(session,dict) and session.get('clean') is True):return
+            try:
+                with (remote.base()/'cycle.lock').open('a') as lock:
+                    fcntl.flock(lock,fcntl.LOCK_EX)
+                    failed=remote.process()
+                delay=min(delay*2,3600) if failed else 30
+            except (OSError,ValueError,TypeError,KeyError):
+                delay=min(delay*2,3600)
+            end=time.monotonic()+delay
+            while not STOP and time.monotonic()<end:
+                if not remote.config()['enabled']:return
+                # Wakes promptly for manual requests even after an offline backoff.
+                if (remote.base()/'requests/manual').exists() and delay>30:break
+                time.sleep(min(5,max(0,end-time.monotonic())))
+def spawn():
+    subprocess.Popen([sys.executable,__file__,'--service'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+def ui():
+    import gi
+    gi.require_version('Gtk','3.0')
+    from gi.repository import Gtk,GLib
+    from retrolinux_ui import style,decorate_dialog
+    style();c=remote.config()
+    d=Gtk.Dialog(title='Diagnóstico remoto — RetroLinux');decorate_dialog(d,'Diagnóstico remoto');d.set_default_size(800,580)
+    d.add_button('Voltar',Gtk.ResponseType.CLOSE)
+    box=d.get_content_area();box.set_border_width(12);box.set_spacing(10)
+    notebook=Gtk.Notebook();box.pack_start(notebook,True,True,0)
+    general=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10);general.set_border_width(14);notebook.append_page(general,Gtk.Label(label='Envio automático'))
+    toggles={}
+    for key,label in [('enabled','Autorizar envio de relatórios técnicos'),('failure','Após falhas detectadas'),('benchmark','Após benchmarks'),('unclean','Após reinicialização sem encerramento registrado')]:
+        b=Gtk.CheckButton(label=label);b.set_active(c[key]);general.pack_start(b,False,False,0);toggles[key]=b
+    note=Gtk.Label(label='O relatório inclui modelo de CPU, RAM, IDs genéricos da GPU, métricas e eventos selecionados. Não inclui nomes de jogos, URLs, caminhos, contas, arquivos de configuração, ROMs ou saves.',xalign=0);note.set_line_wrap(True);general.pack_start(note,False,False,0)
+    queue_label=Gtk.Label(xalign=0);general.pack_start(queue_label,False,False,0)
+    history_view=Gtk.TextView();history_view.set_editable(False);history_view.set_monospace(True);sc=Gtk.ScrolledWindow();sc.set_min_content_height(120);sc.add(history_view);general.pack_start(sc,True,True,0)
+    recipient=Gtk.Label(label='Destino: '+remote.REPORT_EMAIL,xalign=0);general.pack_start(recipient,False,False,0)
+    info=Gtk.Label(label='O envio utiliza o aplicativo web do RetroLinux via HTTPS. Não é necessário configurar e-mail ou senha neste computador.',xalign=0);info.set_line_wrap(True);general.pack_start(info,False,False,0)
+    status=Gtk.Label(label='Envio desativado por padrão.',xalign=0);status.set_line_wrap(True);box.pack_start(status,False,False,0)
+    row=Gtk.Box(spacing=8);box.pack_start(row,False,False,0)
+    buttons={}
+    for key,label in [('save','Salvar'),('test','Testar conexão'),('send','Enviar agora'),('discard','Descartar fila'),('refresh','Atualizar histórico')]:
+        b=Gtk.Button(label=label);row.pack_start(b,False,False,0);buttons[key]=b
+    busy=[False]
+    def refresh(*_):
+        queue_label.set_text(f'Relatórios pendentes: {remote.queue_count()} / {remote.MAX_QUEUE}')
+        records=remote.read_json(remote.base()/'history.json',[])
+        history_view.get_buffer().set_text('\n'.join(f"{x['time']} • {x['target']} • {x['status']}" for x in reversed(records[-20:])) or 'Nenhum envio registrado.')
+    def get():
+        result=remote.defaults();result.update({k:b.get_active() for k,b in toggles.items()})
+        remote.validate(result);return result
+    def save(*_):
+        try:
+            result=get()
+            old=remote.config()
+            if result['enabled'] and (not old['enabled'] or remote.destinations(result)!=remote.destinations(old)):
+                confirm=Gtk.MessageDialog(transient_for=d,modal=True,buttons=Gtk.ButtonsType.OK_CANCEL,text='Autorizar o envio de diagnósticos ao RetroLinux?')
+                confirm.format_secondary_text('Os dados técnicos serão enviados ao serviço Google Apps Script e encaminhados para relatorios.retrolinux@gmail.com. Você pode desativar a qualquer momento.')
+                ok=confirm.run()==Gtk.ResponseType.OK;confirm.destroy()
+                if not ok:return False
+            remote.save_config(result)
+            if result['enabled']:spawn()
+            status.set_text('Preferências salvas. Envio autorizado.' if result['enabled'] else 'Envio desativado.')
+            refresh();return True
+        except (OSError,ValueError) as e:status.set_text(str(e));return False
+    def test(*_):
+        if busy[0]:return
+        try:result=get()
+        except ValueError as e:status.set_text(str(e));return
+        busy[0]=True;buttons['test'].set_sensitive(False);status.set_text('Testando acesso; nenhum relatório será enviado…')
+        def work():
+            try:remote.check_connections(result);message='Serviço de relatórios disponível.'
+            except Exception as e:message=remote.safe_error(e)
+            GLib.idle_add(done,message)
+        def done(msg):busy[0]=False;buttons['test'].set_sensitive(True);status.set_text(msg);return False
+        threading.Thread(target=work,daemon=True).start()
+    def send(*_):
+        if not save():return
+        if not remote.config()['enabled']:status.set_text('Autorize o envio primeiro.');return
+        remote.request('manual');spawn();status.set_text('Relatório solicitado; envio em segundo plano.');refresh()
+    def discard(*_):
+        confirm=Gtk.MessageDialog(transient_for=d,modal=True,buttons=Gtk.ButtonsType.OK_CANCEL,text='Descartar todos os relatórios ainda não enviados?')
+        confirm.format_secondary_text('Logs locais e relatórios já enviados serão mantidos.')
+        ok=confirm.run()==Gtk.ResponseType.OK;confirm.destroy()
+        if not ok:return
+        try:
+            remote.base().mkdir(mode=0o700,parents=True,exist_ok=True)
+            with (remote.base()/'cycle.lock').open('a') as lock:
+                fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);remote.clear_queue()
+            refresh();status.set_text('Fila descartada.')
+        except BlockingIOError:status.set_text('Envio em andamento; aguarde e tente novamente.')
+        except OSError:status.set_text('Não foi possível descartar a fila.')
+    buttons['save'].connect('clicked',save);buttons['test'].connect('clicked',test);buttons['send'].connect('clicked',send);buttons['discard'].connect('clicked',discard);buttons['refresh'].connect('clicked',refresh)
+    timer=GLib.timeout_add_seconds(5,lambda:(refresh(),True)[1])
+    refresh();d.show_all();d.run();GLib.source_remove(timer);d.destroy()
+if __name__=='__main__':
+    try:
+        if sys.argv[1:]==['--service']:
+            signal.signal(signal.SIGTERM,stop);signal.signal(signal.SIGINT,stop);service()
+        elif sys.argv[1:]==['--start']:
+            remote.session(True)
+            if remote.config()['enabled'] and not read(Path.home()/'.config/retrolinux/safe-mode'):spawn()
+        elif sys.argv[1:]==['--clean']:remote.session(False)
+        elif sys.argv[1:]==['--configure']:ui()
+    except (OSError,ValueError):sys.exit(1)

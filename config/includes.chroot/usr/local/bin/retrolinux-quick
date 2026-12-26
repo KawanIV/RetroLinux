@@ -13,6 +13,7 @@ import retrolinux_profiles as p
 import retrolinux_ui as ui
 import retrolinux_log as diag
 import retrolinux_surfaces as surface
+import retrolinux_r12 as r12
 if len(sys.argv)==3 and sys.argv[1]=="--render":
     surface.export_png(sys.argv[2],"guide",tab="profile",name=p.read(p.profile()/"name","Jogador"),avatar=surface.avatar_values(),stats=summary())
     sys.exit(0)
@@ -39,14 +40,16 @@ if screen:
     window.set_default_size(width,height)
 area=Gtk.DrawingArea();window.add(area)
 area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK|Gdk.EventMask.POINTER_MOTION_MASK)
-tab="game";current=0;opened=False;message="";modal=False
+tab="game";current=0;opened=False;message="";modal=False;modal_widgets=None;target_slot=0;associations=r12.slot_profiles()
 settings=p.settings(p.retroarch_config())
 hardcore=settings.get("cheevos_enable")=="true" and settings.get("cheevos_hardcore_mode_enable")=="true"
-name=p.read(p.profile()/"name","Jogador");avatar=surface.avatar_values();profile_stats=summary();session_seconds=0
+name=p.read(p.profile()/"name","Jogador");avatar=surface.avatar_values();profile_stats=summary();session_seconds=0;player_state=[]
+def profile_art():return [surface.avatar_values(pid) if pid else None for pid in associations]
+association_art=profile_art()
 def redraw():area.queue_draw()
 def draw(w,c):
     c.save();c.scale(w.get_allocated_width()/surface.GUIDE_SIZE[0],w.get_allocated_height()/surface.GUIDE_SIZE[1])
-    surface.draw_guide(c,tab,current,hardcore,name,avatar,message,profile_stats,session_seconds);c.restore();return False
+    surface.draw_guide(c,tab,current,hardcore,name,avatar,message,profile_stats,session_seconds,player_state);c.restore();return False
 area.connect("draw",draw)
 def close():
     global opened
@@ -70,22 +73,58 @@ def command(cmd):
     else:
         notice("Comando enviado ao emulador." if send(cmd) else "Comando indisponível.")
 def switch():
-    global modal
+    global modal,modal_widgets
+    if modal:return
     modal=True
-    d=Gtk.Dialog(title="Trocar jogador após sair",transient_for=window,modal=True)
-    d.add_buttons("Cancelar",Gtk.ResponseType.CANCEL,"Sair e trocar",Gtk.ResponseType.OK)
-    c=Gtk.ComboBoxText();c.append("default",p.read(p.profile("default")/"name","Jogador"))
+    d=Gtk.Dialog(title=f"Selecionar perfil • P{target_slot+1}",transient_for=window,modal=True)
+    d.set_decorated(False);d.set_default_size(*surface.PICKER_SIZE)
+    entries=[("default",p.read(p.profile("default")/"name","Jogador"),surface.avatar_values("default"))]
     for x in sorted((p.base()/"profiles").glob("*")):
-        if x.name!="default" and p.valid(x.name) and (x/"name").is_file():c.append(x.name,p.read(x/"name"))
-    c.set_active_id(p.active());d.get_content_area().add(c);d.show_all()
-    if d.run()==Gtk.ResponseType.OK and c.get_active_id() and not preview:
-        p.atomic(request,c.get_active_id()+"\n");d.destroy();modal=False;quit_game();return
-    d.destroy();modal=False
+        if x.name!="default" and p.valid(x.name) and (x/"name").is_file():entries.append((x.name,p.read(x/"name"),surface.avatar_values(x.name)))
+    selected=[next((i for i,e in enumerate(entries) if e[0]==associations[target_slot]),0)]
+    picker=Gtk.DrawingArea();d.get_content_area().add(picker)
+    def paint(w,c):
+        c.scale(w.get_allocated_width()/surface.PICKER_SIZE[0],w.get_allocated_height()/surface.PICKER_SIZE[1])
+        surface.draw_profile_picker(c,target_slot,entries,selected[0]);return False
+    def move_picker(delta):selected[0]=(selected[0]+delta)%len(entries);picker.queue_draw()
+    def key(w,e):
+        if e.keyval in (Gdk.KEY_Up,Gdk.KEY_Down):move_picker(-1 if e.keyval==Gdk.KEY_Up else 1)
+        elif e.keyval in (Gdk.KEY_Return,Gdk.KEY_KP_Enter):d.response(Gtk.ResponseType.OK)
+        elif e.keyval==Gdk.KEY_Escape:d.response(Gtk.ResponseType.CANCEL)
+        else:return False
+        return True
+    def click(w,e):
+        y=e.y*surface.PICKER_SIZE[1]/w.get_allocated_height()
+        if 77<=y<301:
+            start=max(0,min(selected[0]-2,len(entries)-4));i=start+int((y-77)//56)
+            if i<len(entries):selected[0]=i;d.response(Gtk.ResponseType.OK)
+        elif y>=335:d.response(Gtk.ResponseType.CANCEL)
+        return True
+    picker.add_events(Gdk.EventMask.BUTTON_PRESS_MASK);picker.connect("button-press-event",click);picker.connect("draw",paint);d.connect("key-press-event",key)
+    modal_widgets=(d,move_picker)
+    def response(dialog,code):
+        global modal,modal_widgets,associations,association_art
+        pid=entries[selected[0]][0]
+        dialog.destroy();modal=False;modal_widgets=None
+        if code==Gtk.ResponseType.OK and not preview:
+            try:
+                if target_slot==0:p.atomic(request,pid+"\n");notice("Perfil P1 será aplicado ao sair.")
+                else:
+                    r12.assign_profile(target_slot,pid);associations=r12.slot_profiles();association_art=profile_art();notice(f"P{target_slot+1}: perfil associado.")
+            except (OSError,ValueError) as e:notice(str(e));return
+            close()
+    d.connect("response",response);d.show_all()
 def achievements():
-    global modal
+    global modal,modal_widgets
+    if modal:return
     modal=True
     d=Gtk.MessageDialog(transient_for=window,modal=True,message_type=Gtk.MessageType.INFO,buttons=Gtk.ButtonsType.OK,text="Conquistas do jogo")
-    d.format_secondary_text("A lista detalhada permanece no menu do RetroArch nesta versão. Consulte a conta no menu principal.");d.run();d.destroy();modal=False
+    d.format_secondary_text("A lista detalhada permanece no menu do RetroArch nesta versão. Consulte a conta no menu principal.")
+    modal_widgets=(d,None)
+    def response(dialog,_):
+        global modal,modal_widgets
+        dialog.destroy();modal=False;modal_widgets=None
+    d.connect("response",response);d.show_all()
 def notice(value):
     global message
     message=value;redraw()
@@ -107,12 +146,17 @@ def activate(key=None):
     key=key or surface.rows(tab)[current][0]
     if key.startswith("tab:"):switch_tab(key.split(":")[1])
     elif enabled(key) and key in handlers:handlers[key]()
-def toggle():
-    global opened,current,tab,message,session_seconds
-    if opened:close();return
+def toggle(profile=False,slot=0):
+    global opened,current,tab,message,session_seconds,target_slot
+    target_slot=slot
+    if opened:
+        if profile:switch_tab("profile");switch()
+        else:close()
+        return
     if not send("PAUSE_TOGGLE"):return
-    session_seconds=max(0,int(time.monotonic()-session_start));opened=True;tab="game";current=0;message="";window.show_all();window.present();redraw()
+    session_seconds=max(0,int(time.monotonic()-session_start));opened=True;tab="profile" if profile else "game";current=0;message="";window.show_all();window.present();redraw()
     diag.log("emuladores","menu_rapido_aberto")
+    if profile:switch()
 def hit_event(w,e):
     return surface.hit(surface.guide_rects(tab),e.x*surface.GUIDE_SIZE[0]/w.get_allocated_width(),e.y*surface.GUIDE_SIZE[1]/w.get_allocated_height())
 def hover(w,e):
@@ -161,10 +205,11 @@ sdl.SDL_GameControllerGetJoystick.argtypes=[C.c_void_p];sdl.SDL_GameControllerGe
 sdl.SDL_JoystickInstanceID.argtypes=[C.c_void_p];sdl.SDL_JoystickInstanceID.restype=C.c_int
 for f in ("SDL_JoystickNumButtons","SDL_JoystickNumAxes","SDL_JoystickNumHats","SDL_JoystickClose"):
     getattr(sdl,f).argtypes=[C.c_void_p]
-pads={}
+sdl.SDL_JoystickCurrentPowerLevel.argtypes=[C.c_void_p];sdl.SDL_JoystickCurrentPowerLevel.restype=C.c_int
+pads={};pad_slots={}
 def refresh_pads():
     for ident,c in list(pads.items()):
-        if not sdl.SDL_GameControllerGetAttached(c):sdl.SDL_GameControllerClose(c);del pads[ident]
+        if not sdl.SDL_GameControllerGetAttached(c):sdl.SDL_GameControllerClose(c);del pads[ident];pad_slots.pop(ident,None)
     for i in range(sdl.SDL_NumJoysticks()):
         if not sdl.SDL_IsGameController(i):
             j=sdl.SDL_JoystickOpen(i)
@@ -183,7 +228,10 @@ def refresh_pads():
             if c:
                 ident=sdl.SDL_JoystickInstanceID(sdl.SDL_GameControllerGetJoystick(c))
                 if ident in pads:sdl.SDL_GameControllerClose(c)
-                else:pads[ident]=c;diag.log("emuladores","menu_rapido_controle",device_id=ident)
+                else:
+                    free=next((i for i in range(4) if i not in pad_slots.values()),None)
+                    if free is None:sdl.SDL_GameControllerClose(c);continue
+                    pads[ident]=c;pad_slots[ident]=free;diag.log("emuladores","menu_rapido_controle",device_id=ident)
     return True
 sdl_ok=sdl.SDL_Init(0x2000)==0
 if sdl_ok:
@@ -191,7 +239,7 @@ if sdl_ok:
 diag.log("emuladores","menu_rapido_pronto",True,controllers=len(pads),keyboard=bool(key))
 previous=set()
 def poll():
-    global oldkey,previous
+    global oldkey,previous,player_state
     try:os.kill(pid,0)
     except OSError:Gtk.main_quit();return False
     if display and key:
@@ -200,14 +248,27 @@ def poll():
         oldkey=down
     sdl.SDL_GameControllerUpdate()
     state=set()
+    if opened:
+        ps=[None]*4
+        for ident,c in pads.items():
+            i=pad_slots[ident];pid=associations[i]
+            ps[i]={"avatar":association_art[i],"power":sdl.SDL_JoystickCurrentPowerLevel(sdl.SDL_GameControllerGetJoystick(c))}
+        if ps!=player_state:player_state=ps;redraw()
     for i,c in pads.items():
         pressed={b for b in (0,1,4,6,11,12,13,14) if sdl.SDL_GameControllerGetButton(c,b)}
         if 4 in pressed and 6 in pressed:state.add((i,99))
         for b in (0,1,11,12,13,14):
             if b in pressed:state.add((i,b))
-    for _,b in state-previous:
-        if modal:continue
-        if b==99:toggle()
+    for ident,b in state-previous:
+        if modal:
+            if modal_widgets and pad_slots.get(ident)==target_slot:
+                d,c=modal_widgets
+                if b==0:d.response(Gtk.ResponseType.OK)
+                elif b==1:d.response(Gtk.ResponseType.CANCEL)
+                elif c is not None and b in (11,12):
+                    c(-1 if b==11 else 1)
+            continue
+        if b==99:toggle(True,pad_slots.get(ident,0))
         elif opened:
             if b==0:activate()
             elif b==1:close()

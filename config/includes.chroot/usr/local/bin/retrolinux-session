@@ -2,6 +2,7 @@
 set -eu
 if [ "$(id -u)" -eq 0 ]; then exit 1; fi
 base="$HOME/RetroLinux"
+if [ -f "$HOME/.config/retrolinux/safe-mode" ]; then RETROLINUX_FORCE_CLASSIC=1; export RETROLINUX_FORCE_CLASSIC; fi
 umask 077
 mkdir -p "$HOME/.local/state/retrolinux" || true
 if [ -f "$HOME/.local/state/retrolinux/session.log" ]; then
@@ -32,6 +33,14 @@ if [ -n "${DISPLAY:-}" ] && [ "${RETROLINUX_FORCE_CLASSIC:-}" = "" ] && [ "$(cat
 fi
 mkdir -p "$base/Jogos/NES" "$base/Jogos/MegaDrive" "$base/Jogos/SNES" "$base/Jogos/PS1" "$base/Jogos/MasterSystem" "$base/Jogos/N64" "$base/Jogos/Saturn" "$base/Jogos/PS2" "$base/Jogos/PS3" "$base/Jogos/Xbox360" "$base/BIOS" "$base/Saves" "$base/States" "$base/Downloads" "$HOME/.config/retroarch" "$HOME/.config"
 for console in NES MegaDrive SNES PS1 MasterSystem N64 Saturn PS2 PS3 Xbox360; do mkdir -p "$base/Capas/$console" "$base/Artes/$console" "$base/Titulos/$console" || true; done
+# Only a deliberately-built private test ISO contains this folder.
+if [ -d /usr/share/retrolinux-private-test-roms ]; then
+  for system in NES N64; do
+    for file in /usr/share/retrolinux-private-test-roms/"$system"/*; do
+      [ -f "$file" ] && cp -n -- "$file" "$base/Jogos/$system/" || true
+    done
+  done
+fi
 # Firefox respeita a pasta de Downloads da sessão.
 if [ ! -e "$HOME/.config/user-dirs.dirs" ]; then
   printf 'XDG_DOWNLOAD_DIR="$HOME/RetroLinux/Downloads"\n' > "$HOME/.config/user-dirs.dirs" || true
@@ -77,6 +86,9 @@ chmod 700 "$HOME/.config/retroarch"
 chmod 600 "$cfg"
 printf 'Iniciando gerenciador de janelas (DISPLAY=%s).\n' "${DISPLAY:-ausente}"
 # Optional desktop helpers must never block the menu.
+if command -v xinput >/dev/null; then
+  (timeout 4s sh -c 'xinput --list --name-only | while IFS= read -r n; do case "$(printf "%s" "$n" | tr "[:upper:]" "[:lower:]")" in *touchpad*|*synaptics*|*elan*|*alps*) xinput enable "$n" 2>/dev/null || true;; esac; done') &
+fi
 (timeout 3s xset s off -dpms || true) &
 # Propagate X11 activation environment without waiting for services.
 if command -v dbus-update-activation-environment >/dev/null; then
@@ -101,5 +113,8 @@ lxpolkit &
 # No SDL renderer environment variables are passed to games or other children.
 /usr/local/bin/retrolinux-supervisor /usr/local/bin/retrolinux-menu &
 supervisor=$!
-trap 'kill "$supervisor" "$wm" 2>/dev/null || true; cleanup_loading' EXIT HUP INT TERM
+/usr/local/bin/retrolinux-remote --start >/dev/null 2>&1 || true
+importer=""
+if [ "${RETROLINUX_FORCE_CLASSIC:-}" = "" ]; then nice -n 10 /usr/local/bin/retrolinux-import --watch & importer=$!; fi
+trap 'kill "$supervisor" "$wm" 2>/dev/null || true; if [ -n "$importer" ]; then kill "$importer" 2>/dev/null || true; fi; /usr/local/bin/retrolinux-remote --clean >/dev/null 2>&1 || true; cleanup_loading' EXIT HUP INT TERM
 wait "$supervisor"

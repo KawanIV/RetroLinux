@@ -119,6 +119,13 @@ def main():
         def finish(_):
             name=downloads.pop(d,None)
             if name:history.append((name,"Concluído"));status.set_text("Download concluído");download_status.set_text(name+" — concluído");progress.set_fraction(1);progress.set_text("100%")
+            if name:
+                try:
+                    import retrolinux_profiles as p
+                    file=Gio.File.new_for_uri(d.get_destination()).get_path()
+                    if file and Path(file).parent.resolve()!=(Path.home()/"RetroLinux/Downloads").resolve() and p.read(p.base()/"auto-import","true")=="true":
+                        subprocess.Popen(["retrolinux-import","--prepare",file],start_new_session=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                except (OSError,ValueError,TypeError):pass
         def failed(_,err):
             name=downloads.pop(d,None)
             if name:history.append((name,"Interrompido"));status.set_text("Download interrompido");download_status.set_text(name+" — interrompido");progress.set_fraction(0);progress.set_text("Falhou")
