@@ -115,13 +115,13 @@ def draw_player_status(c,players):
                 ellipse(c,x,y-5,5,5,"muted")
                 ellipse(c,x,y+6,9,6,"muted")
             c.set_source_rgb(*rgb("green"));c.set_line_width(4)
-            angle=(-math.pi,-math.pi/2,math.pi/2,0)[i]
+            angle=-math.pi/2+i*math.pi/2
             c.arc(x,y,19,angle+.2,angle+1.36);c.stroke()
         text(c,"P"+str(i+1),x-8,65,12,"green" if item else "muted",True)
         if item and item.get("power", -1) in (0,1,2,3,4,5):
             bars={0:0,1:1,2:2,3:3,4:3,5:3}[item["power"]]
             for j in range(3):rect(c,x-7+j*5,50,4,4,"green" if j<bars else "edge")
-def draw_guide(c,tab="game",selected=0,hardcore=False,name="Jogador",avatar=None,message="",stats=None,session_seconds=None,players=None,clock_text=None):
+def draw_guide(c,tab="game",selected=0,hardcore=False,name="Jogador",avatar=None,message="",stats=None,session_seconds=None,players=None,clock_text=None,player=0):
     stats=stats or {}
     W,H=GUIDE_SIZE
     rect(c,0,0,W,H,"bg");rect(c,0,0,W,77,"panel");brand(c,20,20,37)
@@ -135,7 +135,7 @@ def draw_guide(c,tab="game",selected=0,hardcore=False,name="Jogador",avatar=None
         text(c,label,33,y+28,19,"white" if tab==key else "text",True)
     draw_avatar(c,avatar if avatar is not None else 0,27,215,156,156)
     text(c,name,29,395,18,"text",True,158)
-    text(c,"Perfil ativo",29,417,15,"muted",False,158)
+    text(c,f"Perfil • P{player+1}",29,417,15,"muted",False,158)
     if stats:text(c,duration(stats.get("seconds",0))+" jogados",29,441,15,"muted",False,158)
     for i,(key,label,glyph) in enumerate(rows(tab)):
         y=99+i*43;disabled=hardcore and key in ("save","load");focus=i==selected and not disabled
@@ -152,7 +152,7 @@ def draw_guide(c,tab="game",selected=0,hardcore=False,name="Jogador",avatar=None
         ra=stats.get("ra")
         text(c,"Conquistas RA",222,400,14,"muted",False,145);text(c,str(ra["achievements"])+" • "+str(ra["hardcore"])+" HC / "+str(ra["softcore"])+" SC" if ra else "Não sincronizado",370,400,15,"text",False,360)
         if session_seconds is not None:text(c,"Sessão atual: "+duration(session_seconds),222,426,14,"green",True,500)
-        text(c,"A troca de perfil acontece após sair do jogo.",222,448,14,"muted",False,510)
+        text(c,"P1: troca aplicada ao sair." if player==0 else "A associação deste jogador é imediata.",222,448,14,"muted",False,510)
     if message:text(c,message,218,461,14,"muted",False,520)
     rect(c,0,H-48,W,48,"panel")
     ellipse(c,32,H-24,12,12,"green");text(c,"A",27,H-19,15,"white",True)

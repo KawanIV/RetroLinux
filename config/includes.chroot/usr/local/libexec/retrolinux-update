@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Opt-in updater: root-owned repository configuration and OpenPGP trust root.
 Never accept a URL, package path or key from a regular user."""
-import hashlib,json,os,re,shutil,subprocess,sys,tempfile
+import hashlib,json,os,re,shutil,subprocess,sys,tempfile,datetime
 from pathlib import Path
 BASE=Path('/var/lib/retrolinux/update')
 CFG=Path('/etc/retrolinux/update.json')
@@ -51,6 +51,34 @@ def durable_json(path,value):
     try:os.fsync(fd)
     finally:os.close(fd)
 
+def history(event,version="",components=()):
+    f=BASE/'history.json'
+    try:rows=json.loads(f.read_text())
+    except (OSError,ValueError):rows=[]
+    if not isinstance(rows,list):rows=[]
+    rows.append({'date':datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),'event':event,'version':version,'components':list(components)})
+    durable_json(f,rows[-50:]);f.chmod(0o644)
+
+def preflight(packages):
+    # APT dry-run only: never download or remove a dependency as part of
+    # the signed component transaction. Reject broken dependency state.
+    result=run('apt-get','-s','--no-download','--no-remove','install',*packages,timeout=90)
+    allowed={'retrolinux-'+n for n in NAMES}
+    for line in result.splitlines():
+        if line.startswith(('Inst ','Remv ','Purg ')):
+            operation,name,*_=line.split()
+            if operation!='Inst' or name.split(':')[0] not in allowed:raise ValueError('A atualização requer alterações externas ao RetroLinux.')
+    return result
+
+def validate_installed(todo,version):
+    for x in todo:
+        name=x['package']
+        status=run('dpkg-query','-W','-f=${Status} ${Version}',name).strip()
+        if status!='install ok installed '+version:raise ValueError('Instalação incompleta: '+name)
+        marker=MARK/x['name']
+        if not marker.is_file() or marker.read_text().strip()!=x['content']:raise ValueError('Integridade inválida: '+name)
+        if run('dpkg','-V',name,timeout=120).strip():raise ValueError('Arquivos alterados: '+name)
+
 def checkpoint(todo):
     target=BASE/'recovery';pending=BASE/'pending.json'
     if pending.exists():raise ValueError('Atualização interrompida: execute Recuperar atualização.')
@@ -81,21 +109,26 @@ def recover():
         if x['package'] not in {'retrolinux-'+n for n in NAMES} or Path(x['file']).name!=x['file']:raise ValueError('Checkpoint inválido.')
         f=target/x['file']
         if not f.is_file() or digest(f)!=x['sha256']:raise ValueError('Checkpoint corrompido.')
-        if run('dpkg-deb','-f',str(f),'Package').strip()!=x['package']:raise ValueError('Checkpoint incompatível.')
+        if run('dpkg-deb','-f',str(f),'Package').strip()!=x['package'] or run('dpkg-deb','-f',str(f),'Version').strip()!=x['version'] or run('dpkg-deb','-f',str(f),'Architecture').strip()!='amd64':raise ValueError('Checkpoint incompatível.')
         files.append(str(f))
     if not files:raise ValueError('Checkpoint vazio.')
     subprocess.run(['dpkg','-i',*files],check=True,timeout=900)
+    for x in records:
+        if run('dpkg-query','-W','-f=${Status} ${Version}',x['package']).strip()!='install ok installed '+x['version']:raise ValueError('Recuperação incompleta.')
     pending.unlink()
+    history('restored',components=[x['package'] for x in records])
     print('Componentes anteriores restaurados. Reinicie o sistema.',flush=True)
 
 def main():
-    if os.geteuid()!=0 or len(sys.argv)!=2 or sys.argv[1] not in ('check','install','recover'):raise ValueError('Operação inválida.')
+    if os.geteuid()!=0 or len(sys.argv)!=2 or sys.argv[1] not in ('check','install','recover','history'):raise ValueError('Operação inválida.')
     if Path('/run/live/medium/live/filesystem.squashfs').exists():raise ValueError('Instale o RetroLinux antes de atualizar.')
     BASE.mkdir(mode=0o700,parents=True,exist_ok=True)
     import fcntl
     with (BASE/'lock').open('w') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if sys.argv[1]=='recover':recover();return
+        if sys.argv[1]=='history':
+            f=BASE/'history.json';print(f.read_text() if f.is_file() else '[]');return
         if (BASE/'pending.json').exists():raise ValueError('Atualização interrompida. Abra Recuperação do sistema.')
         base=config()
         with tempfile.TemporaryDirectory(dir=BASE) as t:
@@ -113,9 +146,22 @@ def main():
                     if run('dpkg-deb','-f',str(dst),field).strip()!=expected:raise ValueError('Pacote incompatível.')
                 packages.append(str(dst))
             # Only validated, signed local packages; no shell evaluation.
+            preflight(packages)
             checkpoint(todo)
-            subprocess.run(['dpkg','-i',*packages],check=True,timeout=900)
+            names=[x['package'] for x in todo]
+            history('started',m['version'],names)
+            try:
+                subprocess.run(['dpkg','-i',*packages],check=True,timeout=900)
+                validate_installed(todo,m['version'])
+            except (OSError,ValueError,subprocess.SubprocessError):
+                history('failed',m['version'],names)
+                try:recover()
+                except Exception:
+                    history('recovery_pending',m['version'],names)
+                    raise ValueError('Falha; recuperação manual necessária. O checkpoint foi preservado.')
+                raise ValueError('Falha na atualização. Versão anterior restaurada.')
             (BASE/'pending.json').unlink()
+            history('installed',m['version'],names)
             print('Atualização concluída; reinicie a sessão.',flush=True)
 if __name__=='__main__':
     try:main()

@@ -31,7 +31,7 @@ def send(cmd):
 # Commands are accepted only from this helper. No UDP listener is enabled.
 window=Gtk.Window(title="Menu rápido — RetroLinux")
 window.set_default_size(*surface.GUIDE_SIZE);window.set_position(Gtk.WindowPosition.CENTER_ALWAYS)
-window.set_keep_above(True);window.set_decorated(False)
+window.set_keep_above(True);window.set_decorated(False);window.set_type_hint(Gdk.WindowTypeHint.DIALOG);window.set_skip_taskbar_hint(True);window.set_skip_pager_hint(True)
 # Same renderer as --render; scale to the available screen without clipping.
 screen=Gdk.Screen.get_default()
 if screen:
@@ -39,99 +39,153 @@ if screen:
     height=min(surface.GUIDE_SIZE[1],max(240,screen.get_height()-24))
     window.set_default_size(width,height)
 area=Gtk.DrawingArea();window.add(area)
+# Prevent GTK from flashing an unpainted white surface during mapping.
+window.set_app_paintable(True);window.set_double_buffered(True)
 area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK|Gdk.EventMask.POINTER_MOTION_MASK)
-tab="game";current=0;opened=False;message="";modal=False;modal_widgets=None;target_slot=0;associations=r12.slot_profiles()
+tab="game";current=0;opened=False;message="";modal=False;modal_widgets=None;target_slot=0;picker_entries=[];picker_index=0;animation_at=0;animation_source=0;guide_motion="";closing=False;modal_kind="";associations=r12.slot_profiles()
 settings=p.settings(p.retroarch_config())
 hardcore=settings.get("cheevos_enable")=="true" and settings.get("cheevos_hardcore_mode_enable")=="true"
 name=p.read(p.profile()/"name","Jogador");avatar=surface.avatar_values();profile_stats=summary();session_seconds=0;player_state=[];clock_text=""
 def profile_art():return [surface.avatar_values(pid) if pid else None for pid in associations]
 association_art=profile_art()
 def redraw():area.queue_draw()
+def refresh_profile():
+    global associations,association_art,name,avatar,profile_stats
+    associations=r12.slot_profiles();association_art=profile_art()
+    selected=associations[target_slot]
+    if selected:
+        name=p.read(p.profile(selected)/"name","Jogador");avatar=surface.avatar_values(selected);profile_stats=summary(selected)
+    else:
+        name=f"Player {target_slot+1}";avatar=0;profile_stats={}
+def animate(kind=""):
+    global animation_at,animation_source,guide_motion
+    animation_at=time.monotonic();guide_motion=kind
+    if not animation_source:
+        def step():
+            global animation_source
+            redraw()
+            if time.monotonic()-animation_at>=.18:animation_source=0;return False
+            return True
+        animation_source=GLib.timeout_add(16,step)
+    redraw()
 def draw(w,c):
     c.save();c.scale(w.get_allocated_width()/surface.GUIDE_SIZE[0],w.get_allocated_height()/surface.GUIDE_SIZE[1])
-    surface.draw_guide(c,tab,current,hardcore,name,avatar,message,profile_stats,session_seconds,player_state,clock_text or time.strftime("%H:%M"));c.restore();return False
+    if guide_motion:
+        t=min(1.,max(0.,(time.monotonic()-animation_at)/.18));e=1-(1-t)**3
+        W,H=surface.GUIDE_SIZE
+        surface.rect(c,0,0,W,H,"text")
+        c.save()
+        if guide_motion=="open":c.translate(0,48*(1-e))
+        elif guide_motion=="close":c.translate(0,48*e)
+        elif guide_motion=="player":c.translate(48*(1-e),0)
+    surface.draw_guide(c,tab,current,hardcore,name,avatar,message,profile_stats,session_seconds,player_state,clock_text or time.strftime("%H:%M"),player=target_slot)
+    if guide_motion:c.restore()
+    if modal:
+        W,H=surface.GUIDE_SIZE
+        c.set_source_rgba(.08,.12,.10,.70);c.rectangle(0,0,W,H);c.fill()
+        t=min(1.,max(0.,(time.monotonic()-animation_at)/.18));e=1-(1-t)**3
+        pw,ph=surface.PICKER_SIZE
+        c.translate((W-pw)/2,(H-ph)/2+int((1-e)*36))
+        if modal_kind=="profile":surface.draw_profile_picker(c,target_slot,picker_entries,picker_index)
+        elif modal_kind=="exit":
+            surface.rect(c,0,0,pw,ph,"bg")
+            surface.text(c,"Sair do jogo?",24,60,28,"text",True)
+            surface.text(c,"A sessão será encerrada. Confirme para continuar.",24,118,19,"muted",width=pw-48)
+            for i,label in enumerate(("Cancelar","Sair do jogo")):
+                q=(24+i*286,200,272,66);surface.rect(c,*q,"green" if i==picker_index else "panel")
+                surface.text(c,label,q[0]+20,q[1]+40,20,"white" if i==picker_index else "text",True)
+            surface.text(c,"A • Confirmar    B • Voltar",24,ph-24,16,"muted")
+        else:
+            surface.rect(c,0,0,pw,ph,"bg")
+            surface.text(c,"Conquistas do jogo",24,44,24,"text",True)
+            surface.text(c,"Consulte as conquistas no menu do RetroArch.",24,104,17,"muted",width=pw-48)
+            surface.text(c,"A / B • Voltar",24,ph-20,17,"green",True)
+    c.restore();return False
 area.connect("draw",draw)
 def close():
-    global opened
+    global opened,modal,modal_kind,closing
+    modal=False;modal_kind=""
     if preview:Gtk.main_quit();return True
-    if opened:
-        if send("PAUSE_TOGGLE"):window.hide();opened=False;return True
-        notice("Não foi possível retomar o jogo.");return False
+    if opened and not closing:
+        closing=True;animate("close")
+        def finish():
+            global opened,closing
+            if not closing:return False
+            closing=False
+            if send("PAUSE_TOGGLE"):window.hide();opened=False
+            else:notice("Não foi possível retomar o jogo.")
+            return False
+        GLib.timeout_add(180,finish)
     return True
+def ask_quit():
+    global modal,modal_kind,picker_index
+    modal=True;modal_kind="exit";picker_index=0;animate()
 def quit_game():
     global opened
     if preview:Gtk.main_quit();return
     if send("QUIT"):
-        opened=False;window.hide();Gtk.main_quit()
+        opened=False;window.hide()
+        # Some cores require a second QUIT when double-press is enabled.
+        # Only repeat after explicit confirmation, not on ordinary Escape.
+        def finish_quit():
+            try:os.kill(pid,0);send("QUIT")
+            except OSError:Gtk.main_quit()
+            return False
+        def verify_quit():
+            global opened
+            try:os.kill(pid,0)
+            except OSError:Gtk.main_quit();return False
+            # Still alive: don't strand a paused game behind a hidden window.
+            opened=True;window.show_all();window.present();notice("O emulador não confirmou o encerramento. Tente novamente ou retome o jogo.")
+            return False
+        GLib.timeout_add(120,finish_quit);GLib.timeout_add(1800,verify_quit)
     else:
         if request:request.unlink(missing_ok=True)
         notice("Não foi possível encerrar o jogo.")
 def command(cmd):
     # Resume before screenshot so the RetroArch framebuffer is unobstructed.
     if cmd=="SCREENSHOT":
-        if close():GLib.timeout_add(180,lambda:(send(cmd),False)[1])
+        if close():GLib.timeout_add(380,lambda:(send(cmd),False)[1])
     else:
         notice("Comando enviado ao emulador." if send(cmd) else "Comando indisponível.")
 def switch():
-    global modal,modal_widgets
-    if modal:return
-    modal=True
-    d=Gtk.Dialog(title=f"Selecionar perfil • P{target_slot+1}",transient_for=window,modal=True)
-    d.set_decorated(False);d.set_default_size(*surface.PICKER_SIZE)
-    entries=[("default",p.read(p.profile("default")/"name","Jogador"),surface.avatar_values("default"))]
+    global modal,modal_kind,picker_entries,picker_index
+    modal=True;modal_kind="profile"
+    picker_entries=[("default",p.read(p.profile("default")/"name","Jogador"),surface.avatar_values("default"))]
     for x in sorted((p.base()/"profiles").glob("*")):
-        if x.name!="default" and p.valid(x.name) and (x/"name").is_file():entries.append((x.name,p.read(x/"name"),surface.avatar_values(x.name)))
-    selected=[next((i for i,e in enumerate(entries) if e[0]==associations[target_slot]),0)]
-    picker=Gtk.DrawingArea();d.get_content_area().add(picker)
-    def paint(w,c):
-        c.scale(w.get_allocated_width()/surface.PICKER_SIZE[0],w.get_allocated_height()/surface.PICKER_SIZE[1])
-        surface.draw_profile_picker(c,target_slot,entries,selected[0]);return False
-    def move_picker(delta):selected[0]=(selected[0]+delta)%len(entries);picker.queue_draw()
-    def key(w,e):
-        if e.keyval in (Gdk.KEY_Up,Gdk.KEY_Down):move_picker(-1 if e.keyval==Gdk.KEY_Up else 1)
-        elif e.keyval in (Gdk.KEY_Return,Gdk.KEY_KP_Enter):d.response(Gtk.ResponseType.OK)
-        elif e.keyval==Gdk.KEY_Escape:d.response(Gtk.ResponseType.CANCEL)
-        else:return False
-        return True
-    def click(w,e):
-        y=e.y*surface.PICKER_SIZE[1]/w.get_allocated_height()
-        if 77<=y<301:
-            start=max(0,min(selected[0]-2,len(entries)-4));i=start+int((y-77)//56)
-            if i<len(entries):selected[0]=i;d.response(Gtk.ResponseType.OK)
-        elif y>=335:d.response(Gtk.ResponseType.CANCEL)
-        return True
-    picker.add_events(Gdk.EventMask.BUTTON_PRESS_MASK);picker.connect("button-press-event",click);picker.connect("draw",paint);d.connect("key-press-event",key)
-    modal_widgets=(d,move_picker)
-    def response(dialog,code):
-        global modal,modal_widgets,associations,association_art
-        pid=entries[selected[0]][0]
-        dialog.destroy();modal=False;modal_widgets=None
-        if code==Gtk.ResponseType.OK and not preview:
-            try:
-                if target_slot==0:p.atomic(request,pid+"\n");notice("Perfil P1 será aplicado ao sair.")
-                else:
-                    r12.assign_profile(target_slot,pid);associations=r12.slot_profiles();association_art=profile_art();notice(f"P{target_slot+1}: perfil associado.")
-            except (OSError,ValueError) as e:notice(str(e));return
-            close()
-    d.connect("response",response);d.show_all()
+        if x.name!="default" and p.valid(x.name) and (x/"name").is_file():picker_entries.append((x.name,p.read(x/"name"),surface.avatar_values(x.name)))
+    picker_index=next((i for i,e in enumerate(picker_entries) if e[0]==associations[target_slot]),0)
+    animate()
+def move_picker(delta):
+    global picker_index
+    if modal_kind=="exit":picker_index=1-picker_index;redraw()
+    elif picker_entries:picker_index=(picker_index+delta)%len(picker_entries);redraw()
+def dismiss_picker():
+    global modal,modal_kind
+    modal=False;modal_kind="";animate()
+def confirm_picker():
+    if modal_kind=="exit":
+        confirm=picker_index==1;dismiss_picker()
+        if confirm:quit_game()
+        return
+    if modal_kind!="profile":dismiss_picker();return
+    selected=picker_entries[picker_index][0]
+    dismiss_picker()
+    if preview:return
+    try:
+        if target_slot==0:p.atomic(request,selected+"\n");notice("Perfil P1 será aplicado ao sair.")
+        else:r12.assign_profile(target_slot,selected);refresh_profile();notice(f"P{target_slot+1}: perfil associado.")
+    except (OSError,ValueError) as e:notice(str(e))
 def achievements():
-    global modal,modal_widgets
-    if modal:return
-    modal=True
-    d=Gtk.MessageDialog(transient_for=window,modal=True,message_type=Gtk.MessageType.INFO,buttons=Gtk.ButtonsType.OK,text="Conquistas do jogo")
-    d.format_secondary_text("A lista detalhada permanece no menu do RetroArch nesta versão. Consulte a conta no menu principal.")
-    modal_widgets=(d,None)
-    def response(dialog,_):
-        global modal,modal_widgets
-        dialog.destroy();modal=False;modal_widgets=None
-    d.connect("response",response);d.show_all()
+    global modal,modal_kind
+    modal=True;modal_kind="achievements";animate()
 def notice(value):
     global message
     message=value;redraw()
 def enabled(key):return not (hardcore and key in ("save","load"))
 handlers={"continue":close,"save":lambda:command("SAVE_STATE"),"load":lambda:command("LOAD_STATE"),
           "shot":lambda:command("SCREENSHOT"),"achievements":achievements,"profile":switch,
-          "volumeup":lambda:command("VOLUME_UP"),"volumedown":lambda:command("VOLUME_DOWN"),"exit":quit_game}
+          "volumeup":lambda:command("VOLUME_UP"),"volumedown":lambda:command("VOLUME_DOWN"),"exit":ask_quit}
 def switch_tab(value):
     global tab,current,message,session_seconds
     session_seconds=max(0,int(time.monotonic()-session_start));tab=value;current=0;message="";redraw()
@@ -143,35 +197,64 @@ def move(delta):
         if enabled(entries[current][0]):break
     redraw()
 def activate(key=None):
+    if closing:return
     key=key or surface.rows(tab)[current][0]
     if key.startswith("tab:"):switch_tab(key.split(":")[1])
     elif enabled(key) and key in handlers:handlers[key]()
 def toggle(profile=False,slot=0):
-    global opened,current,tab,message,session_seconds,target_slot
-    target_slot=slot
+    global opened,current,tab,message,session_seconds,target_slot,modal,modal_kind,closing
+    closing=False
     if opened:
-        if profile:switch_tab("profile");switch()
+        if slot!=target_slot:
+            modal=False;modal_kind="";target_slot=slot;refresh_profile()
+            switch_tab("profile" if profile else "game")
+            if profile:switch()
+            else:animate("player")
+        elif profile:
+            switch_tab("profile");switch()
+        elif modal:dismiss_picker()
         else:close()
         return
     if not send("PAUSE_TOGGLE"):return
-    session_seconds=max(0,int(time.monotonic()-session_start));opened=True;tab="profile" if profile else "game";current=0;message="";window.show_all();window.present();redraw()
-    diag.log("emuladores","menu_rapido_aberto")
+    target_slot=slot;refresh_profile()
+    session_seconds=max(0,int(time.monotonic()-session_start));opened=True;tab="profile" if profile else "game";current=0;message=""
+    window.show_all();window.present();animate("open")
+    diag.log("emuladores","menu_rapido_aberto",player=slot+1)
     if profile:switch()
 def hit_event(w,e):
     return surface.hit(surface.guide_rects(tab),e.x*surface.GUIDE_SIZE[0]/w.get_allocated_width(),e.y*surface.GUIDE_SIZE[1]/w.get_allocated_height())
 def hover(w,e):
     global current
+    if modal:return False
     key=hit_event(w,e)
     for i,entry in enumerate(surface.rows(tab)):
         if entry[0]==key and enabled(key) and current!=i:current=i;redraw();break
     return False
 def click(w,e):
     if e.button==1:
+        if modal:
+            global picker_index
+            x=e.x*surface.GUIDE_SIZE[0]/w.get_allocated_width()-(surface.GUIDE_SIZE[0]-surface.PICKER_SIZE[0])/2
+            y=e.y*surface.GUIDE_SIZE[1]/w.get_allocated_height()-(surface.GUIDE_SIZE[1]-surface.PICKER_SIZE[1])/2
+            if modal_kind=="exit":
+                if 24<=x<596 and 200<=y<266:picker_index=0 if x<310 else 1;confirm_picker()
+                return True
+            if modal_kind!="profile":dismiss_picker();return True
+            if 0<=x<surface.PICKER_SIZE[0] and 77<=y<301:
+                start=max(0,min(picker_index-2,len(picker_entries)-4));i=start+int((y-77)//56)
+                if i<len(picker_entries):picker_index=i;confirm_picker()
+            elif y>=335:dismiss_picker()
+            return True
         key=hit_event(w,e)
         if key:activate(key)
     return True
 area.connect("motion-notify-event",hover);area.connect("button-press-event",click)
 def keyboard(_w,e):
+    if modal:
+        if e.keyval==Gdk.KEY_Escape:dismiss_picker();return True
+        if e.keyval in (Gdk.KEY_Up,Gdk.KEY_Down,Gdk.KEY_Left,Gdk.KEY_Right):move_picker(-1 if e.keyval in (Gdk.KEY_Up,Gdk.KEY_Left) else 1);return True
+        if e.keyval in (Gdk.KEY_Return,Gdk.KEY_KP_Enter):confirm_picker();return True
+        return True
     if e.keyval==Gdk.KEY_Escape:close();return True
     if e.keyval==Gdk.KEY_Up:move(-1);return True
     if e.keyval==Gdk.KEY_Down:move(1);return True
@@ -192,6 +275,7 @@ sdl.SDL_SetHint(b"SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS",b"1")
 sdl.SDL_GameControllerOpen.restype=C.c_void_p
 sdl.SDL_GameControllerOpen.argtypes=[C.c_int]
 sdl.SDL_GameControllerGetButton.argtypes=[C.c_void_p,C.c_int];sdl.SDL_GameControllerGetButton.restype=C.c_ubyte
+sdl.SDL_GameControllerGetAxis.argtypes=[C.c_void_p,C.c_int];sdl.SDL_GameControllerGetAxis.restype=C.c_int16
 sdl.SDL_GameControllerClose.argtypes=[C.c_void_p]
 # The launcher and helper are separate SDL processes: recreate generic
 # mappings here and refresh on hotplug instead of losing Start/Select.
@@ -244,7 +328,7 @@ def poll():
     except OSError:Gtk.main_quit();return False
     if display and key:
         keys=(C.c_ubyte*32)();x.XQueryKeymap(display,keys);down=bool(keys[key//8]&(1<<(key%8)))
-        if down and not oldkey and not modal:toggle()
+        if down and not oldkey:toggle()
         oldkey=down
     if sdl_ok:sdl.SDL_GameControllerUpdate()
     state=set()
@@ -258,21 +342,29 @@ def poll():
         if ps!=player_state:player_state=ps;redraw()
     for i,c in pads.items():
         pressed={b for b in (0,1,4,5,6,11,12,13,14) if sdl.SDL_GameControllerGetButton(c,b)}
+        if opened:
+            ax=sdl.SDL_GameControllerGetAxis(c,0);ay=sdl.SDL_GameControllerGetAxis(c,1)
+            if ax>22000:pressed.add(14)
+            elif ax<-22000:pressed.add(13)
+            if ay>22000:pressed.add(12)
+            elif ay<-22000:pressed.add(11)
         if 4 in pressed and 6 in pressed:state.add((i,99))
         for b in (0,1,5,11,12,13,14):
             if b in pressed:state.add((i,b))
-    for ident,b in state-previous:
-        if modal:
-            if modal_widgets and pad_slots.get(ident)==target_slot:
-                d,c=modal_widgets
-                if b==0:d.response(Gtk.ResponseType.OK)
-                elif b==1:d.response(Gtk.ResponseType.CANCEL)
-                elif c is not None and b in (11,12):
-                    c(-1 if b==11 else 1)
-            continue
-        if b==99:toggle(True,pad_slots.get(ident,0))
-        elif b==5:toggle(False,pad_slots.get(ident,0))
-        elif opened:
+    edges=state-previous
+    # Chords must win over modal navigation. Stable order if multiple pads
+    # press simultaneously; never forward A/B from a different player's pad.
+    chords=sorted(((i,b) for i,b in edges if b in (99,5)),key=lambda x:(pad_slots.get(x[0],4),-x[1]))
+    if chords:
+        ident,b=chords[0];toggle(b==99,pad_slots.get(ident,0))
+    else:
+        for ident,b in sorted(edges):
+            if not opened or pad_slots.get(ident)!=target_slot:continue
+            if modal:
+                if b==0:confirm_picker()
+                elif b==1:dismiss_picker()
+                elif modal_kind in ("profile","exit") and b in (11,12,13,14):move_picker(-1 if b in (11,13) else 1)
+                continue
             if b==0:activate()
             elif b==1:close()
             elif b==11:move(-1)

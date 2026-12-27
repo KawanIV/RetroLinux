@@ -74,7 +74,7 @@ fs::path fadeImage;uint64_t fadeStart=0;
 SDL_Rect focusFrom{},focusTo{};
 string motionLabel;int frameCostMs=0;double lastComposeMs=0,lastTransferMs=0;bool launchWaiting=false;uint64_t launchAt=0;
 int motionInterval()const{if(pendingPower)return uiMode=="light"?33:16;if(screen==7&&nativeTask.valid()&&!motionDuration)return 120;if(!returnStart&&!motionDuration&&!fadeStart&&!focusStart&&(wifiPending||wifiUntil||(resolutionPending&&screen==7)))return 120;return std::max(1,(uiMode=="light"?33:16)-frameCostMs);}
-bool motionActive()const{return (screen==7&&nativeTask.valid())||(pendingPower&&powerLaunchPending)||returnStart||wifiPending||wifiUntil||(resolutionPending&&screen==7)||motionDuration>0||fadeStart>0||focusStart>0||(toastUntil&&uiMode!="max"&&(millis()-toastStart<220||(toastUntil>millis()&&toastUntil-millis()<220)))||(appAppearStart&&screen==6&&uiMode!="max"&&millis()-appAppearStart<360);}
+bool motionActive()const{return microStart||(screen==7&&nativeTask.valid())||(pendingPower&&powerLaunchPending)||returnStart||wifiPending||wifiUntil||(resolutionPending&&screen==7)||motionDuration>0||fadeStart>0||focusStart>0||(toastUntil&&uiMode!="max"&&(millis()-toastStart<220||(toastUntil>millis()&&toastUntil-millis()<220)))||(appAppearStart&&screen==6&&uiMode!="max"&&millis()-appAppearStart<360);}
 uint64_t millis()const{return uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());}
 static double ease(double t){t=std::clamp(t,0.0,1.0);return t*t*(3-2*t);}
 static SDL_Rect interpolate(SDL_Rect a,SDL_Rect b,double t){auto m=[&](int x,int y){return int(std::lround(x+(y-x)*t));};return {m(a.x,b.x),m(a.y,b.y),m(a.w,b.w),m(a.h,b.h)};}
@@ -143,6 +143,7 @@ void drawReturn(){
 void tickMotion(){
  if(pendingPower){if(powerLaunchPending)dirty=true;return;}
  if(screen==7&&nativeTask.valid())dirty=true;
+ if(microStart){if(millis()-microStart>=180)microStart=0;dirty=true;}
  if(returnStart){if(millis()-returnStart>=360)returnStart=0;dirty=true;}
  if(wifiPending||wifiUntil){if(wifiUntil&&millis()>=wifiUntil)wifiUntil=0;dirty=true;}
  if(resolutionPending&&screen==7&&nativePage=="arandr"){static uint64_t lastSecond=0;auto now=millis();if(now>=resolutionPending){resolutionPending=0;if(!nativeTask.valid())requestNative();dirty=true;}else if((resolutionPending-now)/1000!=lastSecond){lastSecond=(resolutionPending-now)/1000;dirty=true;}}
@@ -668,7 +669,7 @@ bool playerChord(const SDL_Event& e){
  if(e.cbutton.button!=SDL_CONTROLLER_BUTTON_START&&e.cbutton.button!=SDL_CONTROLLER_BUTTON_BACK)return false;
  for(int i=0;i<4;i++)if(playerSlots[i].id==e.cbutton.which){auto& p=playerSlots[i];bool down=e.type==SDL_CONTROLLERBUTTONDOWN;
   if(e.cbutton.button==SDL_CONTROLLER_BUTTON_START){if(!down&&p.start&&!p.used&&i==0)openPower();p.start=down;}else p.back=down;
-  if(down&&p.start&&p.back&&!p.used){p.used=true;showProfiles();playerSelection=i;for(int j=0;j<int(profiles.size());j++)if(profiles[j].id==p.profile){dashIndex=j;break;}dirty=true;}
+  if(down&&p.start&&p.back&&!p.used){p.used=true;if(screen==7&&nativeTask.valid())return true;showProfiles();playerSelection=i;for(int j=0;j<int(profiles.size());j++)if(profiles[j].id==p.profile){dashIndex=j;break;}dirty=true;}
   if(!p.start&&!p.back)p.used=false;return true;
  }return true;
 }
@@ -678,8 +679,13 @@ void playerHeader(){
   if(connected&&!p.profile.empty())avatar(p.profile,x+5,y+5,30);
   else if(connected)icon(r,"people",x+7,y+7,26,rlGreen,hzPanel);
   else txt(r,small.p,std::to_string(i+1),x+15,y+10,hzMuted,20);
-  SDL_Rect ticks[]={{x+4,y,13,3},{x+23,y,13,3},{x+4,y+39,13,3},{x+23,y+39,13,3}};
-  fill(r,ticks[i],connected?hzLime:hzMuted);txt(r,small.p,"P"+std::to_string(i+1),x+1,y+44,connected?rlGreen:hzMuted,22);
+  // Quarter-ring, clockwise from upper right; draw concentric arcs.
+  double start=-1.57079632679+i*1.57079632679;
+  auto col=connected?hzLime:hzMuted;SDL_SetRenderDrawColor(r,col.r,col.g,col.b,col.a);
+  for(int radius=18;radius<=21;radius++)for(int k=0;k<28;k++){
+   double a=start+0.15+k*1.27/28,b=start+0.15+(k+1)*1.27/28;
+   SDL_RenderDrawLine(r,x+20+int(std::lround(radius*cos(a))),y+20+int(std::lround(radius*sin(a))),x+20+int(std::lround(radius*cos(b))),y+20+int(std::lround(radius*sin(b))));
+  }txt(r,small.p,"P"+std::to_string(i+1),x+1,y+44,connected?rlGreen:hzMuted,22);
   if(connected){int level=int(SDL_JoystickCurrentPowerLevel(SDL_GameControllerGetJoystick(pads.at(p.id))));if(level>=0&&level<=3){for(int b=0;b<3;b++)fill(r,{x+24+b*4,y+46,3,5},b<level?rlGreen:hzEdge);}else if(level==4)fill(r,{x+25,y+50,12,4},rlGreen);}
 
  }
@@ -692,8 +698,8 @@ void showProfiles(){
   profileReturnScreen=screen;profileReturnIndex=dashIndex;
   if(screen==7){profileReturnPage=nativePage;profileReturnTitle=nativeTitle;profileReturnOffset=nativeOffset;profileReturnNativeOrigin=nativeOrigin;profileReturnNativeIndex=nativeOriginIndex;}
  }
- if(screen!=5&&modern())beginTileMotion();if(theme=="classic")profileOverlay=true;if(searching){SDL_StopTextInput();searching=false;}loadProfile();screen=5;dashIndex=0;for(int i=0;i<int(profiles.size());i++)if(profiles[i].id==activeProfile){dashIndex=i;break;}dirty=true;}
-void openPower(){beginTileMotion();if(searching){SDL_StopTextInput();searching=false;}power=true;powerConfirm=false;selected=0;dirty=true;}
+ if(screen!=5&&modern())beginMotion(1);if(theme=="classic")profileOverlay=true;if(searching){SDL_StopTextInput();searching=false;}loadProfile();screen=5;dashIndex=0;for(int i=0;i<int(profiles.size());i++)if(profiles[i].id==activeProfile){dashIndex=i;break;}dirty=true;}
+void openPower(){beginMicro();if(searching){SDL_StopTextInput();searching=false;}power=true;powerConfirm=false;selected=0;dirty=true;}
 string account()const{
  auto path=activeProfile=="default"?configBase().parent_path()/"retroarch/retroarch.cfg":profileBase()/"retroarch.cfg";
  std::ifstream f(path);string l;
@@ -723,7 +729,7 @@ void dashActivate(){
  }else if(screen==2)openLibrary(dashIndex,2);
  else if(screen==3){
   if(searching){SDL_StopTextInput();searching=false;}
-  else if(toolbar==0){searching=true;SDL_StartTextInput();}
+  else if(toolbar==0){beginMicro();keyboardIndex=0;keyboardAxis=0;keyboardShift=false;searching=true;SDL_StartTextInput();}
   else if(toolbar==1){libFilter=(libFilter+2)%(consoleCount+1)-1;filterLibrary();}
   else if(toolbar==2){libSort=(libSort+1)%3;filterLibrary(true);}
   else if(toolbar==3){favoritesOnly=!favoritesOnly;filterLibrary(true);}
@@ -732,8 +738,8 @@ void dashActivate(){
   if(dashIndex==0)openNative("retrolinux-achievements","RetroAchievements");else{auto user=account();if(user.empty())status="Configure sua conta primeiro.";else start({"retrolinux-app","browser","https://retroachievements.org/user/"+encode(user)});}
  }else if(screen==5){
   if(dashIndex==int(profiles.size()))openNative("profile-new","Novo perfil");
-  else if(playerSelection>0){playerSlots[playerSelection].profile=profiles[dashIndex].id;string associations=activeProfile+"\n";for(int i=1;i<4;i++)associations+=playerSlots[i].profile+"\n";writeLocal(configBase()/"player-profiles",associations);notify("Perfil associado ao P"+std::to_string(playerSelection+1));playerSelection=-1;screen=0;dashIndex=0;profileOverlay=false;}
-  else if(writeLocal(configBase()/"active-profile",profiles[dashIndex].id+"\n")){loadProfile();playerSlots[0].profile=activeProfile;playerSelection=-1;screen=0;dashIndex=0;profileOverlay=false;}
+  else if(playerSelection>0){playerSlots[playerSelection].profile=profiles[dashIndex].id;string associations=activeProfile+"\n";for(int i=1;i<4;i++)associations+=playerSlots[i].profile+"\n";writeLocal(configBase()/"player-profiles",associations);notify("Perfil associado ao P"+std::to_string(playerSelection+1));beginMotion(-1);playerSelection=-1;screen=0;dashIndex=0;profileOverlay=false;}
+  else if(writeLocal(configBase()/"active-profile",profiles[dashIndex].id+"\n")){loadProfile();beginMotion(-1);playerSlots[0].profile=activeProfile;playerSelection=-1;screen=0;dashIndex=0;profileOverlay=false;}
   else status="Não foi possível trocar de perfil.";
  }
  dirty=true;
@@ -795,8 +801,10 @@ bool dashEvent(const SDL_Event& e){
  if(e.type==SDL_MOUSEBUTTONDOWN&&e.button.button==SDL_BUTTON_LEFT){
   int x=e.button.x,y=e.button.y,wid,hei;SDL_GetWindowSize(w,&wid,&hei);if(!logicalPoint(wid,hei,x,y))return true;
   if(int arrow=pageArrowAt(x,y)){dashTab(arrow);return true;}
-  if(screen!=8&&!(screen==7&&nativeChoosing)&&contains({1085,8,187,56},x,y)){showProfiles();return true;}
-  if(screen<=1||screen==6){for(int i=0;i<3;i++){if(contains({460+i*154,10,154,62},x,y)){int dest=i==0?0:i==1?6:1;if(dest!=screen){beginMotion(i>(screen==0?0:screen==6?1:2)?1:-1);screen=dest;dashIndex=0;if(screen==6)loadApps();dirty=true;}return true;}}}
+  if(screen!=8&&!(screen==7&&nativeChoosing)&&contains({1085,8,187,56},x,y)){
+   int slot=pads.empty()?0:std::clamp((x-1087)/44,0,3);
+   showProfiles();if(screen==5){playerSelection=slot;for(int j=0;j<int(profiles.size());j++)if(profiles[j].id==playerSlots[slot].profile){dashIndex=j;break;}}return true;}
+  if(screen<=1||screen==6){for(int i=0;i<3;i++){if(contains({409+i*154,10,154,62},x,y)){int dest=i==0?0:i==1?6:1;if(dest!=screen){beginMotion(i>(screen==0?0:screen==6?1:2)?1:-1);screen=dest;dashIndex=0;if(screen==6)loadApps();dirty=true;}return true;}}}
   if(screen==6){for(int i=0;i<int(appEntries.size());i++)if(contains(appTile(i),x,y)){dashIndex=i;dashActivate();return true;}}
   if(screen==7){if(nativeClick(x,y))return true;for(int i=0;i<8&&nativeOffset+i<int(nativeRows.size());i++)if(contains(nativeRow(i),x,y)){dashIndex=nativeOffset+i;dashActivate();return true;}}
   if(screen==8){
@@ -841,8 +849,8 @@ void header(){
  if(notebookBattery>=0){SDL_Rect b{1006,31,48,20};outline(r,b,hzMuted);fill(r,{1055,36,4,10},hzMuted);fill(r,{1009,34,std::max(0,42*notebookBattery/100),14},notebookBattery<20?SDL_Color{194,71,48,255}:rlGreen);txt(r,small.p,std::to_string(notebookBattery)+"%",1007,53,hzMuted,53);}
 
  brand(60,19,48);txt(r,logoFont.p,"Retro",116,28,hzText);int wid=0,hei=0;TTF_SizeUTF8(logoFont.p,"Retro",&wid,&hei);
- txt(r,logoFont.p,"Linux",116+wid,28,rlGreen);int linuxWidth=0;TTF_SizeUTF8(logoFont.p,"Linux",&linuxWidth,&hei);txt(r,small.p,"R12.3",123+wid+linuxWidth,33,hzText);
- if(screen<=1||screen==6){const char* tabs[]={"Início","Apps","Configurações"};for(int i=0;i<3;i++)centerText(nav.p,tabs[i],{460+i*154,16,154,45},hzText);int i=screen==0?0:screen==6?1:2;fill(r,{480+i*154,65,114,6},hzLime);}
+ txt(r,logoFont.p,"Linux",116+wid,28,rlGreen);int linuxWidth=0;TTF_SizeUTF8(logoFont.p,"Linux",&linuxWidth,&hei);txt(r,small.p,"R12.4",123+wid+linuxWidth,33,hzText);
+ if(screen<=1||screen==6){const char* tabs[]={"Início","Apps","Configurações"};for(int i=0;i<3;i++)centerText(nav.p,tabs[i],{409+i*154,16,154,45},hzText);int i=screen==0?0:screen==6?1:2;fill(r,{429+i*154,65,114,6},hzLime);}
  else{const char* title[]={"","","Emuladores","Biblioteca de jogos","Conquistas","Perfis","Apps","Configurações","Escolher emblema","Estatísticas"};centerText(nav.p,screen==5&&playerSelection>=0?"Selecionar perfil • P"+std::to_string(playerSelection+1):title[screen],{350,15,620,53},hzText);}
  if(!pads.empty())playerHeader();else{fill(r,{1087,10,180,52},hzPanel);avatar(activeProfile,1093,16,40);txt(r,nav.p,profileName(),1140,27,hzText,118);}
 }
@@ -952,7 +960,7 @@ void dashDraw(){
   string name=dashIndex<int(profiles.size())?profiles[dashIndex].name:"Novo perfil";
   drawProfileStats(id,name);
  }
- footer();drawKeyboard();if(!status.empty())txt(r,small.p,status,94,631,{153,54,24,255},1100);
+ footer();if(!status.empty())txt(r,small.p,status,94,631,{153,54,24,255},1100);
 }
 
 #include "r113.hpp"

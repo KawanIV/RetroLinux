@@ -11,19 +11,19 @@ MAX_REPORT=384*1024
 MAX_QUEUE=20
 REASONS={'failure','benchmark','unclean','manual'}
 EVENTS={
- 'sistema':{'menu_inicio','menu_saida','boot_espera','systemd-analyze','kernel','journalctl'},
+ 'sistema':{'menu_inicio','menu_saida','boot_espera','systemd-analyze','kernel','journalctl','wifi_connected','wifi_failed','display_changed','controller_connected','controller_disconnected'},
  'interface':{'inicio_operacao','operacao','estatistica','aplicativo_saida','janela_aplicativo','aplicativo_voltar','jogo_importado'},
  'desempenho':{'amostra','processo'},
- 'emuladores':{'solicitacao','inicio','processo_iniciado','fim','falha_preparacao','falha_lancamento','falha_execucao','primeiro_log_video','mensagem_alerta','resultado_estado','menu_rapido_indisponivel','menu_rapido_aberto','menu_rapido_pronto'},
+ 'emuladores':{'solicitacao','inicio','processo_iniciado','fim','falha_preparacao','falha_lancamento','falha_execucao','primeiro_log_video','mensagem_alerta','resultado_estado','menu_rapido_indisponivel','menu_rapido_aberto','menu_rapido_pronto','session_sample','video_metric'},
  'falhas':{'menu_indisponivel','menu_falha','menu_sem_resposta','boot_timeout_r11','reiniciar_menu','menu_saida','menu_respondeu','tema_classico_recuperacao','historico_gravacao','emulador_indisponivel','config_retroarch_recuperada','aguardando_aplicativo_apos_falha_menu'},
  'benchmark':{'resultado'},
  'artes':{'resultado','worker_indisponivel'},
 }
-NUMERIC=set('MemTotal MemAvailable SwapTotal SwapFree uptime_s seconds ms n mean_ms max_ms p95_ms returncode duration_s elapsed_ms cpu_user_s cpu_system_s max_rss_kib major_faults rss_kib peak_kib cpu_pct threads swap_kib voluntary_ctx involuntary_ctx count found session_s ram_mib logical_cpus sha256_mib_s memory_copy_mib_s file_write_sync_mib_s file_read_buffered_mib_s memavailable_mib swaptotal_mib swapfree_mib benchmark_rss_kib mem_total_mib mem_available_mib disk_free_mib max_thermal_c pgmajorfault pswpin pswpout oom_kill pgfault cpu0 cpu1 cpu2 cpu3 cpu4 cpu5 cpu6 cpu7'.split())
+NUMERIC=set('player throttle_count collection_ms collection_cpu_ms gpu_engine_pct game_fps game_frame_ms display_count display_width display_height MemTotal MemAvailable SwapTotal SwapFree uptime_s seconds ms n mean_ms max_ms p95_ms returncode duration_s elapsed_ms cpu_user_s cpu_system_s max_rss_kib major_faults rss_kib peak_kib cpu_pct threads swap_kib voluntary_ctx involuntary_ctx count found session_s ram_mib logical_cpus sha256_mib_s memory_copy_mib_s file_write_sync_mib_s file_read_buffered_mib_s memavailable_mib swaptotal_mib swapfree_mib benchmark_rss_kib mem_total_mib mem_available_mib disk_free_mib max_thermal_c pgmajorfault pswpin pswpout oom_kill pgfault cpu0 cpu1 cpu2 cpu3 cpu4 cpu5 cpu6 cpu7'.split())
 BOOL=set('classic standalone auto_save performance_override new_state state_found native_found screenshot previous_boot keyboard'.split())
 CONSOLES={'NES','SNES','MegaDrive','MasterSystem','PS1','N64','Saturn','PS2','PS3','Xbox360'}
 CATEGORICAL={
- 'console':CONSOLES,'performance':{'auto','legacy','balanced','quality','custom'},'profile':{'auto','legacy','balanced','quality','custom'},
+ 'network_result':{'connected','authentication','dhcp','not_found','timeout','other'},'console':CONSOLES,'performance':{'auto','legacy','balanced','quality','custom'},'profile':{'auto','legacy','balanced','quality','custom'},
  'mode':{'boot','idle','child'},'app':{'files','browser','webkit','webapp'},
  'video':{'auto','gl','glcore','vulkan','sdl2','xvideo','null'},'audio':{'auto','pulse','alsa','pipewire','sdl2','null'},
  'game_display':{'original','fit','integer','stretch'},
@@ -33,7 +33,7 @@ CATEGORICAL={
  'name':{'retrolinux-menu','retroarch','firefox-esr','firefox','pcmanfm','calamares','python3','zenity','openbox','pulseaudio','pipewire','xarchiver','Xorg','X','Xwayland'},
  'governor':{'performance','powersave','ondemand','conservative','schedutil','userspace'},
 }
-ACTIONS={'startup','quadro','evento','abrir_aplicativo','retorno_aplicativo','biblioteca_indexar','biblioteca_atualizar','biblioteca_cache_hit','janela_app_timeout','janela_app_foco','boot_sdl','boot_ttf','boot_janela','boot_renderer','boot_primeiro_quadro','boot_menu','renderizacao','transferencia'}
+ACTIONS={'startup','quadro','evento','abrir_aplicativo','retorno_aplicativo','biblioteca_indexar','biblioteca_atualizar','biblioteca_cache_hit','janela_app_timeout','janela_app_foco','boot_sdl','boot_ttf','boot_janela','boot_renderer','boot_primeiro_quadro','boot_menu','renderizacao','transferencia','submenu_ready','submenu_open','app_open','app_return'}
 CORE_NAMES={'fceumm','quicknes','genesis_plus_gx','picodrive','snes9x2010','snes9x','pcsx_rearmed','mednafen_psx','mupen64plus_next','parallel_n64','yabause','mednafen_saturn'}
 UI_NUMERIC={'ui_mean_ms','ui_p95_ms','ui_max_ms','ui_animation_p95_ms','ui_fps','ui_frames','ui_animation_mean_ms','ui_animation_frames','ui_rss_kib','ui_compose_mean_ms','ui_transfer_mean_ms','ui_idle_frames','ui_frame_count','ui_composition_p95_ms','ui_transfer_p95_ms','ui_p50_ms','ui_p99_ms','ui_animation_over_16ms'}
 def base():return p.base()/'remote-diagnostics'
@@ -154,7 +154,7 @@ def hardware():
     out['gpu_pci_ids']=gpu[:4]
     return out
 def report(reason):
-    data={'schema':1,'release':'R12','created_utc':utc(),'reason':reason,'device_id':device(),'report_id':uuid.uuid4().hex,'hardware':hardware(),'events':[]}
+    data={'schema':1,'release':'R12','system_release':'R12.4','created_utc':utc(),'reason':reason,'device_id':device(),'report_id':uuid.uuid4().hex,'hardware':hardware(),'events':[]}
     for channel in EVENTS:
         rows=[]
         for suffix in ('.1',''):
@@ -173,10 +173,16 @@ def report(reason):
         import retrolinux_diagnostic_full as full
         complete=full.remote_snapshot(full.latest())
         if complete:data["complete"]=complete
+        # New relay accepts this strictly allowlisted extension. Older relay
+        # continues to receive the compatible basic snapshot.
+        current=full.latest()
+        if current:data["technical"]=full.technical_snapshot(current)
+        else:data["technical"]=full.technical_snapshot(full.lightweight_report())
     except (OSError,ValueError,TypeError,KeyError):pass
     # Trim only oldest rows until bounded; preserve each channel's latest entries.
     while len(json.dumps(data,ensure_ascii=False,separators=(',',':')).encode())>MAX_REPORT and data['events']:
         data['events']=data['events'][len(data['events'])//10+1:]
+    if len(json.dumps(data,ensure_ascii=False,separators=(',',':')).encode())>MAX_REPORT:data.pop("technical",None)
     return data
 def queue(reason,c):
     folder=base()/'queue';folder.mkdir(mode=0o700,parents=True,exist_ok=True)

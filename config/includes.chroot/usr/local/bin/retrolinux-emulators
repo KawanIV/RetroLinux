@@ -196,10 +196,13 @@ def launch_tracked(system, game):
                 threading.Thread(target=watch_quick,args=(quick,proc),daemon=True).start()
             except OSError:diag.log("emuladores","menu_rapido_indisponivel",True)
         capture.start(proc)
+        from retrolinux_session_metrics import SessionMetrics
+        metrics=SessionMetrics(proc,system);metrics.start()
         def collect():
             counts={};video_seen=False
             for raw in iter(lambda:proc.stderr.readline(8192),b""):
                 line=raw.decode(errors="replace").lower()
+                metrics.video(line)
                 if detailed and not video_seen and ("[video]" in line or "video driver" in line):
                     video_seen=True;diag.log("emuladores","primeiro_log_video",elapsed_ms=round((time.monotonic()-clock)*1000))
                 category=None
@@ -213,7 +216,7 @@ def launch_tracked(system, game):
                     counts[category]=counts.get(category,0)+1
                     if counts[category] in (1,10,100,1000):diag.log("emuladores","mensagem_alerta",category=category,count=counts[category])
         reader=threading.Thread(target=collect,daemon=True);reader.start()
-        rc=proc.wait();reader.join(timeout=2)
+        rc=proc.wait();metrics.stop();reader.join(timeout=2)
         result=subprocess.CompletedProcess(cfg_args,rc)
         usage=resource.getrusage(resource.RUSAGE_CHILDREN)
         diag.log("emuladores","fim",True,console=system,returncode=result.returncode,duration_s=round(time.monotonic()-clock,2),cpu_user_s=round(usage.ru_utime-usage_start.ru_utime,2),cpu_system_s=round(usage.ru_stime-usage_start.ru_stime,2),max_rss_kib=usage.ru_maxrss,major_faults=usage.ru_majflt-usage_start.ru_majflt)

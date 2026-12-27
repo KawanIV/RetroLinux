@@ -495,3 +495,43 @@ em integrations/google-apps-script. Consulte tests/VALIDACAO-R12.2.md.
   não é necessário publicar uma nova URL.
 - No Docker, `make test` e `make preview` executam antes de gerar a imagem.
   As prévias Cairo são apenas para revisão de layout, com dados simulados.
+
+## R12.4 — estabilidade, interação e diagnóstico
+
+- Cabeçalho centralizado e segmentos curvos P1–P4. Selecione o perfil
+  pelo emblema correspondente no cabeçalho.
+- Teclado virtual com direcional, analógico, A, Start (confirmar),
+  B (cancelar), mouse/toque e caracteres especiais. Senhas não são registradas.
+- Menu rápido do RetroArch: único painel GTK/Cairo, seletor de perfil e
+  confirmação de saída desenhados no mesmo canvas. Start + Select de outro
+  controle alterna o jogador mesmo durante seleção de perfil. P1 muda de
+  perfil ao sair do jogo; associação de P2–P4 é local e imediata.
+- Microanimações de teclado, seletores, energia, perfis e menu rápido;
+  animação original de boot preservada.
+- Telemetria de sessão com leitura de /proc e contadores DRM por processo
+  quando expostos. Amostras a cada 5 s, temperatura/GPU a cada 10 s,
+  intervalo de 20 s sob pressão. Sem benchmark ou rede iniciados pelo
+  coletor durante jogos. FPS/frame time só quando o emulador reporta
+  explicitamente medições; disponibilidade varia. Emuladores standalone
+  podem iniciar subprocessos e o PID do lançador nem sempre representa o
+  renderizador. Não confundir a vazão de renderização do benchmark com FPS
+  de jogo. Nenhuma promessa de impacto zero sem medição em hardware real.
+- Diagnóstico remoto R12.4 acrescenta métricas numéricas filtradas e
+  eventos de sessões. O ZIP local mantém relatórios integrais e logs e
+  inclui o JSON filtrado que pode ser enviado ao receptor. Nenhum nome
+  de ROM, SSID, senha, caminho ou número de série é adicionado ao transporte.
+  O usuário deve atualizar o código do Google Apps Script com
+  `integrations/google-apps-script/RetroLinux_R12_Relatorios.gs`
+  (editar a implantação existente como nova versão para manter a URL /exec).
+  O receptor anterior continua aceitando o formato básico, mas descarta
+  a extensão R12.4. Envio permanece opt-in.
+- Atualizador: simulação APT sem remoção/instalação externa, verificação
+  de pacote instalado, checkpoint anterior, tentativa de recuperação
+  automática e histórico. Exige repositório e chave pública confiáveis;
+  não altera a pasta de jogos, perfis, saves ou preferências do usuário.
+- O gerador executa os testes antes do live-build e gera
+  `dist/quality-tests.log` e `dist/quality-report.json`.
+  Para comparar com a mesma máquina/configuração, informe uma referência
+  de benchmark via RETROLINUX_QUALITY_BASELINE no ambiente de build.
+  Não se usa a diferença de FPS de máquinas diferentes como regressão.
+- Consulte TESTE-R12.4.md para os cenários a conferir em hardware.

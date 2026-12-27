@@ -39,3 +39,14 @@ assert.equal(snapshot.id,id(600));assert.equal(snapshot.metrics.mem_total_kib,20
 assert.equal(snapshot.metrics.secret,undefined);assert.equal(snapshot.username,undefined);
 assert.equal(snapshot.devices.length,1);assert.equal(snapshot.devices[0].driver,'i915');assert.equal(snapshot.devices[0].serial,undefined);
 console.log('OK: endpoint R12/R12.2, filtro, duplicatas, cotas, destinatário fixo e falhas simulados.');
+state={};quota=100;fail=false;
+const expanded={...report(61),system_release:'R12.4',technical:{schema:1,release:'R12.4',metrics:{'memory.MemTotal':2048000,'cpu.temperatures_c.0':54,'network.0.wifi':true,'network.0.ssid':'secret','benchmark.ui_fps':59,'arbitrary':42},available_sections:['memory','network','secret']},events:[{channel:'emuladores',event:'session_sample',game_fps:45,gpu_engine_pct:32,game:'private'}]};
+assert.equal(send(expanded).code,'sent');
+const e=JSON.parse(received.at(-1).attachments[0].blobs[0].text);
+assert.equal(e.technical.metrics['memory.MemTotal'],2048000);
+assert.equal(e.technical.metrics['cpu.temperatures_c.0'],54);
+assert.equal(e.technical.metrics['network.0.ssid'],undefined);
+assert.equal(e.technical.metrics.arbitrary,undefined);
+assert.equal(e.events[0].game_fps,45);assert.equal(e.events[0].game,undefined);
+assert.ok(received.at(-1).subject.includes('R12.4'));
+console.log('OK: extensão R12.4 e privacidade.');

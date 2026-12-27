@@ -1,0 +1,184 @@
+===== tests/test-achievements.py
+.....
+----------------------------------------------------------------------
+Ran 5 tests in 0.001s
+
+OK
+===== tests/test-app-wrapper.py
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.000s
+
+OK
+===== tests/test-avatar16.py
+..
+----------------------------------------------------------------------
+Ran 2 tests in 1.906s
+
+OK
+===== tests/test-avatars.py
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.403s
+
+OK
+===== tests/test-clock.py
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.001s
+
+OK
+===== tests/test-emblems.py
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.007s
+
+OK
+===== tests/test-emulators.py
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.003s
+
+OK
+===== tests/test-hardware.py
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.001s
+
+OK
+===== tests/test-import.py
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.206s
+
+OK
+===== tests/test-input-hotfix.py
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.007s
+
+OK
+===== tests/test-media-keys.py
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.001s
+
+OK
+===== tests/test-native-integration.py
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.054s
+
+OK
+===== tests/test-network-signal.py
+........
+----------------------------------------------------------------------
+Ran 8 tests in 0.003s
+
+OK
+===== tests/test-profile-stats.py
+Profile statistics: OK
+===== tests/test-profiles.py
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.014s
+
+OK
+===== tests/test-r07.py
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.000s
+
+OK
+===== tests/test-r10_1.py
+.......
+----------------------------------------------------------------------
+Ran 7 tests in 0.011s
+
+OK
+===== tests/test-r10_3.py
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.014s
+
+OK
+===== tests/test-r11.py
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.004s
+
+OK
+===== tests/test-r11_2.py
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.152s
+
+OK
+===== tests/test-r11_3.py
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.288s
+
+OK
+===== tests/test-r11_3_surfaces.py
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.159s
+
+OK
+===== tests/test-r11_4.py
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.205s
+
+OK
+===== tests/test-r11_5.py
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.578s
+
+OK
+===== tests/test-r12.py
+.......
+----------------------------------------------------------------------
+Ran 7 tests in 0.122s
+
+OK
+===== tests/test-r12_2.py
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.020s
+
+OK
+===== tests/test-r12_4.py
+.......
+----------------------------------------------------------------------
+Ran 7 tests in 0.025s
+
+OK
+===== tests/test-remote.py
+.........
+----------------------------------------------------------------------
+Ran 9 tests in 0.024s
+
+OK
+===== tests/test-resume.py
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.043s
+
+OK
+===== tests/test-webapps.py
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.059s
+
+OK
+OK: endpoint R12/R12.2, filtro, duplicatas, cotas, destinatário fixo e falhas simulados.
+OK: extensão R12.4 e privacidade.
+
+SDL build attempt:
+g++ -O2 -Wall -Wextra -std=c++17 -pthread src/main.cpp -o retrolinux-menu
+fatal error: SDL.h: No such file or directory
+SDL dev packages missing in the execution environment. No SDL runtime or ISO test claimed.
+Actual Cairo draw function rendered guide/profile/exit panels with fixture players.

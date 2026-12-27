@@ -110,7 +110,7 @@ def export(path, summary="",extra=None):
         with zipfile.ZipFile(tmp,"w",zipfile.ZIP_DEFLATED) as z:
             z.writestr("resumo.txt",summary)
             for name, data in (extra or {}).items():
-                if name in ("diagnostico-completo.json","historico-diagnosticos.json"):
+                if name in ("diagnostico-completo.json","historico-diagnosticos.json","relatorio.json"):
                     z.writestr(name,json.dumps(data,ensure_ascii=False,indent=2))
             for directory,prefix in ((root(),"local"),(external(),"externo")):
                 if directory is None: continue

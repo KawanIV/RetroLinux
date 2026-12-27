@@ -317,7 +317,7 @@ struct Menu{
  void activate(){
   playTone(1);status.clear();
   if(power){
-   if(!powerConfirm){if(selected==0){power=false;dirty=true;return;}if(selected==3){power=false;selected=0;endMotion();if(windowed||!liveInstallerAvailable()){status="Instalação disponível somente ao iniciar pela mídia Live.";dirty=true;return;}start({"retrolinux-install-menu"});return;}powerConfirm=true;confirmIndex=0;dirty=true;return;}
+   if(!powerConfirm){if(selected==0){power=false;dirty=true;return;}if(selected==3){power=false;selected=0;endMotion();if(windowed||!liveInstallerAvailable()){status="Instalação disponível somente ao iniciar pela mídia Live.";dirty=true;return;}start({"retrolinux-install-menu"});return;}powerConfirm=true;confirmIndex=0;beginMicro();dirty=true;return;}
    if(confirmIndex==0){powerConfirm=false;dirty=true;return;}
    int action=selected;powerConfirm=false;power=false;selected=0;requestPower(action);dirty=true;return;
   }
@@ -340,9 +340,9 @@ struct Menu{
   if(pendingPower){if(e.type==SDL_WINDOWEVENT){forcePresent=true;dirty=true;}return;}
   if(power&&e.type==SDL_KEYDOWN&&e.key.repeat)return;
   if(child>0){if(launchWaiting&&e.type==SDL_WINDOWEVENT&&e.window.event==SDL_WINDOWEVENT_FOCUS_LOST){launchWaiting=false;endMotion();telemetry::message("time","janela_app_foco",millis()-launchAt);}return;}
-  if(e.type==SDL_CONTROLLERBUTTONDOWN){usingPad=true;}else if(e.type==SDL_KEYDOWN||e.type==SDL_MOUSEBUTTONDOWN||e.type==SDL_MOUSEMOTION){usingPad=false;}
+  if(e.type==SDL_CONTROLLERBUTTONDOWN||(e.type==SDL_CONTROLLERAXISMOTION&&abs(e.caxis.value)>22000)){usingPad=true;}else if(e.type==SDL_KEYDOWN){usingPad=false;}else if(e.type==SDL_MOUSEBUTTONDOWN&&!keyboardActive()){usingPad=false;}
   if(!pendingLaunch.empty()||bootMotion){if((e.type==SDL_KEYDOWN&&e.key.keysym.sym==SDLK_ESCAPE)||(e.type==SDL_CONTROLLERBUTTONDOWN&&e.cbutton.button==SDL_CONTROLLER_BUTTON_B)){pendingLaunch.clear();endMotion();dirty=true;}return;}
-  if(e.type==SDL_DISPLAYEVENT){displayCheck=0;dirty=true;return;}
+  if(e.type==SDL_DISPLAYEVENT){telemetry::message("time","display_changed",0);displayCheck=0;dirty=true;return;}
   if(appsWindow){Uint32 id=SDL_GetWindowID(appsWindow);
    if(e.type==SDL_WINDOWEVENT&&e.window.windowID==id){if(e.window.event==SDL_WINDOWEVENT_EXPOSED||e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED){appsDirty=true;dirty=true;}return;}
    if((e.type==SDL_MOUSEMOTION&&e.motion.windowID==id)||(e.type==SDL_MOUSEBUTTONDOWN&&e.button.windowID==id)){
@@ -356,11 +356,11 @@ struct Menu{
   }
   if(e.type==SDL_QUIT){if(windowed)done=true;return;}
   if(e.type==SDL_WINDOWEVENT){if(e.window.event==SDL_WINDOWEVENT_EXPOSED||e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED||e.window.event==SDL_WINDOWEVENT_RESTORED){forcePresent=true;dirty=true;}return;}
-  if(e.type==SDL_CONTROLLERDEVICEADDED||e.type==SDL_JOYDEVICEADDED){connect(e.cdevice.which);return;}
-  if(e.type==SDL_CONTROLLERDEVICEREMOVED){auto it=pads.find(e.cdevice.which);if(it!=pads.end()){SDL_GameControllerClose(it->second);pads.erase(it);}releasePad(e.cdevice.which);axis=0;comboStart=comboSelect=comboUsed=false;dirty=true;return;}
+  if(e.type==SDL_CONTROLLERDEVICEADDED||e.type==SDL_JOYDEVICEADDED){connect(e.cdevice.which);telemetry::message("time","controller_connected",0);return;}
+  if(e.type==SDL_CONTROLLERDEVICEREMOVED){auto it=pads.find(e.cdevice.which);if(it!=pads.end()){SDL_GameControllerClose(it->second);pads.erase(it);}releasePad(e.cdevice.which);telemetry::message("time","controller_disconnected",0);axis=0;comboStart=comboSelect=comboUsed=false;dirty=true;return;}
   if(e.type==SDL_MOUSEBUTTONDOWN&&e.button.windowID==SDL_GetWindowID(w)&&!(SDL_GetWindowFlags(w)&SDL_WINDOW_INPUT_FOCUS))SDL_SetWindowInputFocus(w);
   if(!power){
-   if(!keyboardActive()&&playerChord(e))return;
+   if(!nativeEditing&&!appEditing&&!searching&&!nativeChoosing&&playerChord(e))return;
    bool shortcut=(e.type==SDL_KEYDOWN&&(e.key.keysym.sym==SDLK_F8||e.key.keysym.sym==SDLK_F10))
     ||((e.type==SDL_CONTROLLERBUTTONDOWN||e.type==SDL_CONTROLLERBUTTONUP)&&(e.cbutton.button==SDL_CONTROLLER_BUTTON_START||e.cbutton.button==SDL_CONTROLLER_BUTTON_BACK));
    if((modern()||shortcut)&&dashEvent(e))return;
@@ -413,6 +413,7 @@ struct Menu{
   }
   if(power){
    SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_BLEND);fill(r,{0,0,1280,720},{10,20,14,155});SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_NONE);
+   if(microStart){double t=ease(double(millis()-microStart)/180.0);int h=std::max(1,int(430*t));SDL_Rect clip{365,392-h/2,550,h};SDL_RenderSetClipRect(r,&clip);}
    fill(r,{365,177,550,430},hzBg);fill(r,{365,177,550,82},hzPanel);
    icon(r,"power",397,195,42,rlGreen,hzPanel);txt(r,medium.p,powerConfirm?"Confirmar operação":"Energia",456,204,hzText);
    if(powerConfirm){
@@ -426,8 +427,9 @@ struct Menu{
     for(int i=0;i<powerItemCount();i++){auto q=powerRect(i);fill(r,q,selected==i?rlGreen:hzPanel);icon(r,symbols[i],q.x+18,q.y+9,40,selected==i?rlWhite:hzText,selected==i?rlGreen:hzPanel);txt(r,medium.p,labels[i],q.x+78,q.y+14,selected==i?rlWhite:hzText,q.w-90);}
     txt(r,small.p,"A / Enter: selecionar   •   B / Esc: voltar",400,560,hzMuted,490);
    }
+   SDL_RenderSetClipRect(r,nullptr);
   }
-  drawFocus();drawMotion();drawReturn();if(!bootMotion&&!launchWaiting)drawToast();
+  drawFocus();drawMotion();drawReturn();if(modern()&&!bootMotion&&!launchWaiting&&!power)drawKeyboard();if(!bootMotion&&!launchWaiting)drawToast();
   if(pendingPower){
    double age=uiMode=="max"||!powerLaunchPending?1080.0:double(millis()-powerRequestedAt);
    double fade=ease(age/280.0);
@@ -608,6 +610,20 @@ int main(int argc,char** argv){
   int px=0,py=0;bool located=presentLayout(ww,hh,[&](SDL_Rect src,SDL_Rect dst){if(contains(src,1244,360)){px=dst.x+(1244-src.x)*dst.w/src.w;py=dst.y+(360-src.y)*dst.h/src.h;}return true;});
   if(!located)return 1;click.button.x=px;click.button.y=py;menu.event(click);if(menu.screen!=6)return 1;
   menu.screen=0;menu.endMotion();
+  // R12.4: exercise the real event dispatch for a controller virtual keyboard.
+  // No Wi-Fi is touched; inject a secret row and cancel rather than submitting.
+  {
+   menu.screen=7;menu.nativePage="nm-connection-editor";menu.nativeRows={{"wifi:fixture","Rede de teste","","","secret"}};menu.dashIndex=0;
+   auto button=[&](Uint8 b){SDL_Event e{};e.type=SDL_CONTROLLERBUTTONDOWN;e.cbutton.button=b;e.cbutton.which=42;menu.event(e);};
+   button(SDL_CONTROLLER_BUTTON_A);if(!menu.nativeEditing||!menu.keyboardActive())return 1;
+   button(SDL_CONTROLLER_BUTTON_A);if(menu.nativeText!="1")return 1;
+   button(SDL_CONTROLLER_BUTTON_DPAD_RIGHT);button(SDL_CONTROLLER_BUTTON_A);if(menu.nativeText!="12")return 1;
+   SDL_Event axis{};axis.type=SDL_CONTROLLERAXISMOTION;axis.caxis.axis=SDL_CONTROLLER_AXIS_LEFTY;axis.caxis.value=30000;axis.caxis.which=42;menu.event(axis);
+   button(SDL_CONTROLLER_BUTTON_A);if(menu.nativeText!="12w")return 1;
+   SDL_Event motion{};motion.type=SDL_MOUSEMOTION;menu.event(motion);if(!menu.keyboardActive())return 1;
+   button(SDL_CONTROLLER_BUTTON_B);if(menu.nativeEditing||!menu.nativeText.empty())return 1;
+   menu.nativeRows.clear();menu.screen=0;menu.endMotion();
+  }
 
   if(!previews.empty()){
    std::error_code err;fs::create_directories(previews,err);if(err)return 1;
@@ -642,13 +658,13 @@ int main(int argc,char** argv){
    };
    for(auto& page:menu.settingTiles()){
     if(page.command=="energy")continue; // Modal preview saved above.
-    string name="R12.3-"+page.command;
+    string name="R12.4-"+page.command;
     if(!nativeSave(name.c_str(),page.command.c_str(),page.label.c_str()))return 1;
    }
-   if(!nativeSave("R12.3-envio-relatorios","remote-diagnostic","Envio de relatórios"))return 1;
-   if(!nativeSave("R12.3-editar-perfil","profile-edit:default","Editar perfil"))return 1;
-   if(!nativeSave("R12.3-recuperacao","recovery","Backup e recuperação"))return 1;
-   if(!nativeSave("R12.3-atualizacoes","update","Atualizações RetroLinux"))return 1;
+   if(!nativeSave("R12.4-envio-relatorios","remote-diagnostic","Envio de relatórios"))return 1;
+   if(!nativeSave("R12.4-editar-perfil","profile-edit:default","Editar perfil"))return 1;
+   if(!nativeSave("R12.4-recuperacao","recovery","Backup e recuperação"))return 1;
+   if(!nativeSave("R12.4-atualizacoes","update","Atualizações RetroLinux"))return 1;
    if(!nativeSave("11-config-emuladores","retrolinux-emulators","Emuladores"))return 1;
    if(!previewChoice("N64")||!save("11b-emuladores-opcoes",7,menu.dashIndex))return 1;menu.closeNativeChoice();
    if(!nativeSave("12-config-resolucao","arandr","Resolução de tela"))return 1;
@@ -727,7 +743,7 @@ int main(int argc,char** argv){
   double sum=0;for(auto x:times)sum+=x;std::sort(times.begin(),times.end());
   std::vector<double> anim;menu.windowed=false;menu.screen=0;menu.dirty=true;menu.draw();menu.dashTab(1);for(int i=0;i<30;i++){auto at=telemetry::Clock::now();menu.motionStart=menu.millis()-i*12;menu.dirty=true;menu.draw();anim.push_back(std::chrono::duration<double,std::milli>(telemetry::Clock::now()-at).count());}menu.endMotion();
   std::sort(anim.begin(),anim.end());double aSum=0;int missed=0;for(double v:anim){aSum+=v;if(v>16.67)missed++;}
-  std::sort(compose.begin(),compose.end());std::sort(transfer.begin(),transfer.end());std::cout<<"{\"composition_p95_ms\":"<<compose[85]<<",\"transfer_p95_ms\":"<<transfer[85]<<",\"frames\":"<<times.size()<<",\"mean_ms\":"<<sum/times.size()<<",\"p50_ms\":"<<times[45]<<",\"p95_ms\":"<<times[85]<<",\"p99_ms\":"<<times[89]<<",\"max_ms\":"<<times.back()<<",\"animation_mean_ms\":"<<aSum/anim.size()<<",\"animation_p95_ms\":"<<anim[28]<<",\"animation_over_16ms\":"<<missed<<",\"backend\":\""<<(gpu?"hardware":"software")<<"\"}\n";
+  std::sort(compose.begin(),compose.end());std::sort(transfer.begin(),transfer.end());std::cout<<"{\"composition_p95_ms\":"<<compose[85]<<",\"transfer_p95_ms\":"<<transfer[85]<<",\"fps\":"<<(sum>0?1000*times.size()/sum:0)<<",\"frames\":"<<times.size()<<",\"mean_ms\":"<<sum/times.size()<<",\"p50_ms\":"<<times[45]<<",\"p95_ms\":"<<times[85]<<",\"p99_ms\":"<<times[89]<<",\"max_ms\":"<<times.back()<<",\"animation_mean_ms\":"<<aSum/anim.size()<<",\"animation_p95_ms\":"<<anim[28]<<",\"animation_over_16ms\":"<<missed<<",\"backend\":\""<<(gpu?"hardware":"software")<<"\"}\n";
   menu.done=true;
  }
  if(!smoke&&!benchmark){std::ifstream uptime("/proc/uptime");double seconds=0;uptime>>seconds;

@@ -35,7 +35,7 @@ ProfileStats readStats(const string& pid){
 }
 ProfileStats& profileStats(const string& id){auto it=statsCache.find(id);if(it==statsCache.end())it=statsCache.emplace(id,readStats(id)).first;return it->second;}
 string favoriteConsole(const ProfileStats& st){if(st.games.empty())return "—";auto it=std::max_element(st.consoles.begin(),st.consoles.end());return *it>0?systems[it-st.consoles.begin()].name:"—";}
-void openStats(){if(dashIndex<0||dashIndex>=int(profiles.size()))return;beginTileMotion();statsProfileId=profiles[dashIndex].id;statsOriginIndex=dashIndex;screen=9;dirty=true;}
+void openStats(){if(dashIndex<0||dashIndex>=int(profiles.size()))return;beginMotion(1);statsProfileId=profiles[dashIndex].id;statsOriginIndex=dashIndex;screen=9;dirty=true;}
 void statKpi(SDL_Rect q,const string& label,const string& value){fill(r,q,rlWhite);txt(r,small.p,label,q.x+12,q.y+9,hzMuted,q.w-24);txt(r,medium.p,value,q.x+12,q.y+31,rlGreen,q.w-24);}
 void drawProfileStats(const string& id,const string& name){
  fill(r,{664,159,527,455},hzPanel);

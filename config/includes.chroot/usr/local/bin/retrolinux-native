@@ -10,6 +10,9 @@ import retrolinux_diagnostic_full as full
 import retrolinux_remote_menu as remote_menu
 BASE=p.base()
 HERE=Path(__file__).parent
+def network_event(event,rc,category="connected"):
+    import retrolinux_log as log
+    log.log("sistema",event,returncode=rc,network_result=category)
 def command(*args, timeout=4):
     try:
         r=subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=timeout,env={**os.environ,"LC_ALL":"C"} if args[0]=="nmcli" else None)
@@ -232,6 +235,9 @@ def rows(page,refresh=False):
         row("","Versão instalada","RetroLinux","Atualizações do sistema somente após instalação em disco.")
         row("check-update" if not live else "","Verificar atualizações","Buscar" if not live else "Após instalar","Consulta manifesto assinado do projeto.")
         row("install-update" if not live else "","Instalar atualização","Confirmar" if not live else "Após instalar","Exige autorização administrativa, internet e espaço livre.","choice" if not live else "")
+        row("update-history","Histórico de atualizações","Abrir","Registro de versões instaladas e recuperadas.","page")
+    elif page=="update-history":
+        row("read-update-history","Consultar histórico","Abrir","Exibe o histórico de instalações e recuperações autorizadas.")
     elif page=="recovery":
         row("backup","Criar backup completo","Criar","Preserva jogos, saves e preferências elegíveis.")
         row("export-profile","Exportar perfil ativo","Exportar","Gera arquivo ZIP local.")
@@ -384,6 +390,14 @@ def act(page,k,v):
         if k=="install-update" and v!="yes":raise ValueError("Confirmação inválida.")
         result=command("pkexec","/usr/local/libexec/retrolinux-update","check" if k=="check-update" else "install",timeout=1200)
         for line in result.splitlines()[:10]:row("","Resultado",line[:160],"Atualização assinada.")
+    elif page=="update-history" and k=="read-update-history":
+        import json
+        result=command("pkexec","/usr/local/libexec/retrolinux-update","history",timeout=30)
+        records=json.loads(result)
+        for item in reversed(records[-30:]):
+            event={"started":"Iniciada","installed":"Instalada","failed":"Falha","restored":"Restaurada","recovery_pending":"Recuperação necessária"}.get(item.get("event"),"Registro")
+            row("",event,item.get("version",""),item.get("date",""))
+        if not records:row("","Histórico vazio","","Nenhuma atualização registrada.")
     elif page=="recovery":
         if k in ("safe-mode","reset-preferences","recover-update"):
             if v=="cancel":return
@@ -500,15 +514,20 @@ def act(page,k,v):
                 if v:args+=["--ask"]
                 args+=["device","wifi","connect",ssid]
                 r=subprocess.run(args,input=v+"\n" if v else None,text=True,capture_output=True,timeout=70,env={**os.environ,"LC_ALL":"C"})
-                if r.returncode==0:row("","Wi-Fi conectado","Sucesso","Conexão estabelecida.","wifi-success");return
+                if r.returncode==0:
+                    network_event("wifi_connected",0)
+                    row("","Wi-Fi conectado","Sucesso","Conexão estabelecida.","wifi-success");return
                 error=r.returncode
-            except subprocess.TimeoutExpired:error=3
+                message=r.stderr.lower()
+                category=("authentication" if any(x in message for x in ("secrets","password","authentication")) else "dhcp" if "dhcp" in message or "ip configuration" in message else "not_found" if "not found" in message or "no network" in message else "timeout" if error==3 else "other")
+            except subprocess.TimeoutExpired:error=3;category="timeout"
             # NetworkManager may complete after nmcli's timeout; verify active SSID.
             try:
                 active=command("nmcli","-t","-e","yes","-f","IN-USE,SSID","device","wifi","list","--rescan","no",timeout=5)
                 if any(split_nmcli(l)==["*",ssid] for l in active.splitlines()):
                     row("","Wi-Fi conectado","Sucesso","Conexão estabelecida.","wifi-success");return
             except (OSError,RuntimeError):pass
+            network_event("wifi_failed",error,category)
             row("","Não foi possível conectar","Falha","Tempo limite excedido. Confira sinal e DHCP." if error==3 else "Verifique senha, segurança da rede e adaptador.","wifi-failure")
     elif page=="blueman-manager":
         if k=="power":command("bluetoothctl","power","on" if v=="true" else "off")

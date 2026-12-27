@@ -18,8 +18,9 @@ class InputHotfix(unittest.TestCase):
         kill=Mock();toggle=Mock()
         sdl=Mock()
         sdl.SDL_GameControllerGetButton.return_value=0
+        sdl.SDL_GameControllerGetAxis.return_value=0
         sdl.SDL_JoystickCurrentPowerLevel.return_value=3
-        g={"os":SimpleNamespace(kill=kill),"time":time,"clock_text":"","pid":4711,"display":1,"key":20,"x":SimpleNamespace(XQueryKeymap=query),"C":C,"oldkey":False,"previous":set(),"player_state":[],"sdl_ok":True,"sdl":sdl,"pads":{7:8},"opened":True,"pad_slots":{7:0},"associations":["default","","",""],"association_art":[None]*4,"modal":False,"toggle":toggle,"redraw":Mock()}
+        g={"os":SimpleNamespace(kill=kill),"time":time,"clock_text":"","pid":4711,"display":1,"key":20,"x":SimpleNamespace(XQueryKeymap=query),"C":C,"oldkey":False,"previous":set(),"player_state":[],"sdl_ok":True,"sdl":sdl,"pads":{7:8},"opened":True,"pad_slots":{7:0},"associations":["default","","",""],"association_art":[None]*4,"modal":False,"target_slot":0,"toggle":toggle,"redraw":Mock()}
         exec(compile(ast.Module(body=[fn],type_ignores=[]),"<poll>","exec"),g)
         self.assertTrue(g["poll"]());kill.assert_called_with(4711,0);toggle.assert_called_once_with()
         self.assertTrue(g["poll"]());toggle.assert_called_once()

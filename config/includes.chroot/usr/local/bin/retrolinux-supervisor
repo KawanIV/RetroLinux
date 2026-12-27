@@ -178,7 +178,10 @@ def run(menu):
                     elif parts[0]=="time" and len(parts)==3:
                         try: ms=int(parts[2])
                         except ValueError: continue
-                        key=parts[1]; arr=timings.setdefault(key,collections.deque(maxlen=200));arr.append(ms)
+                        key=parts[1]
+                        if key in ("controller_connected","controller_disconnected","display_changed"):
+                            diag.log("sistema",key);continue
+                        arr=timings.setdefault(key,collections.deque(maxlen=200));arr.append(ms)
                         if mode=="boot" and key.startswith("boot_"):
                             last=time.monotonic();last_action=key
                         if ms>=100 or key.startswith("boot"):
@@ -187,7 +190,7 @@ def run(menu):
             now=time.monotonic()
             if not info_started and now-start>=60:
                 info_started=True;threading.Thread(target=system_info,daemon=True).start()
-            interval=2 if (diag.root()/".detalhado").exists() else 10
+            interval=30 if mode=="child" else (5 if (diag.root()/".detalhado").exists() else 10)
             if now-last_sample>=interval:
                 if mode=="boot":
                     diag.log("sistema","boot_espera",wait_channel=read(f"/proc/{proc.pid}/wchan").strip(),seconds=round(now-start,2))

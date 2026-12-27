@@ -148,7 +148,7 @@ def collect(benchmark=True):
             # Avoid duplicate automatic request: queue only after full report is committed.
             return result
         probe("benchmark",bench)
-    report={"schema":1,"release":"R12.3","id":uuid.uuid4().hex,"date":datetime.datetime.now().astimezone().isoformat(timespec="seconds"),"boot":log.BOOT,"seconds":round(time.monotonic()-start,2),"sections":sections}
+    report={"schema":1,"release":"R12.4","id":uuid.uuid4().hex,"date":datetime.datetime.now().astimezone().isoformat(timespec="seconds"),"boot":log.BOOT,"seconds":round(time.monotonic()-start,2),"sections":sections}
     report["health"]=health(sections)
     store().mkdir(mode=0o700,parents=True,exist_ok=True)
     p.atomic(store()/(report["id"]+".json"),json.dumps(report,ensure_ascii=False))
@@ -201,7 +201,8 @@ def export():
     target=dest/("RetroLinux-diagnostico-"+time.strftime("%Y%m%d-%H%M%S")+"-"+uuid.uuid4().hex[:6]+".zip")
     report=latest()
     if report is None:report=collect()
-    log.export(target,"RetroLinux R12.3 — diagnóstico completo",extra={"diagnostico-completo.json":report,"historico-diagnosticos.json":history()})
+    import retrolinux_remote as remote
+    log.export(target,"RetroLinux R12.4 — diagnóstico completo",extra={"diagnostico-completo.json":report,"historico-diagnosticos.json":history(),"relatorio.json":remote.report("manual")})
     return target
 
 def remote_snapshot(report):
@@ -220,5 +221,65 @@ def remote_snapshot(report):
             if not all(re.fullmatch(r"0x[0-9a-fA-F]{4}",x.get(k,"")) for k in ("vendor","device")):continue
             devices.append({"bus":kind,"vendor":x["vendor"],"device":x["device"],"driver":token(x.get("driver")) or ""})
     # R12.2 identifies the transport extension accepted by the deployed relay.
-    # The local report above carries the actual R12.3 system release.
+    # The local report above carries the actual R12.4 system release.
     return {"id":report["id"],"release":"R12.2","date":report["date"],"metrics":vals,"devices":devices[:128]}
+
+# A numeric, fixed-schema technical extension. No arbitrary strings, file
+# paths, ROM names, SSIDs, serials, raw kernel messages, or account values.
+TECH_FIELDS={
+ "memory":("MemTotal","MemAvailable","SwapTotal","SwapFree","Slab","SReclaimable","Committed_AS"),
+ "vm":("pgfault","pgmajorfault","pswpin","pswpout","oom_kill","compact_stall","compact_fail"),
+ "storage":("free_mib","total_mib"),
+ "cpu":("throttle_count",),
+ "peripherals":("controllers","bluetooth_adapters","audio_cards"),
+ "audio":("cards","server_available"),
+ "stability":("oom","gpu","storage","firmware","thermal","audio","network"),
+ "hardware":("logical_cpus",),
+ "video":("vulkan_probe_available",),
+ "benchmark":("sha256_mib_s","memory_copy_mib_s","file_write_sync_mib_s","file_read_buffered_mib_s","ram_mib","logical_cpus","ui_fps","ui_mean_ms","ui_p95_ms","ui_max_ms","ui_animation_p95_ms","ui_animation_mean_ms","ui_animation_over_16ms","ui_compose_mean_ms","ui_transfer_mean_ms","ui_rss_kib")
+}
+def technical_snapshot(report):
+    from retrolinux_remote import numeric
+    s=report.get("sections",{});out={}
+    def add(key,v):
+        if numeric(v) or type(v)==bool:out[key]=v
+    for group,keys in TECH_FIELDS.items():
+        row=s.get(group) or {}
+        if isinstance(row,dict):
+            for key in keys:add(group+"."+key,row.get(key))
+    for name in ("ctxt","intr","processes","procs_running","procs_blocked"):
+        add("cpu."+name,(s.get("cpu") or {}).get("counters",{}).get(name))
+    for name in ("frequency_khz","temperatures_c"):
+        for i,v in enumerate((s.get("cpu") or {}).get(name,[])[:64]):add("cpu."+name+"."+str(i),v)
+    for resource in ("cpu","memory","io"):
+        for mode in ("some","full"):
+            for metric in ("avg10","avg60","avg300","total"):
+                add("pressure."+resource+"."+mode+"."+metric,(s.get("pressure") or {}).get(resource,{}).get(mode,{}).get(metric))
+    for i,item in enumerate((s.get("storage") or {}).get("devices",[])[:8]):
+        for key in ("size_mib","rotational"):add("storage.device."+str(i)+"."+key,item.get(key))
+        if item.get("smart") in ("ok","falha"):add("storage.device."+str(i)+".smart_ok",item["smart"]=="ok")
+    for i,item in enumerate(s.get("power") or []):
+        if i>=8:break
+        for key in ("capacity_pct","power_uw"):add("power."+str(i)+"."+key,item.get(key))
+    for i,item in enumerate(s.get("network") or []):
+        if i>=16:break
+        add("network."+str(i)+".speed_mbps",item.get("speed_mbps"))
+        add("network."+str(i)+".wifi",item.get("type")=="wifi")
+        add("network."+str(i)+".up",item.get("state")=="up")
+    for i,item in enumerate((s.get("video") or {}).get("monitors",[])[:16]):
+        add("video.monitor."+str(i)+".active",item.get("active"))
+        for j,mode in enumerate(item.get("modes",[])[:15]):
+            m=re.fullmatch(r"(\d{2,5})x(\d{2,5})",mode)
+            if m:add(f"video.monitor.{i}.mode.{j}.width",int(m[1]));add(f"video.monitor.{i}.mode.{j}.height",int(m[2]))
+    return {"schema":1,"release":"R12.4","metrics":out,"available_sections":[k for k,v in s.items() if k in {*TECH_FIELDS,"drivers","pressure","clock","boot","network","power","components","emulators","interface","emulator_sessions","failures","fragmentation","integrity"} and v is not None]}
+
+def lightweight_report():
+    """No subprocess, disk benchmark, or privileged probe. Used for remote
+    events while no game is active and a full snapshot does not exist."""
+    return {"sections":{
+       "memory":metrics("/proc/meminfo",set(TECH_FIELDS["memory"])),
+       "vm":metrics("/proc/vmstat",set(TECH_FIELDS["vm"])),
+       "pressure":pressure(),
+       "cpu":{"counters":metrics("/proc/stat",{"ctxt","intr","processes","procs_running","procs_blocked"}),"temperatures_c":temperatures()},
+       "hardware":{"logical_cpus":os.cpu_count()},
+       "peripherals":{"controllers":len(list(Path("/dev/input").glob("js*"))),"bluetooth_adapters":len(list(Path("/sys/class/bluetooth").glob("hci*"))),"audio_cards":len(list(Path("/sys/class/sound").glob("card*")))}}}
