@@ -12,7 +12,11 @@ def curl(url,path):
 manifest=[]
 for name,repo,pattern,filename in specs:
     meta=dest/(name+".release.json")
-    curl("https://api.github.com/repos/"+repo+"/releases/latest",meta)
+    prepared = Path(__file__).resolve().parent / ".release-metadata" / (name + ".json")
+    if prepared.is_file():
+        meta.write_bytes(prepared.read_bytes())
+    else:
+        curl("https://api.github.com/repos/"+repo+"/releases/latest",meta)
     data=json.loads(meta.read_text());assets=[a for a in data.get("assets",[]) if re.search(pattern,a["name"]) and "aarch64" not in a["name"].lower() and "arm64" not in a["name"].lower()]
     if not assets:raise SystemExit("Nenhum artefato oficial AMD64 encontrado: "+repo)
     assets.sort(key=lambda a:("avx2" in a["name"].lower(),"arm" in a["name"].lower(),a["name"]));a=assets[0];url=a["browser_download_url"];digest=a.get("digest") or ""
