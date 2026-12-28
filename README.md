@@ -535,3 +535,45 @@ em integrations/google-apps-script. Consulte tests/VALIDACAO-R12.2.md.
   de benchmark via RETROLINUX_QUALITY_BASELINE no ambiente de build.
   Não se usa a diferença de FPS de máquinas diferentes como regressão.
 - Consulte TESTE-R12.4.md para os cenários a conferir em hardware.
+
+## R12.5 — experiência de console
+
+A R12.5 é cumulativa: inclui as correções de R12.4 de navegação, menu rápido,
+indicadores de jogadores, animações e diagnóstico técnico. O fluxo inicia
+diretamente na interface Horizonte; não requer configuração inicial.
+
+- **RetroAchievements:** usuário + senha, autenticação explícita, token local,
+  estado da última verificação, modo Hardcore e opção de desconectar. A chave Web
+  API é opcional e fica em Estatísticas avançadas; não é necessária para jogar
+  com conquistas. Sem serviço adicional durante o jogo.
+- **Apps > Downloads:** central de arquivos, estado dos downloads Firefox
+  (parciais), progresso e falhas recentes do WebKit, importador e pendências.
+  O WebKit grava em arquivo parcial e publica o resultado após concluir.
+- **Jogos:** Y, F7 ou botão direito abre ações do jogo: jogar, retomar estado
+  automático quando disponível, favoritos, estatísticas, conquistas, saves e
+  ajustes por jogo. Excluir exige confirmação; jogos multidisco continuam sendo
+  organizados pelo gerenciador de arquivos.
+- **Saves:** data, tamanho, captura PNG nativa quando existente, cópia/exportação,
+  restauração para estado automático com backup e exclusão confirmada.
+- **Armazenamento:** consulta de espaço livre e estimativas limitadas por pasta.
+- **Controles/perfis:** teste SDL de eixos e botões, sensibilidade, associação
+  exclusiva de perfis, criação para P2–P4 sem alterar P1, visitante temporário.
+  Reordenar associação não remapeia a porta física do emulador.
+- **Multiplayer local:** o dono da sessão mantém saves e RetroAchievements.
+  Participantes reconhecidos têm estatísticas locais separadas, sem atribuição
+  artificial de conquistas. O tempo é aproximado de presença na sessão (não
+  cronômetro de atividade contínua do jogador).
+- **Menu rápido:** recuperação de controle desconectado, reconexão por GUID
+  quando inequívoca; permitir continuar sem controle. Recursos de pausa e
+  retomada dependem do emulador, e a integração é para RetroArch.
+- **Aplicativos personalizados:** Y/F7/botão direito abre edição, motor, ícone,
+  ordem, limpeza de dados e remoção com confirmação.
+- **Sistema:** configuração inicial opcional, opções avançadas, informações
+  do sistema e suspensão somente quando logind informa suporte.
+- **Relatórios:** o receptor em integrations aceita as versões anteriores,
+  R12.4 e R12.5. Para preservar a extensão técnica de R12.5 no e-mail, atualize
+  o Google Apps Script com o arquivo incluído; mantenha sua URL implantada.
+
+Veja TESTE-R12.5.md. As novas telas usam o renderer SDL existente; testes reais
+do compilador/SDL, autenticação remota e hardware são necessários antes de
+considerar a versão estável.

@@ -154,7 +154,7 @@ def hardware():
     out['gpu_pci_ids']=gpu[:4]
     return out
 def report(reason):
-    data={'schema':1,'release':'R12','system_release':'R12.4','created_utc':utc(),'reason':reason,'device_id':device(),'report_id':uuid.uuid4().hex,'hardware':hardware(),'events':[]}
+    data={'schema':1,'release':'R12','system_release':'R12.5','created_utc':utc(),'reason':reason,'device_id':device(),'report_id':uuid.uuid4().hex,'hardware':hardware(),'events':[]}
     for channel in EVENTS:
         rows=[]
         for suffix in ('.1',''):

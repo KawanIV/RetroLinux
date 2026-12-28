@@ -151,7 +151,7 @@ def draw_guide(c,tab="game",selected=0,hardcore=False,name="Jogador",avatar=None
             text(c,label,222,y,14,"muted",False,145);text(c,value,370,y,15,"text",False,360)
         ra=stats.get("ra")
         text(c,"Conquistas RA",222,400,14,"muted",False,145);text(c,str(ra["achievements"])+" • "+str(ra["hardcore"])+" HC / "+str(ra["softcore"])+" SC" if ra else "Não sincronizado",370,400,15,"text",False,360)
-        if session_seconds is not None:text(c,"Sessão atual: "+duration(session_seconds),222,426,14,"green",True,500)
+        if session_seconds is not None:text(c,"Sessão atual: "+duration(session_seconds)+" • Multiplayer: "+duration(stats.get("multiplayer_seconds",0)),222,426,14,"green",True,500)
         text(c,"P1: troca aplicada ao sair." if player==0 else "A associação deste jogador é imediata.",222,448,14,"muted",False,510)
     if message:text(c,message,218,461,14,"muted",False,520)
     rect(c,0,H-48,W,48,"panel")

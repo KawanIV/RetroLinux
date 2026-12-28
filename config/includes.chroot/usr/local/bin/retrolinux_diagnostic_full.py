@@ -148,7 +148,7 @@ def collect(benchmark=True):
             # Avoid duplicate automatic request: queue only after full report is committed.
             return result
         probe("benchmark",bench)
-    report={"schema":1,"release":"R12.4","id":uuid.uuid4().hex,"date":datetime.datetime.now().astimezone().isoformat(timespec="seconds"),"boot":log.BOOT,"seconds":round(time.monotonic()-start,2),"sections":sections}
+    report={"schema":1,"release":"R12.5","id":uuid.uuid4().hex,"date":datetime.datetime.now().astimezone().isoformat(timespec="seconds"),"boot":log.BOOT,"seconds":round(time.monotonic()-start,2),"sections":sections}
     report["health"]=health(sections)
     store().mkdir(mode=0o700,parents=True,exist_ok=True)
     p.atomic(store()/(report["id"]+".json"),json.dumps(report,ensure_ascii=False))
@@ -202,7 +202,7 @@ def export():
     report=latest()
     if report is None:report=collect()
     import retrolinux_remote as remote
-    log.export(target,"RetroLinux R12.4 — diagnóstico completo",extra={"diagnostico-completo.json":report,"historico-diagnosticos.json":history(),"relatorio.json":remote.report("manual")})
+    log.export(target,"RetroLinux R12.5 — diagnóstico completo",extra={"diagnostico-completo.json":report,"historico-diagnosticos.json":history(),"relatorio.json":remote.report("manual")})
     return target
 
 def remote_snapshot(report):
@@ -221,7 +221,7 @@ def remote_snapshot(report):
             if not all(re.fullmatch(r"0x[0-9a-fA-F]{4}",x.get(k,"")) for k in ("vendor","device")):continue
             devices.append({"bus":kind,"vendor":x["vendor"],"device":x["device"],"driver":token(x.get("driver")) or ""})
     # R12.2 identifies the transport extension accepted by the deployed relay.
-    # The local report above carries the actual R12.4 system release.
+    # The local report above carries the actual R12.5 system release.
     return {"id":report["id"],"release":"R12.2","date":report["date"],"metrics":vals,"devices":devices[:128]}
 
 # A numeric, fixed-schema technical extension. No arbitrary strings, file
@@ -271,7 +271,7 @@ def technical_snapshot(report):
         for j,mode in enumerate(item.get("modes",[])[:15]):
             m=re.fullmatch(r"(\d{2,5})x(\d{2,5})",mode)
             if m:add(f"video.monitor.{i}.mode.{j}.width",int(m[1]));add(f"video.monitor.{i}.mode.{j}.height",int(m[2]))
-    return {"schema":1,"release":"R12.4","metrics":out,"available_sections":[k for k,v in s.items() if k in {*TECH_FIELDS,"drivers","pressure","clock","boot","network","power","components","emulators","interface","emulator_sessions","failures","fragmentation","integrity"} and v is not None]}
+    return {"schema":1,"release":"R12.5","metrics":out,"available_sections":[k for k,v in s.items() if k in {*TECH_FIELDS,"drivers","pressure","clock","boot","network","power","components","emulators","interface","emulator_sessions","failures","fragmentation","integrity"} and v is not None]}
 
 def lightweight_report():
     """No subprocess, disk benchmark, or privileged probe. Used for remote

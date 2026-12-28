@@ -1,7 +1,7 @@
 // Included in Menu. Cached per profile; no renderer or background service.
 struct StatsGame{string name;int console=-1;long long seconds=0,count=0,last=0;};
 struct ProfileStats{
- long long seconds=0,sessions=0,created=0,raAt=0,awards=0,hard=0,soft=0;
+ long long seconds=0,sessions=0,created=0,coSeconds=0,coSessions=0,raAt=0,awards=0,hard=0,soft=0;
  bool raAvailable=false;std::array<long long,10> consoles{};
  std::vector<StatsGame> games,recent;std::map<string,long long> months;
 };
@@ -21,6 +21,7 @@ ProfileStats readStats(const string& pid){
    st.seconds+=g.seconds;st.sessions+=g.count;if(g.console>=0)st.consoles[g.console]+=g.seconds;st.games.push_back(g);
   }catch(...){}
  }
+ {std::ifstream co(base/"multiplayer.tsv");string line;while(std::getline(co,line)){std::istringstream in(line);string key,val,stamp;if(std::getline(in,key,'\t')&&std::getline(in,val,'\t')&&std::getline(in,stamp,'\t'))try{auto secs=std::stoll(val);if(secs>=0&&secs<=86400){st.coSeconds+=secs;st.coSessions++;}}catch(...){}}}
  std::sort(st.games.begin(),st.games.end(),[](auto&a,auto&b){return a.seconds==b.seconds?a.name<b.name:a.seconds>b.seconds;});
  st.recent=st.games;std::sort(st.recent.begin(),st.recent.end(),[](auto&a,auto&b){return a.last>b.last;});
  std::ifstream m(base/"play-months.tsv");string month;long long secs;while(m>>month>>secs)if(month.size()==7&&month[4]=='-'&&secs>=0&&secs<1000000000000LL)st.months[month]=secs;
@@ -54,7 +55,7 @@ void drawProfileStats(const string& id,const string& name){
  label(348,"Jogo favorito",st.games.empty()?"—":st.games[0].name);
  label(375,"Console favorito",favoriteConsole(st));
  label(402,"Último jogo",st.recent.empty()?"—":st.recent[0].name);
- label(429,"Jogador desde",dateLabel(st.created));
+ label(429,"Multiplayer local",timeLabel(st.coSeconds)+" • "+std::to_string(st.coSessions)+" sessões");
  label(456,"Conquistas RA",st.raAvailable?std::to_string(st.awards):"Não sincronizado");
  label(483,"Pontos HC / SC",st.raAvailable?std::to_string(st.hard)+" / "+std::to_string(st.soft):"—");
  const char* labels[]={"Editar perfil","Alterar emblema","Estatísticas","Usar perfil"};
@@ -77,6 +78,6 @@ void drawStatsDetails(){
  if(st.months.empty())txt(r,small.p,"Sem registros mensais",879,281,hzMuted,290);
  long long mm=1;std::vector<std::pair<string,long long>> months(st.months.begin(),st.months.end());if(months.size()>6)months.erase(months.begin(),months.end()-6);for(auto&m:months)mm=std::max(mm,m.second);
  for(int i=0;i<int(months.size());i++){auto&m=months[i];int y=281+i*39;txt(r,small.p,m.first,879,y,hzText,105);fill(r,{973,y+6,117,12},rlWhite);int w=int(117.*m.second/mm);if(w)fill(r,{973,y+6,w,12},rlGreen);txt(r,small.p,timeLabel(m.second),1095,y,hzMuted,88);}
- txt(r,small.p,"Meses registrados a partir da R11.5.",879,541,hzMuted,294);
+ txt(r,small.p,"Multiplayer: "+timeLabel(st.coSeconds)+" • "+std::to_string(st.coSessions)+" sessões",879,541,hzMuted,294);
  txt(r,small.p,st.raAvailable?"RA atualizado: "+dateLabel(st.raAt):"RA: sincronize em Conquistas.",879,574,hzMuted,296);
 }

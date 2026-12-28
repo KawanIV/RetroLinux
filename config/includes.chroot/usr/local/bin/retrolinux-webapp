@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Launch a standalone WebKit or isolated Firefox web application."""
-import sys, os, subprocess
+import sys, os, subprocess, uuid, json, time
 from pathlib import Path
 from urllib.parse import urlsplit, quote_plus
 import retrolinux_webapps as manager
@@ -42,7 +42,15 @@ def main():
     storage=WebKit2.WebsiteDataManager(base_data_directory=str(data/"data"),base_cache_directory=str(data/"cache"))
     webcontext=WebKit2.WebContext.new_with_website_data_manager(storage)
     webcontext.get_cookie_manager().set_persistent_storage(str(data/"cookies.sqlite"),WebKit2.CookiePersistentStorage.SQLITE)
-    view=WebKit2.WebView.new_with_context(webcontext);downloads={};history=[]
+    view=WebKit2.WebView.new_with_context(webcontext);downloads={};history=[];targets={};records={}
+    from retrolinux_profiles import base,atomic
+    def record(d,state,fraction=0):
+        if d not in records:return
+        old=records[d];now=time.monotonic()
+        if state=="active" and now-old.get("last",0)<1:return
+        old["last"]=now
+        try:atomic(base()/"download-progress"/(old["id"]+".json"),json.dumps({"name":downloads.get(d,old.get("name","Arquivo")),"state":state,"fraction":max(0,min(1,fraction)),"updated":time.time(),"pid":os.getpid()}))
+        except OSError:pass
     bg=Gdk.RGBA();bg.parse("#f0f2f2");view.set_background_color(bg)
     def leave():
         if downloads:
@@ -102,9 +110,9 @@ def main():
     w.connect("key-press-event",keypress)
     context=view.get_context()
     def download(ctx,d):
-        downloads[d]="Arquivo"
+        downloads[d]="Arquivo";records[d]={"id":uuid.uuid4().hex,"name":"Arquivo"}
         def update(*_):
-            fraction=max(0,min(1,d.get_estimated_progress()));progress.set_fraction(fraction);progress.set_text(f"{fraction*100:.0f}%");download_status.set_text(downloads.get(d,"Arquivo")+" — "+str(len(downloads))+" ativo(s)")
+            fraction=max(0,min(1,d.get_estimated_progress()));progress.set_fraction(fraction);progress.set_text(f"{fraction*100:.0f}%");download_status.set_text(downloads.get(d,"Arquivo")+" — "+str(len(downloads))+" ativo(s)");record(d,"active",fraction)
         d.connect("notify::estimated-progress",update);update()
         def choose(download,suggested):
             path=Path.home()/"RetroLinux/Downloads"
@@ -113,21 +121,27 @@ def main():
             chooser=Gtk.FileChooserDialog(title="Salvar download",parent=w,action=Gtk.FileChooserAction.SAVE)
             chooser.add_buttons("Cancelar",Gtk.ResponseType.CANCEL,"Salvar",Gtk.ResponseType.OK);chooser.set_current_folder(str(path));chooser.set_current_name(Path(suggested).name);chooser.set_do_overwrite_confirmation(True)
             if chooser.run()==Gtk.ResponseType.OK:
-                filename=chooser.get_filename();downloads[d]=Path(filename).name;d.set_destination(Gio.File.new_for_path(filename).get_uri())
+                filename=Path(chooser.get_filename());downloads[d]=filename.name;records[d]["name"]=filename.name
+                partial=filename.with_name(filename.name+".rl-"+uuid.uuid4().hex[:8]+".part");targets[d]=(filename,partial);d.set_destination(Gio.File.new_for_path(str(partial)).get_uri())
             else:d.cancel()
             chooser.destroy();return True
         def finish(_):
-            name=downloads.pop(d,None)
+            result=targets.pop(d,None)
+            if result:
+                final,partial=result
+                try:os.replace(partial,final)
+                except OSError:record(d,"failed");status.set_text("Não foi possível finalizar o download");downloads.pop(d,None);records.pop(d,None);return
+            record(d,"complete",1);name=downloads.pop(d,None);records.pop(d,None)
             if name:history.append((name,"Concluído"));status.set_text("Download concluído");download_status.set_text(name+" — concluído");progress.set_fraction(1);progress.set_text("100%")
             if name:
                 try:
                     import retrolinux_profiles as p
-                    file=Gio.File.new_for_uri(d.get_destination()).get_path()
+                    file=str(result[0]) if result else None
                     if file and Path(file).parent.resolve()!=(Path.home()/"RetroLinux/Downloads").resolve() and p.read(p.base()/"auto-import","true")=="true":
                         subprocess.Popen(["retrolinux-import","--prepare",file],start_new_session=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                 except (OSError,ValueError,TypeError):pass
         def failed(_,err):
-            name=downloads.pop(d,None)
+            record(d,"failed");name=downloads.pop(d,None);records.pop(d,None);targets.pop(d,None)
             if name:history.append((name,"Interrompido"));status.set_text("Download interrompido");download_status.set_text(name+" — interrompido");progress.set_fraction(0);progress.set_text("Falhou")
         d.connect("decide-destination",choose);d.connect("finished",finish);d.connect("failed",failed)
     context.connect("download-started",download)

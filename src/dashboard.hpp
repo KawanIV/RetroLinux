@@ -258,6 +258,7 @@ void emblem(int n,SDL_Rect dst){
 }
 void avatar(const string& id,int x,int y,int size){emblem(emblemValue(id),{x,y,size,size});}
 void loadProfile(){
+ try{controllerThreshold=std::clamp(std::stoi(readLine(configBase()/"controller-deadzone")),20,70)*32768/100;}catch(...){controllerThreshold=22000;}
  telemetry::Span span("perfil_carregar",true);
  auto defaultName=readLine(configBase()/"profiles/default/name");profiles={{"default",defaultName.empty()?"Jogador":defaultName}};
  std::error_code ec;fs::directory_iterator it(configBase()/"profiles",ec),end;
@@ -269,6 +270,7 @@ void loadProfile(){
  activeProfile=readLine(configBase()/"active-profile");
  if(!validProfile(activeProfile)||std::none_of(profiles.begin(),profiles.end(),[&](auto&p){return p.id==activeProfile;}))activeProfile="default";
  playerSlots[0].profile=activeProfile;{std::ifstream associations(configBase()/"player-profiles");string value;for(int j=0;j<4;j++){if(!std::getline(associations,value))value.clear();if(j>0)playerSlots[j].profile=std::any_of(profiles.begin(),profiles.end(),[&](auto& pr){return pr.id==value;})?value:"";}}
+ for(int i=1;i<4;i++)for(int j=0;j<i;j++)if(playerSlots[i].profile==playerSlots[j].profile)playerSlots[i].profile.clear();
  clearAvatarTextures();statsCache.clear();loadUI();favorites.clear();history.clear();lastGame=readLine(profileBase()/"last-game");
  std::ifstream fav(profileBase()/"favorites");string line;while(std::getline(fav,line))if(!line.empty())favorites.insert(line);
  std::ifstream hist(profileBase()/"history.tsv");
@@ -512,6 +514,7 @@ void tickDashboard(){
  if(pendingPower)return;
  updateClock();
  tickNotebook();tickImport();
+ if(screen==7&&nativePage=="controller-test"&&child<=0&&!pads.empty()){static uint64_t lastTest=0;if(millis()-lastTest>=100){lastTest=millis();dirty=true;}}
  if(!modern()||screen!=0||child>0||power)return;
  requestHeroShot();
  auto now=std::chrono::steady_clock::now();
@@ -737,9 +740,9 @@ void dashActivate(){
  }else if(screen==4){
   if(dashIndex==0)openNative("retrolinux-achievements","RetroAchievements");else{auto user=account();if(user.empty())status="Configure sua conta primeiro.";else start({"retrolinux-app","browser","https://retroachievements.org/user/"+encode(user)});}
  }else if(screen==5){
-  if(dashIndex==int(profiles.size()))openNative("profile-new","Novo perfil");
-  else if(playerSelection>0){playerSlots[playerSelection].profile=profiles[dashIndex].id;string associations=activeProfile+"\n";for(int i=1;i<4;i++)associations+=playerSlots[i].profile+"\n";writeLocal(configBase()/"player-profiles",associations);notify("Perfil associado ao P"+std::to_string(playerSelection+1));beginMotion(-1);playerSelection=-1;screen=0;dashIndex=0;profileOverlay=false;}
-  else if(writeLocal(configBase()/"active-profile",profiles[dashIndex].id+"\n")){loadProfile();beginMotion(-1);playerSlots[0].profile=activeProfile;playerSelection=-1;screen=0;dashIndex=0;profileOverlay=false;}
+  if(dashIndex==int(profiles.size()))openNative(playerSelection>0?"profile-new:"+std::to_string(playerSelection):"profile-new","Novo perfil");
+  else if(playerSelection>0){std::error_code guestError;if(fs::is_regular_file(configBase()/"profiles"/profiles[dashIndex].id/"temporary-guest",guestError)){notify("Use a opção Visitante no novo perfil");return;}for(int i=0;i<4;i++)if(i!=playerSelection&&playerSlots[i].profile==profiles[dashIndex].id){notify("Perfil já está em uso por outro jogador");return;}playerSlots[playerSelection].profile=profiles[dashIndex].id;string associations=activeProfile+"\n";for(int i=1;i<4;i++)associations+=playerSlots[i].profile+"\n";writeLocal(configBase()/"player-profiles",associations);notify("Perfil associado ao P"+std::to_string(playerSelection+1));beginMotion(-1);playerSelection=-1;screen=0;dashIndex=0;profileOverlay=false;}
+  else if(writeLocal(configBase()/"active-profile",profiles[dashIndex].id+"\n")){loadProfile();for(int i=1;i<4;i++)if(playerSlots[i].profile==activeProfile)playerSlots[i].profile.clear();string associations=activeProfile+"\n";for(int i=1;i<4;i++)associations+=playerSlots[i].profile+"\n";writeLocal(configBase()/"player-profiles",associations);beginMotion(-1);playerSlots[0].profile=activeProfile;playerSelection=-1;screen=0;dashIndex=0;profileOverlay=false;}
   else status="Não foi possível trocar de perfil.";
  }
  dirty=true;
@@ -759,13 +762,13 @@ bool dashEvent(const SDL_Event& e){
    return true;
   }
   if(e.key.repeat&&(key==SDLK_q||key==SDLK_e||key==SDLK_PAGEUP||key==SDLK_PAGEDOWN||key==SDLK_TAB||key==SDLK_F7||key==SDLK_F8||key==SDLK_F10||key==SDLK_f))return true;
-  switch(key){case SDLK_F5:if(screen==7){if(!nativeTask.valid())requestNative();return true;}break;case SDLK_q:case SDLK_PAGEUP:dashTab(-1);return true;case SDLK_e:case SDLK_PAGEDOWN:dashTab(1);return true;case SDLK_TAB:dashTab((e.key.keysym.mod&KMOD_SHIFT)?-1:1);return true;case SDLK_f:if(screen==8)saveAvatar();else if(screen==5)editProfile();else if(screen==6)editApp();else dashFavorite();return true;case SDLK_F7:if(screen==5)openStats();else if(screen==3&&toolbar<0&&!visible.empty()&&visible[dashIndex].console<7)openNative("game:"+visible[dashIndex].key,"Opções do jogo");return true;case SDLK_F8:showProfiles();return true;case SDLK_F10:openPower();return true;default:break;}
+  switch(key){case SDLK_F5:if(screen==7){if(!nativeTask.valid())requestNative();return true;}break;case SDLK_q:case SDLK_PAGEUP:dashTab(-1);return true;case SDLK_e:case SDLK_PAGEDOWN:dashTab(1);return true;case SDLK_TAB:dashTab((e.key.keysym.mod&KMOD_SHIFT)?-1:1);return true;case SDLK_f:if(screen==8)saveAvatar();else if(screen==5)editProfile();else if(screen==6)editApp();else dashFavorite();return true;case SDLK_F7:if(screen==5)openStats();else if(screen==3&&toolbar<0&&!visible.empty())openNative("game:"+visible[dashIndex].key,"Opções do jogo");else if(screen==6)editApp();return true;case SDLK_F8:showProfiles();return true;case SDLK_F10:openPower();return true;default:break;}
  }
  if(e.type==SDL_CONTROLLERBUTTONDOWN){
   switch(e.cbutton.button){
    case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:dashTab(-1);return true;
    case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:dashTab(1);return true;
-   case SDL_CONTROLLER_BUTTON_Y:if(screen==5){openStats();return true;}if(screen==3&&toolbar<0&&!visible.empty()&&visible[dashIndex].console<7){openNative("game:"+visible[dashIndex].key,"Opções do jogo");return true;}break;
+   case SDL_CONTROLLER_BUTTON_Y:if(screen==6){editApp();return true;}if(screen==5){openStats();return true;}if(screen==3&&toolbar<0&&!visible.empty()){openNative("game:"+visible[dashIndex].key,"Opções do jogo");return true;}break;
    case SDL_CONTROLLER_BUTTON_X:if(screen==8)saveAvatar();else if(screen==5)editProfile();else if(screen==6)editApp();else dashFavorite();return true;
    case SDL_CONTROLLER_BUTTON_START:comboStart=true;if(comboSelect){comboUsed=true;showProfiles();}return true;
    case SDL_CONTROLLER_BUTTON_BACK:comboSelect=true;if(comboStart){comboUsed=true;showProfiles();}return true;
@@ -797,6 +800,11 @@ bool dashEvent(const SDL_Event& e){
   else if(screen==8){for(int i=0;i<64;i++)hit(i,avatarOptionRect(i));}
   if(before!=dashIndex||oldToolbar!=toolbar||oldOption!=nativeOption)dirty=true;
   return true;
+ }
+ if(e.type==SDL_MOUSEBUTTONDOWN&&e.button.button==SDL_BUTTON_RIGHT&&!nativeEditing&&!appEditing&&!searching){
+  int x=e.button.x,y=e.button.y,ww,hh;SDL_GetWindowSize(w,&ww,&hh);if(!logicalPoint(ww,hh,x,y))return true;
+  if(screen==6){for(int i=0;i<int(appEntries.size());i++)if(contains(appTile(i),x,y)){dashIndex=i;editApp();return true;}}
+  if(screen==3){for(int i=0;i<(libMode?10:7)&&libOffset+i<int(visible.size());i++)if(contains(libMode?artTile(i):libraryRow(i),x,y)){toolbar=-1;dashIndex=libOffset+i;openNative("game:"+visible[dashIndex].key,"Opções do jogo");return true;}}
  }
  if(e.type==SDL_MOUSEBUTTONDOWN&&e.button.button==SDL_BUTTON_LEFT){
   int x=e.button.x,y=e.button.y,wid,hei;SDL_GetWindowSize(w,&wid,&hei);if(!logicalPoint(wid,hei,x,y))return true;
@@ -849,7 +857,7 @@ void header(){
  if(notebookBattery>=0){SDL_Rect b{1006,31,48,20};outline(r,b,hzMuted);fill(r,{1055,36,4,10},hzMuted);fill(r,{1009,34,std::max(0,42*notebookBattery/100),14},notebookBattery<20?SDL_Color{194,71,48,255}:rlGreen);txt(r,small.p,std::to_string(notebookBattery)+"%",1007,53,hzMuted,53);}
 
  brand(60,19,48);txt(r,logoFont.p,"Retro",116,28,hzText);int wid=0,hei=0;TTF_SizeUTF8(logoFont.p,"Retro",&wid,&hei);
- txt(r,logoFont.p,"Linux",116+wid,28,rlGreen);int linuxWidth=0;TTF_SizeUTF8(logoFont.p,"Linux",&linuxWidth,&hei);txt(r,small.p,"R12.4",123+wid+linuxWidth,33,hzText);
+ txt(r,logoFont.p,"Linux",116+wid,28,rlGreen);int linuxWidth=0;TTF_SizeUTF8(logoFont.p,"Linux",&linuxWidth,&hei);txt(r,small.p,"R12.5",123+wid+linuxWidth,33,hzText);
  if(screen<=1||screen==6){const char* tabs[]={"Início","Apps","Configurações"};for(int i=0;i<3;i++)centerText(nav.p,tabs[i],{409+i*154,16,154,45},hzText);int i=screen==0?0:screen==6?1:2;fill(r,{429+i*154,65,114,6},hzLime);}
  else{const char* title[]={"","","Emuladores","Biblioteca de jogos","Conquistas","Perfis","Apps","Configurações","Escolher emblema","Estatísticas"};centerText(nav.p,screen==5&&playerSelection>=0?"Selecionar perfil • P"+std::to_string(playerSelection+1):title[screen],{350,15,620,53},hzText);}
  if(!pads.empty())playerHeader();else{fill(r,{1087,10,180,52},hzPanel);avatar(activeProfile,1093,16,40);txt(r,nav.p,profileName(),1140,27,hzText,118);}

@@ -147,19 +147,21 @@ def backup(pid=None):
     home=Path.home();target=home/'RetroLinux/Backups';target.mkdir(mode=0o700,parents=True,exist_ok=True)
     roots=[home/'.config/retrolinux/profiles',home/'RetroLinux/Saves',home/'RetroLinux/States',home/'RetroLinux/Perfis']
     if pid is not None:
+        if p.is_guest(pid):raise ValueError('Visitantes temporários não são exportados.')
         root=p.data_root(pid);roots=[p.profile(pid),root/'Saves',root/'States']
     files=[]
+    guests={x.name for x in (p.base()/'profiles').glob('*') if p.valid(x.name) and p.is_guest(x.name)}
     # Do not archive credentials, browser data, games or BIOS; no traversal through symlinks.
     excluded={'retroarch.cfg','ra-web-key','ra-stats.tsv','cheevos_token','content_history.lpl'}
     for r in roots:
         if not r.exists() or r.is_symlink():continue
         for d,dirs,names in os.walk(r,followlinks=False):
-            dirs[:]=[n for n in dirs if not (Path(d)/n).is_symlink() and n not in ('Jogos','BIOS','Downloads','Screenshots')]
+            dirs[:]=[n for n in dirs if not (Path(d)/n).is_symlink() and n not in ('Jogos','BIOS','Downloads','Screenshots') and n not in guests]
             for n in names:
                 f=Path(d)/n
                 if n not in excluded and f.is_file() and not f.is_symlink() and transfer_path(str(f.relative_to(home))):files.append(f)
     if pid is None:
-        files.extend(f for key in GLOBAL_FILES if (f:=p.base()/key).is_file() and not f.is_symlink())
+        files.extend(f for key in GLOBAL_FILES if (f:=p.base()/key).is_file() and not f.is_symlink() and not (guests and key in ('active-profile','player-profiles')))
     n=sum(f.stat().st_size for f in files)
     if shutil.disk_usage(target).free<n+32*1024*1024:raise OSError('Espaço insuficiente para backup.')
     fd,temp=tempfile.mkstemp(dir=target,suffix='.part');os.close(fd)
@@ -188,8 +190,8 @@ def backup_once():
             old.unlink(missing_ok=True)
 
 # Transfer only known profile settings and game-save data. Never unpack arbitrary paths.
-PROFILE_FILES={'name','emblem','created-at','ui.conf','emulators.json','history.tsv','favorites','last-game'}
-GLOBAL_FILES={'theme','performance','menu-renderer','game-display','game-mode','controller-mode','art-auto','auto-import','apps.tsv','emulators.json','active-profile','player-profiles','ui-mode'}
+PROFILE_FILES={'name','emblem','created-at','ui.conf','emulators.json','history.tsv','favorites','last-game','multiplayer.tsv'}
+GLOBAL_FILES={'theme','performance','menu-renderer','game-display','game-mode','controller-mode','controller-deadzone','art-auto','auto-import','apps.tsv','emulators.json','active-profile','player-profiles','ui-mode'}
 def transfer_path(name):
     from pathlib import PurePosixPath
     q=PurePosixPath(name);parts=q.parts
@@ -256,11 +258,18 @@ def safe_mode(enabled):
 
 def slot_profiles():
     values=p.read(p.base()/'player-profiles').splitlines()
-    return [p.active()]+[values[i] if i<len(values) and p.valid(values[i]) and (values[i]=='default' or (p.profile(values[i])/'name').is_file()) else '' for i in range(1,4)]
+    result=[p.active()]
+    for i in range(1,4):
+        v=values[i] if i<len(values) else ''
+        result.append(v if p.valid(v) and v not in result and not p.is_guest(v) and (v=='default' or (p.profile(v)/'name').is_file()) else '')
+    return result
 
 def assign_profile(index,pid):
-    if not 1<=index<4 or not p.valid(pid) or not (p.profile(pid)/'name').is_file() and pid!='default':raise ValueError('Perfil inválido.')
-    values=slot_profiles();values[index]=pid
+    if not 1<=index<4 or (pid and (not p.valid(pid) or not (p.profile(pid)/'name').is_file() and pid!='default')):raise ValueError('Perfil inválido.')
+    if pid and p.is_guest(pid):raise ValueError('Selecione Visitante temporário para jogar sem perfil.')
+    values=slot_profiles()
+    if pid and any(v==pid for i,v in enumerate(values) if i!=index):raise ValueError('Este perfil já está associado a outro jogador.')
+    values[index]=pid
     p.atomic(p.base()/'player-profiles','\n'.join(values)+'\n')
 
 if __name__=='__main__':

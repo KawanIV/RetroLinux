@@ -39,6 +39,7 @@ test: retrolinux-menu
 	python3 -B tests/test-r12.py
 	python3 -B tests/test-r12_2.py
 	python3 -B tests/test-r12_4.py
+	python3 -B tests/test-r12_5.py
 	python3 -B tests/test-clock.py
 	python3 -B tests/test-input-hotfix.py
 	python3 -B tests/test-media-keys.py

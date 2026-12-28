@@ -53,7 +53,9 @@ def summary(pid=None):
         by[console]=by.get(console,0)+seconds
     ranked=sorted(games,key=lambda g:(-g["seconds"],g["name"]))
     recent=sorted(games,key=lambda g:-g["last"])
-    return dict(seconds=sum(g["seconds"] for g in games),sessions=sum(g["count"] for g in games),games=len(games),
+    from retrolinux_participation import summary as multiplayer
+    multi_count,multi_seconds=multiplayer(pid)
+    return dict(multiplayer_sessions=multi_count,multiplayer_seconds=multi_seconds,seconds=sum(g["seconds"] for g in games),sessions=sum(g["count"] for g in games),games=len(games),
         favorite=ranked[0]["name"] if ranked else "—",console=max(by,key=lambda k:by[k]) if by and max(by.values())>0 else "—",
         last=recent[0]["name"] if recent else "—",top=ranked[:5],recent=recent[:5],consoles=by,
         months=monthly(pid),created=p.read(p.profile(pid)/"created-at"),ra=ra_cache(pid))

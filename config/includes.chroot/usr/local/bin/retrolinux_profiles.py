@@ -46,6 +46,12 @@ def select(pid):
     if not valid(pid) or (pid != "default" and not (profile(pid) / "name").is_file()):
         raise ValueError("Perfil inexistente.")
     atomic(base() / "active-profile", pid + "\n")
+    slots=read(base()/"player-profiles").splitlines()
+    if slots:
+        slots=(slots+[""]*4)[:4];slots[0]=pid
+        for i in range(1,4):
+            if slots[i]==pid:slots[i]=""
+        atomic(base()/"player-profiles","\n".join(slots)+"\n")
 
 def data_root(pid=None):
     pid = active() if pid is None else pid
@@ -92,7 +98,7 @@ def ensure_profile_config(pid):
         "cheevos_visibility_unlock": "true",
     }
     atomic(retroarch_config(pid), "".join(f'{k} = "{v}"\n' for k, v in cfg.items()))
-def create(name):
+def create(name,select_profile=True):
     name = name.strip()
     if not name or len(name) > 32 or any(ord(c) < 32 for c in name):
         raise ValueError("Informe um nome de até 32 caracteres.")
@@ -101,7 +107,7 @@ def create(name):
     ensure_profile_config(pid)
     atomic(p / "name", name + "\n")
     atomic(p / "created-at", str(int(time.time())) + "\n")
-    select(pid)
+    if select_profile:select(pid)
     return pid
 
 def key(system, game):
@@ -233,3 +239,37 @@ def visitor():
     pid=create("Visitante")
     atomic(base()/"visitor",pid+"\n")
     return pid
+
+
+def boot_id():
+    return read(Path("/proc/sys/kernel/random/boot_id"))
+
+def is_guest(pid=None):
+    return (profile(pid)/"temporary-guest").is_file()
+
+def temporary_visitor():
+    current=boot_id()
+    for folder in (base()/"profiles").glob("*"):
+        if valid(folder.name) and folder.name!="default" and read(folder/"temporary-guest") == current and current:
+            select(folder.name);return folder.name
+    pid=create("Visitante (temporário)",select_profile=False)
+    atomic(profile(pid)/"temporary-guest",current+"\n")
+    select(pid);return pid
+
+def cleanup_guests():
+    """Delete only profiles deliberately marked temporary, never ordinary profiles."""
+    import shutil
+    current=boot_id()
+    if not current:return
+    for folder in (base()/"profiles").glob("*"):
+        if folder.is_symlink() or not valid(folder.name) or folder.name=="default":continue
+        marker=read(folder/"temporary-guest")
+        if not re.fullmatch(r"[0-9a-f-]{36}",marker) or marker==current:continue
+        if active()==folder.name:select("default")
+        root=data_root(folder.name)
+        if root.is_dir() and not root.is_symlink():shutil.rmtree(root)
+        shutil.rmtree(folder)
+
+if __name__=="__main__":
+    import sys
+    if sys.argv[1:]==["--cleanup-guests"]:cleanup_guests()

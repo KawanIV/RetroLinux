@@ -8,6 +8,7 @@ import retrolinux_r12 as r12
 import retrolinux_categories as cats
 import retrolinux_diagnostic_full as full
 import retrolinux_remote_menu as remote_menu
+import retrolinux_r125 as r125
 BASE=p.base()
 HERE=Path(__file__).parent
 def network_event(event,rc,category="connected"):
@@ -81,10 +82,13 @@ def resolution():
             return name, current, modes
     raise RuntimeError("Nenhuma tela conectada")
 def options(page,k):
+    if r125.handles(page):
+        result=r125.options(page,k)
+        if result is not None:return result
     if page=="remote-diagnostic":return remote_menu.options(page,k)
     if page=="update" and k=="install-update" or page=="recovery" and k in ("safe-mode","reset-preferences","recover-update"):
         return [("cancel","Cancelar"),("yes","Confirmar")]
-    if (page=="profile-new" and k=="visitor") or (page.startswith("profile-edit:") and k=="archive-profile"):
+    if ((page=="profile-new" or page.startswith("profile-new:")) and k=="visitor") or (page.startswith("profile-edit:") and k=="archive-profile"):
         return [("cancel","Cancelar"),("yes","Confirmar")]
     if k=="reset-defaults" and page in ("category-system","category-av","category-controls","category-games","retrolinux-personalizar"):
         return [("cancel","Cancelar"),("yes","Restaurar preferências")]
@@ -227,7 +231,8 @@ def bluetooth_rows(refresh=False):
     if not devices:row("","Nenhum dispositivo encontrado","","Selecione Atualizar dispositivos para iniciar a busca.")
 
 def rows(page,refresh=False):
-    if page in cats.CATEGORIES:
+    if r125.handles(page):r125.rows(page,row)
+    elif page in cats.CATEGORIES:
         cats.category_rows(page,row)
     elif page in ("remote-diagnostic","remote-history"):remote_menu.rows(page,row)
     elif page=="update":
@@ -245,9 +250,9 @@ def rows(page,refresh=False):
         row("safe-mode","Modo seguro","Ativado" if (p.base()/"safe-mode").exists() else "Desativado","Altera o modo seguro na próxima sessão. Exige confirmação.","choice")
         row("recover-update","Recuperar atualização","Confirmar","Recuperação de atualização interrompida; exige autorização.","choice")
         row("reset-preferences","Restaurar preferências","Confirmar","Cria backup primeiro; preserva jogos, saves, perfis e contas.","choice")
-    elif page=="profile-new":
-        row("create-name","Criar perfil","Digite o nome","Cria um perfil local e o torna ativo.","text")
-        row("visitor","Usar visitante","Confirmar","Cria ou ativa o perfil Visitante.","choice")
+    elif page=="profile-new" or page.startswith("profile-new:"):
+        row("create-name","Criar perfil","Digite o nome","Cria um perfil local e associa ao jogador selecionado.","text")
+        row("visitor","Usar visitante","Confirmar","Visitante não mantém dados permanentes entre reinicializações.","choice")
     elif page.startswith("profile-edit:"):
         pid=page.split(":",1)[1]
         if not p.valid(pid) or (pid!="default" and not (p.profile(pid)/"name").is_file()):
@@ -300,8 +305,6 @@ def rows(page,refresh=False):
         report=next((x for x in full.history() if len(parts)==3 and x["id"]==parts[1]),None)
         if report and parts[2] in report["sections"]:full.section_rows(row,report["sections"][parts[2]])
         else:row("","Seção indisponível","","Execute um novo diagnóstico.")
-    elif page.startswith("game:"):
-        g=perf.game_options(page[5:]);row("game-performance","Desempenho",g.get("performance","inherit"),"Perfil exclusivo deste jogo.");row("game-resolution","Resolução",g.get("display","inherit"),"Escala exclusiva deste jogo.")
     elif page=="arandr":
         name,current,modes=resolution()
         row("confirm","Manter resolução",current,"Confirma a alteração antes do retorno automático em 30 segundos.")
@@ -346,16 +349,6 @@ def rows(page,refresh=False):
         row("controller-mode","Perfil do controle",p.read(BASE/"controller-mode","auto"),"Tente USB genérico se a autoconfiguração falhar.");row("joy","Autoconfiguração",c.get("input_autodetect_enable","true"),"Detecta controles automaticamente.")
         for dev in sorted(Path("/dev/input").glob("js*")): row("",str(dev),"Detectado","Controle conectado.")
         row("retroarch","Mapeamento avançado","Abrir RetroArch","Configuração de botões do emulador.","launch")
-    elif page=="retrolinux-achievements":
-        _,c=cfg()
-        row("ra","RetroAchievements",c.get("cheevos_enable","false"),"Ativa integração por perfil.")
-        row("hardcore","Modo Hardcore",c.get("cheevos_hardcore_mode_enable","false"),"Incompatível com retomada por savestate.")
-        row("username","Usuário",c.get("cheevos_username","Não conectado"),"Nome da conta.","text")
-        row("password","Senha","••••••","Senha armazenada na configuração RetroArch.","secret")
-        row("ra-web-key","Chave Web API","••••••" if p.read(p.profile()/"ra-web-key") else "Não configurada","Chave Web API do RetroAchievements; usada somente ao sincronizar estatísticas.","secret")
-        from retrolinux_stats import ra_cache
-        ra=ra_cache();row("ra-sync","Sincronizar estatísticas","Atualizar" if ra else "Não sincronizado","Busca conquistas e pontos da conta, de forma manual. Pode demorar alguns segundos.")
-        row("logout","Desconectar conta","","Remove credenciais deste perfil.")
     elif page=="retrolinux-hardware":
         row("","Processador",next((x.split(":",1)[1].strip() for x in p.read(Path("/proc/cpuinfo")).splitlines() if x.startswith("model name")),""),"CPU detectada")
         row("","Memória",str(perf.memory_mib())+" MiB","RAM física")
@@ -381,6 +374,10 @@ def rows(page,refresh=False):
 def act(page,k,v):
     opts=options(page,k)
     if opts and v not in dict(opts):raise RuntimeError("Escolha uma opção válida.")
+    if r125.handles(page) and not (page.startswith("game:") and k in ("game-performance","game-resolution")):
+        result=r125.act(page,k,v)
+        if result:row("","Resultado",result,"Operação concluída ou verificada.")
+        return
     if k=="reset-defaults":
         if v=="yes":cats.reset(page)
         elif v!="cancel":raise ValueError("Confirmação inválida.")
@@ -412,9 +409,17 @@ def act(page,k,v):
     elif page=="remote-diagnostic":
         result=remote_menu.act(k,v)
         if result:row("", "Resultado",result,"Operação de diagnóstico remoto.")
-    elif page=="profile-new":
-        if k=="create-name":p.create(v);row("","Perfil criado","Ativo","Volte para a galeria.")
-        elif k=="visitor" and v=="yes":p.visitor();row("","Visitante ativo","","Volte para a galeria.")
+    elif page=="profile-new" or page.startswith("profile-new:"):
+        i=int(page[12:]) if page.startswith("profile-new:") else 0
+        if not 0<=i<4:raise ValueError("Jogador inválido.")
+        if k=="create-name":
+            pid=p.create(v,select_profile=i==0)
+            if i:r12.assign_profile(i,pid)
+            row("","Perfil criado",f"Player {i+1}","Volte para a galeria.")
+        elif k=="visitor" and v=="yes":
+            if i:r12.assign_profile(i,"")
+            else:p.temporary_visitor()
+            row("","Visitante ativo",f"Player {i+1}","Volte para a galeria.")
         elif k=="visitor" and v=="cancel":pass
         else:raise ValueError("Ação inválida.")
     elif page.startswith("profile-edit:") and k=="archive-profile":
@@ -539,26 +544,6 @@ def act(page,k,v):
     elif page=="retrolinux-emulators --menu" and k=="controller-mode":p.atomic(BASE/k,v+"\n")
     elif page=="retrolinux-emulators --menu" and k=="joy":
         _,c=cfg();setcfg("input_autodetect_enable",v)
-    elif page=="retrolinux-achievements":
-        m=script("retrolinux-achievements");path=p.retroarch_config();old=p.read(path);c=m["read_settings"](old)
-        enabled=c.get("cheevos_enable")=="true";hardcore=c.get("cheevos_hardcore_mode_enable")=="true"
-        username=c.get("cheevos_username",""); notifications=c.get("cheevos_visibility_unlock","true")=="true"
-        if k=="ra-web-key":
-            if v and not re.fullmatch(r"[A-Za-z0-9_-]{8,128}",v.strip()):raise ValueError("Chave Web API inválida.")
-            p.atomic(p.profile()/"ra-web-key",v.strip()+"\n");return
-        if k=="ra-sync":
-            from retrolinux_stats import sync
-            sync();return
-        if k=="logout":
-            (p.profile()/"ra-web-key").unlink(missing_ok=True);(p.profile()/"ra-stats.tsv").unlink(missing_ok=True)
-            updates=m["changes"](c,False,"","",False,notifications,True)
-        elif k=="username":
-            updates=m["changes"](c,False,v.strip(),"",hardcore,notifications)
-        elif k=="password":
-            updates=m["changes"](c,enabled,username,v,hardcore,notifications)
-        else:
-            updates=m["changes"](c,v=="true" if k=="ra" else enabled,username,"",v=="true" if k=="hardcore" else hardcore,notifications)
-        m["write_private"](path,m["update_settings"](old,updates))
     elif k=="bench" and page in ("retrolinux-performance","retrolinux-diagnostics"):
         m=script("retrolinux-benchmark");result=m["run"](True);m["record"](result)
         for key,value in result.items():
@@ -592,6 +577,8 @@ if __name__=="__main__":
             page=sys.argv[2]
             if sys.argv[1]=="act" and sys.argv[3].startswith("@choices:"):select_rows(page,sys.argv[3][9:])
             else:
-                if sys.argv[1]=="act":act(page,sys.argv[3],sys.stdin.read(512))
+                if sys.argv[1]=="act":
+                    value=sys.stdin.read(512);act(page,sys.argv[3],value)
+                    if sys.argv[3] in ("delete-game","delete-save","delete-download","remove-app") and value=="yes":sys.exit(0)
                 rows(page,refresh=sys.argv[1]=="act" and ((page=="nm-connection-editor" and sys.argv[3]=="refresh") or (page=="blueman-manager" and sys.argv[3]=="scan")))
     except Exception as exc:row("", "Não foi possível concluir", "", str(exc))

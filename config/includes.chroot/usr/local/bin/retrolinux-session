@@ -59,6 +59,7 @@ if [ ! -e "$HOME/.config/user-dirs.dirs" ]; then
 fi
 # ZIP handlers are declared system-wide in /etc/xdg/mimeapps.list.
 # Do not call xdg-mime or any desktop app during session startup.
+/usr/bin/python3 /usr/local/bin/retrolinux_profiles.py --cleanup-guests || true
 printf 'Pastas preparadas; iniciando configuração dos emuladores.\n'
 cfg="$HOME/.config/retroarch/retroarch.cfg"
 if [ ! -e "$cfg" ]; then

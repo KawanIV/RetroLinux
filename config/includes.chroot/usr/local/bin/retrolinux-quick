@@ -14,6 +14,7 @@ import retrolinux_ui as ui
 import retrolinux_log as diag
 import retrolinux_surfaces as surface
 import retrolinux_r12 as r12
+import retrolinux_participation as participation
 if len(sys.argv)==3 and sys.argv[1]=="--render":
     surface.export_png(sys.argv[2],"guide",tab="profile",name=p.read(p.profile()/"name","Jogador"),avatar=surface.avatar_values(),stats=summary())
     sys.exit(0)
@@ -23,6 +24,16 @@ if not preview:
     os.set_blocking(fd,False)
 else:
     fd=pid=None;request=None;session_start=time.monotonic()
+participation_file=request.with_name("participants.json") if request else None
+joined_profiles={}
+def mark_participant(slot,profile):
+    if not slot or not profile or joined_profiles.get(slot)==profile:return
+    try:participation.join(participation_file,slot,profile);joined_profiles[slot]=profile
+    except (OSError,ValueError):pass
+def leave_participant(slot):
+    joined_profiles.pop(slot,None)
+    try:participation.leave(participation_file,slot)
+    except (OSError,ValueError):pass
 ui.style()
 def send(cmd):
     if preview:return False
@@ -44,6 +55,8 @@ window.set_app_paintable(True);window.set_double_buffered(True)
 area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK|Gdk.EventMask.POINTER_MOTION_MASK)
 tab="game";current=0;opened=False;message="";modal=False;modal_widgets=None;target_slot=0;picker_entries=[];picker_index=0;animation_at=0;animation_source=0;guide_motion="";closing=False;modal_kind="";associations=r12.slot_profiles()
 settings=p.settings(p.retroarch_config())
+try:threshold=max(20,min(70,int(p.read(p.base()/"controller-deadzone","67"))))*32768//100
+except ValueError:threshold=22000
 hardcore=settings.get("cheevos_enable")=="true" and settings.get("cheevos_hardcore_mode_enable")=="true"
 name=p.read(p.profile()/"name","Jogador");avatar=surface.avatar_values();profile_stats=summary();session_seconds=0;player_state=[];clock_text=""
 def profile_art():return [surface.avatar_values(pid) if pid else None for pid in associations]
@@ -87,6 +100,11 @@ def draw(w,c):
         pw,ph=surface.PICKER_SIZE
         c.translate((W-pw)/2,(H-ph)/2+int((1-e)*36))
         if modal_kind=="profile":surface.draw_profile_picker(c,target_slot,picker_entries,picker_index)
+        elif modal_kind=="disconnect":
+            surface.rect(c,0,0,pw,ph,"bg")
+            surface.text(c,"Controle desconectado",24,60,28,"text",True)
+            surface.text(c,"Reconecte o controle ou continue sem ele.",24,118,19,"muted",width=pw-48)
+            surface.rect(c,24,200,572,66,"green");surface.text(c,"Continuar sem controle",44,240,22,"white",True)
         elif modal_kind=="exit":
             surface.rect(c,0,0,pw,ph,"bg")
             surface.text(c,"Sair do jogo?",24,60,28,"text",True)
@@ -153,7 +171,10 @@ def switch():
     modal=True;modal_kind="profile"
     picker_entries=[("default",p.read(p.profile("default")/"name","Jogador"),surface.avatar_values("default"))]
     for x in sorted((p.base()/"profiles").glob("*")):
-        if x.name!="default" and p.valid(x.name) and (x/"name").is_file():picker_entries.append((x.name,p.read(x/"name"),surface.avatar_values(x.name)))
+        if x.name!="default" and p.valid(x.name) and (x/"name").is_file() and not p.is_guest(x.name):picker_entries.append((x.name,p.read(x/"name"),surface.avatar_values(x.name)))
+    if target_slot==0 and p.is_guest():picker_entries.append((p.active(),"Visitante (temporário)",0))
+    picker_entries=[e for e in picker_entries if not any(e[0]==v for i,v in enumerate(associations) if i!=target_slot)]
+    if target_slot>0:picker_entries.append(("", "Visitante (temporário)",0))
     picker_index=next((i for i,e in enumerate(picker_entries) if e[0]==associations[target_slot]),0)
     animate()
 def move_picker(delta):
@@ -164,6 +185,10 @@ def dismiss_picker():
     global modal,modal_kind
     modal=False;modal_kind="";animate()
 def confirm_picker():
+    global recovery_slot
+    if modal_kind=="disconnect":
+        if recovery_slot is not None:lost_slots.discard(recovery_slot)
+        recovery_slot=None;dismiss_picker();close();return
     if modal_kind=="exit":
         confirm=picker_index==1;dismiss_picker()
         if confirm:quit_game()
@@ -174,7 +199,11 @@ def confirm_picker():
     if preview:return
     try:
         if target_slot==0:p.atomic(request,selected+"\n");notice("Perfil P1 será aplicado ao sair.")
-        else:r12.assign_profile(target_slot,selected);refresh_profile();notice(f"P{target_slot+1}: perfil associado.")
+        else:
+            leave_participant(target_slot)
+            r12.assign_profile(target_slot,selected);refresh_profile()
+            mark_participant(target_slot,selected)
+            notice(f"P{target_slot+1}: perfil associado nesta sessão.")
     except (OSError,ValueError) as e:notice(str(e))
 def achievements():
     global modal,modal_kind
@@ -236,6 +265,9 @@ def click(w,e):
             global picker_index
             x=e.x*surface.GUIDE_SIZE[0]/w.get_allocated_width()-(surface.GUIDE_SIZE[0]-surface.PICKER_SIZE[0])/2
             y=e.y*surface.GUIDE_SIZE[1]/w.get_allocated_height()-(surface.GUIDE_SIZE[1]-surface.PICKER_SIZE[1])/2
+            if modal_kind=="disconnect":
+                if 24<=x<596 and 200<=y<266:confirm_picker()
+                return True
             if modal_kind=="exit":
                 if 24<=x<596 and 200<=y<266:picker_index=0 if x<310 else 1;confirm_picker()
                 return True
@@ -290,10 +322,33 @@ sdl.SDL_JoystickInstanceID.argtypes=[C.c_void_p];sdl.SDL_JoystickInstanceID.rest
 for f in ("SDL_JoystickNumButtons","SDL_JoystickNumAxes","SDL_JoystickNumHats","SDL_JoystickClose"):
     getattr(sdl,f).argtypes=[C.c_void_p]
 sdl.SDL_JoystickCurrentPowerLevel.argtypes=[C.c_void_p];sdl.SDL_JoystickCurrentPowerLevel.restype=C.c_int
-pads={};pad_slots={}
+pads={};pad_slots={};slot_guids={};lost_slots=set();recovery_slot=None
+from urllib.parse import unquote
+preferred_paths={}
+if hasattr(sdl,"SDL_JoystickPath"):
+    sdl.SDL_JoystickPath.argtypes=[C.c_void_p];sdl.SDL_JoystickPath.restype=C.c_char_p
+    for line in p.read(p.base()/"session-controller-map").splitlines()[:4]:
+        try:
+            i,guid,path=line.split("\t");i=int(i)
+            if 0<=i<4:
+                preferred_paths[(guid.encode(),os.fsencode(unquote(path)))]=i
+                slot_guids[i]=guid.encode();lost_slots.add(i)
+        except (ValueError,UnicodeError):continue
+def controller_guid(c):
+    guid=C.create_string_buffer(33);sdl.SDL_JoystickGetGUIDString(sdl.SDL_JoystickGetGUID(sdl.SDL_GameControllerGetJoystick(c)),guid,33);return guid.value
 def refresh_pads():
+    global recovery_slot,modal,modal_kind,picker_index
     for ident,c in list(pads.items()):
-        if not sdl.SDL_GameControllerGetAttached(c):sdl.SDL_GameControllerClose(c);del pads[ident];pad_slots.pop(ident,None)
+        if not sdl.SDL_GameControllerGetAttached(c):
+            slot=pad_slots[ident];was_joined=slot in joined_profiles;leave_participant(slot);lost_slots.add(slot)
+            sdl.SDL_GameControllerClose(c);del pads[ident];pad_slots.pop(ident,None)
+            # RetroArch may already pause on unplug. Do not send an ambiguous pause toggle here:
+            # show recovery in the guide only if we own the pause.
+            if opened and slot==target_slot:
+                recovery_slot=slot;modal=True;modal_kind="disconnect";picker_index=0;animate()
+            elif (slot==0 or was_joined) and not opened:
+                toggle(False,slot)
+                if opened:recovery_slot=slot;modal=True;modal_kind="disconnect";picker_index=0;animate()
     for i in range(sdl.SDL_NumJoysticks()):
         if not sdl.SDL_IsGameController(i):
             j=sdl.SDL_JoystickOpen(i)
@@ -313,9 +368,17 @@ def refresh_pads():
                 ident=sdl.SDL_JoystickInstanceID(sdl.SDL_GameControllerGetJoystick(c))
                 if ident in pads:sdl.SDL_GameControllerClose(c)
                 else:
-                    free=next((i for i in range(4) if i not in pad_slots.values()),None)
+                    guid=controller_guid(c)
+                    path=sdl.SDL_JoystickPath(sdl.SDL_GameControllerGetJoystick(c)) if hasattr(sdl,"SDL_JoystickPath") else None
+                    chosen=preferred_paths.get((guid,path));free=chosen if chosen is not None and chosen not in pad_slots.values() else None
+                    if free is None:
+                        matches=[i for i in sorted(lost_slots) if slot_guids.get(i)==guid];free=matches[0] if len(matches)==1 else None
+                    if free is None:free=next((i for i in range(4) if i not in pad_slots.values() and i not in lost_slots),None)
                     if free is None:sdl.SDL_GameControllerClose(c);continue
-                    pads[ident]=c;pad_slots[ident]=free;diag.log("emuladores","menu_rapido_controle",device_id=ident)
+                    pads[ident]=c;pad_slots[ident]=free;slot_guids[free]=guid;lost_slots.discard(free)
+                    if recovery_slot==free:
+                        recovery_slot=None;modal=False;modal_kind="";notice("Controle reconectado. Pressione B para continuar.")
+                    diag.log("emuladores","menu_rapido_controle",device_id=ident)
     return True
 sdl_ok=sdl.SDL_Init(0x2000)==0
 if sdl_ok:
@@ -344,14 +407,19 @@ def poll():
         pressed={b for b in (0,1,4,5,6,11,12,13,14) if sdl.SDL_GameControllerGetButton(c,b)}
         if opened:
             ax=sdl.SDL_GameControllerGetAxis(c,0);ay=sdl.SDL_GameControllerGetAxis(c,1)
-            if ax>22000:pressed.add(14)
-            elif ax<-22000:pressed.add(13)
-            if ay>22000:pressed.add(12)
-            elif ay<-22000:pressed.add(11)
+            if ax>globals().get("threshold",22000):pressed.add(14)
+            elif ax<-globals().get("threshold",22000):pressed.add(13)
+            if ay>globals().get("threshold",22000):pressed.add(12)
+            elif ay<-globals().get("threshold",22000):pressed.add(11)
         if 4 in pressed and 6 in pressed:state.add((i,99))
         for b in (0,1,5,11,12,13,14):
             if b in pressed:state.add((i,b))
     edges=state-previous
+    if not opened:
+        for ident,button in edges:
+            slot=pad_slots.get(ident,0)
+            if slot and button not in (5,99):
+                mark_participant(slot,associations[slot])
     # Chords must win over modal navigation. Stable order if multiple pads
     # press simultaneously; never forward A/B from a different player's pad.
     chords=sorted(((i,b) for i,b in edges if b in (99,5)),key=lambda x:(pad_slots.get(x[0],4),-x[1]))
@@ -359,7 +427,7 @@ def poll():
         ident,b=chords[0];toggle(b==99,pad_slots.get(ident,0))
     else:
         for ident,b in sorted(edges):
-            if not opened or pad_slots.get(ident)!=target_slot:continue
+            if not opened or (pad_slots.get(ident)!=target_slot and modal_kind!="disconnect"):continue
             if modal:
                 if b==0:confirm_picker()
                 elif b==1:dismiss_picker()

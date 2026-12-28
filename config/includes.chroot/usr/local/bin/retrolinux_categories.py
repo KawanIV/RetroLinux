@@ -8,6 +8,9 @@ CATEGORIES = {
     "category-system": [
         ("system-general","Idioma, teclado e horário","Preferências regionais e energia."),
         ("retrolinux-performance","Desempenho","Modo dos jogos, renderizador e calibração."),
+        ("system-info","Informações do sistema","Versão, hardware, armazenamento e suspensão."),
+        ("advanced-settings","Opções avançadas","Ajustes técnicos; mantenha os padrões se estiver tudo funcionando."),
+        ("first-setup","Configuração inicial","Assistente opcional; pode ser executado a qualquer momento."),
         ("energy","Energia","Reiniciar ou desligar com confirmação."),
     ],
     "category-av": [
@@ -22,7 +25,9 @@ CATEGORIES = {
     ],
     "category-controls": [
         ("retrolinux-emulators --menu","Controles e mapeamento","Perfil USB, autodetecção e configuração avançada."),
-        ("profiles","Jogadores e perfis","Associação de controles e troca de perfil."),
+        ("players","Jogadores e perfis","Associação de controles e troca de perfil."),
+        ("controller-calibration","Calibrar analógico","Zona de ativação do controle."),
+        ("controller-test","Testar controles","Botões e eixos em tempo real."),
         ("virtual-keyboard","Teclado virtual","Usado automaticamente com um controle."),
     ],
     "category-games": [
@@ -30,9 +35,12 @@ CATEGORIES = {
         ("retrolinux-resume","Retomada automática","Salvar e restaurar o estado do jogo."),
         ("retrolinux-art","Biblioteca e artes","Importação e busca de imagens."),
         ("retrolinux-achievements","RetroAchievements","Conta, conquistas e Hardcore."),
+        ("save-manager","Gerenciador de saves","Estados e saves do perfil ativo."),
         ("game-bios","BIOS e compatibilidade","Consulte arquivos de firmware locais sem enviá-los."),
     ],
     "category-maintenance": [
+        ("storage","Armazenamento","Espaço disponível e por categoria."),
+        ("downloads","Central de downloads","Arquivos e importações pendentes."),
         ("update","Atualizações RetroLinux","Verificação e instalação de pacotes assinados."),
         ("recovery","Backup e recuperação","Cópias de segurança e modo seguro."),
         ("browser-update","Atualizar navegadores","Firefox e WebKit no sistema instalado."),

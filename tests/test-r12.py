@@ -79,7 +79,8 @@ class R12(unittest.TestCase):
             pid=p.create('Segundo')
             p.select('default')
             r.assign_profile(1,pid);self.assertEqual(r.slot_profiles(),['default',pid,'',''])
-            r.assign_profile(3,'default');self.assertEqual(r.slot_profiles(),['default',pid,'','default'])
+            with self.assertRaises(ValueError):r.assign_profile(3,'default')
+            r.assign_profile(1,'');self.assertEqual(r.slot_profiles(),['default','','',''])
             with self.assertRaises(ValueError):r.assign_profile(0,pid)
     def test_packages(self):
         with tempfile.TemporaryDirectory() as h:

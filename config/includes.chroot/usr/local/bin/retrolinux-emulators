@@ -132,7 +132,7 @@ def launch(system, game):
     os.execvp("retroarch", game_args(system, game))
 
 
-def launch_tracked(system, game):
+def launch_tracked(system, game, resume_mode="default"):
     try:
         if profiles.recover_config(retroarch_config()):
             diag.log("falhas","config_retroarch_recuperada",True)
@@ -157,6 +157,16 @@ def launch_tracked(system, game):
     diag.log("emuladores","inicio",True,console=system,core=Path(args[-2]).stem,game=Path(game).name,
              auto_save=profiles.settings(cfg).get("savestate_auto_save")=="true",performance=performance.mode,performance_override=bool(performance.values),
              video=profiles.settings(cfg).get("video_driver","auto"),audio=profiles.settings(cfg).get("audio_driver","auto"),n64_resolution=performance.n64_resolution,quick=__import__("retrolinux_ui").preferences(pid)["quick"],game_display=profiles.read(profiles.base()/"game-display","original"),game_mode=profiles.read(profiles.base()/"game-mode","false"))
+    override=None
+    if resume_mode!="default":
+        import tempfile
+        override=tempfile.TemporaryDirectory(prefix="retrolinux-resume-")
+        path=Path(override.name)/"Resume.cfg"
+        c=profiles.settings(cfg)
+        load=resume_mode=="resume" and not (c.get("cheevos_enable")==c.get("cheevos_hardcore_mode_enable")=="true")
+        profiles.atomic(path,'savestate_auto_load = "'+("true" if load else "false")+'"\nconfig_save_on_exit = "false"\n')
+        if "--appendconfig" in cfg_args:cfg_args[cfg_args.index("--appendconfig")+1]+="|"+str(path)
+        else:cfg_args=cfg_args[:3]+["--appendconfig",str(path)]+cfg_args[3:]
     guard=game_guard()
     quick=None;quick_tmp=None;quick_enabled=False;request=None
     try:
@@ -165,7 +175,7 @@ def launch_tracked(system, game):
             import tempfile
             quick_tmp=tempfile.TemporaryDirectory(prefix="retrolinux-quick-")
             quick_cfg=Path(quick_tmp.name)/"Quick.cfg";request=Path(quick_tmp.name)/"profile"
-            profiles.atomic(quick_cfg,'stdin_cmd_enable = "true"\nnetwork_cmd_enable = "false"\nconfig_save_on_exit = "false"\npause_nonactive = "false"\n')
+            profiles.atomic(quick_cfg,'stdin_cmd_enable = "true"\nnetwork_cmd_enable = "false"\nconfig_save_on_exit = "false"\npause_nonactive = "false"\npause_on_disconnect = "false"\n')
             if "--appendconfig" in cfg_args:
                 idx=cfg_args.index("--appendconfig")+1;cfg_args[idx]+="|"+str(quick_cfg)
             else:cfg_args=cfg_args[:3]+["--appendconfig",str(quick_cfg)]+cfg_args[3:]
@@ -234,7 +244,10 @@ def launch_tracked(system, game):
                 new_state=bool(state and Path(state).stat().st_mtime>=started)
                 diag.log("emuladores","resultado_estado",True,new_state=new_state,state_found=bool(state),native_found=bool(native and native.is_file()),screenshot=bool(shot))
                 profiles.update_history(pid, system, game, time.monotonic()-clock, shot, state)
-                if not Path("/run/live/medium/live/filesystem.squashfs").exists():
+                if quick_tmp:
+                    from retrolinux_participation import finish
+                    finish(Path(quick_tmp.name)/"participants.json",pid,system,game)
+                if not profiles.is_guest(pid) and not Path("/run/live/medium/live/filesystem.squashfs").exists():
                     try:subprocess.Popen([sys.executable,str(Path(__file__).with_name("retrolinux_r12.py")),"backup-once"],start_new_session=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                     except OSError:pass
             except OSError as exc:
@@ -254,6 +267,7 @@ def launch_tracked(system, game):
                 try:profiles.select(profiles.read(request))
                 except (OSError,ValueError):diag.log("emuladores","troca_perfil_falhou",True)
             quick_tmp.cleanup()
+        if override:override.cleanup()
         capture.close();performance.close()
         if guard:guard.close()
     return result.returncode
@@ -325,6 +339,7 @@ def main():
     group.add_argument("--list-cores", action="store_true")
     group.add_argument("--menu", action="store_true")
     group.add_argument("--launch", nargs=2, metavar=("CONSOLE", "JOGO"))
+    parser.add_argument("--resume-mode",choices=("default","fresh","resume"),default="default")
     args = parser.parse_args()
     if args.list_cores:
         for core in dict.fromkeys(core for system in SYSTEMS for core in allowed(system)):
@@ -340,7 +355,7 @@ def main():
             os.execvp("retrolinux-modern",["retrolinux-modern",system,game])
         if system not in SYSTEMS:
             parser.error("Console inválido.")
-        try:sys.exit(launch_tracked(system, game))
+        try:sys.exit(launch_tracked(system, game,args.resume_mode))
         except (OSError,RuntimeError,ValueError) as exc:
             diag.log("emuladores","falha_lancamento",True,console=system,game=Path(game).name,error=type(exc).__name__)
             raise

@@ -208,7 +208,7 @@ string readTheme(const fs::path& path){
 struct Menu{
  SDL_Window* w; SDL_Window* appsWindow=nullptr; bool appsDirty=true; int secondaryIndex=0; uint64_t displayCheck=0; SDL_Rect primaryBounds{},appsBounds{}; SDL_Renderer* r; SDL_Surface* canvas; SDL_Renderer* gpu=nullptr;SDL_Texture* gpuFrame=nullptr; std::vector<unsigned char> presented;int lastTargetW=0,lastTargetH=0;bool forcePresent=true;bool frameOk=false; int frameFailures=0; bool fatalFrame=false; Font big{38,true}, medium{24}, small{18}, nav{22}, logoFont{23,true,true}, labelFont{26}, compactFont{21}, titleFont{31,true};
  fs::path root,themeFile; string theme; int lastConsole=0; int home=0,system=-1,selected=0,offset=0; bool dirty=true,done=false,windowed=false,power=false; bool powerConfirm=false; int confirmIndex=0,pendingPower=0; pid_t powerPid=-1; uint64_t powerRequestedAt=0,powerSoundUntil=0; bool powerWaitNotice=false,powerLaunchPending=false;
- string status; fs::path coverKey; SDL_Texture* cover=nullptr; int coverW=0,coverH=0; std::vector<fs::path> list; std::map<SDL_JoystickID,SDL_GameController*> pads; pid_t child=-1; int axis=0;
+ string status; fs::path coverKey; SDL_Texture* cover=nullptr; int coverW=0,coverH=0; std::vector<fs::path> list; std::map<SDL_JoystickID,SDL_GameController*> pads; pid_t child=-1; int axis=0,controllerThreshold=22000; uint64_t controllerTestBackAt=0;
  Menu(SDL_Window* win,SDL_Renderer* ren,SDL_Surface* surface,fs::path p,bool winmode,fs::path preference):w(win),r(ren),canvas(surface),root(std::move(p)),themeFile(std::move(preference)),theme(readTheme(themeFile)),windowed(winmode){loadProfile();for(int i=0;i<SDL_NumJoysticks();i++)connect(i);}
  ~Menu(){if(appsWindow)SDL_DestroyWindow(appsWindow);stopMusic();if(audio)SDL_CloseAudioDevice(audio);endMotion();closePads();clearCover();clearPictures();clearAvatarTextures();clearTexts();}
  #include "dashboard.hpp"
@@ -266,6 +266,13 @@ struct Menu{
    args.insert(args.begin(),"retrolinux-themed");
   }
   std::vector<char*> argv;for(auto& a:args)argv.push_back(a.data());argv.push_back(nullptr);
+  if(!windowed&&args[0]=="retrolinux-emulators"){
+   string mapping;
+#if SDL_VERSION_ATLEAST(2,24,0)
+   for(int i=0;i<4;i++){auto it=pads.find(playerSlots[i].id);if(it==pads.end())continue;const char* path=SDL_JoystickPath(SDL_GameControllerGetJoystick(it->second));if(path)mapping+=std::to_string(i)+"\t"+playerSlots[i].guid+"\t"+encode(path)+"\n";}
+#endif
+   writeLocal(configBase()/"session-controller-map",mapping);
+  }
   comboStart=comboSelect=comboUsed=false;closePads();if(SDL_GetWindowFlags(w)&SDL_WINDOW_FULLSCREEN){SDL_MinimizeWindow(w);launchWaiting=false;endMotion();}pid_t p=-1;
   posix_spawnattr_t attr;int rc=posix_spawnattr_init(&attr);
   if(rc==0){sigset_t signals;sigemptyset(&signals);sigaddset(&signals,SIGPIPE);posix_spawnattr_setsigdefault(&attr,&signals);posix_spawnattr_setflags(&attr,POSIX_SPAWN_SETSIGDEF);rc=posix_spawnp(&p,argv[0],nullptr,&attr,argv.data(),environ);posix_spawnattr_destroy(&attr);}
@@ -340,7 +347,7 @@ struct Menu{
   if(pendingPower){if(e.type==SDL_WINDOWEVENT){forcePresent=true;dirty=true;}return;}
   if(power&&e.type==SDL_KEYDOWN&&e.key.repeat)return;
   if(child>0){if(launchWaiting&&e.type==SDL_WINDOWEVENT&&e.window.event==SDL_WINDOWEVENT_FOCUS_LOST){launchWaiting=false;endMotion();telemetry::message("time","janela_app_foco",millis()-launchAt);}return;}
-  if(e.type==SDL_CONTROLLERBUTTONDOWN||(e.type==SDL_CONTROLLERAXISMOTION&&abs(e.caxis.value)>22000)){usingPad=true;}else if(e.type==SDL_KEYDOWN){usingPad=false;}else if(e.type==SDL_MOUSEBUTTONDOWN&&!keyboardActive()){usingPad=false;}
+  if(e.type==SDL_CONTROLLERBUTTONDOWN||(e.type==SDL_CONTROLLERAXISMOTION&&abs(e.caxis.value)>controllerThreshold)){usingPad=true;}else if(e.type==SDL_KEYDOWN){usingPad=false;}else if(e.type==SDL_MOUSEBUTTONDOWN&&!keyboardActive()){usingPad=false;}
   if(!pendingLaunch.empty()||bootMotion){if((e.type==SDL_KEYDOWN&&e.key.keysym.sym==SDLK_ESCAPE)||(e.type==SDL_CONTROLLERBUTTONDOWN&&e.cbutton.button==SDL_CONTROLLER_BUTTON_B)){pendingLaunch.clear();endMotion();dirty=true;}return;}
   if(e.type==SDL_DISPLAYEVENT){telemetry::message("time","display_changed",0);displayCheck=0;dirty=true;return;}
   if(appsWindow){Uint32 id=SDL_GetWindowID(appsWindow);
@@ -359,6 +366,13 @@ struct Menu{
   if(e.type==SDL_CONTROLLERDEVICEADDED||e.type==SDL_JOYDEVICEADDED){connect(e.cdevice.which);telemetry::message("time","controller_connected",0);return;}
   if(e.type==SDL_CONTROLLERDEVICEREMOVED){auto it=pads.find(e.cdevice.which);if(it!=pads.end()){SDL_GameControllerClose(it->second);pads.erase(it);}releasePad(e.cdevice.which);telemetry::message("time","controller_disconnected",0);axis=0;comboStart=comboSelect=comboUsed=false;dirty=true;return;}
   if(e.type==SDL_MOUSEBUTTONDOWN&&e.button.windowID==SDL_GetWindowID(w)&&!(SDL_GetWindowFlags(w)&SDL_WINDOW_INPUT_FOCUS))SDL_SetWindowInputFocus(w);
+  if(!power&&screen==7&&nativePage=="controller-test"){
+   if(e.type==SDL_CONTROLLERBUTTONDOWN||e.type==SDL_CONTROLLERBUTTONUP||e.type==SDL_CONTROLLERAXISMOTION){
+    if(e.type==SDL_CONTROLLERBUTTONDOWN&&e.cbutton.button==SDL_CONTROLLER_BUTTON_B)controllerTestBackAt=millis();
+    if(e.type==SDL_CONTROLLERBUTTONUP&&e.cbutton.button==SDL_CONTROLLER_BUTTON_B){if(controllerTestBackAt&&millis()-controllerTestBackAt>=600)back();controllerTestBackAt=0;}
+    dirty=true;return;
+   }
+  }
   if(!power){
    if(!nativeEditing&&!appEditing&&!searching&&!nativeChoosing&&playerChord(e))return;
    bool shortcut=(e.type==SDL_KEYDOWN&&(e.key.keysym.sym==SDLK_F8||e.key.keysym.sym==SDLK_F10))
@@ -367,7 +381,7 @@ struct Menu{
   }
   if(e.type==SDL_KEYDOWN){switch(e.key.keysym.sym){case SDLK_UP:move(0,-1);break;case SDLK_DOWN:move(0,1);break;case SDLK_LEFT:move(-1,0);break;case SDLK_RIGHT:move(1,0);break;case SDLK_RETURN:case SDLK_KP_ENTER:if(!e.key.repeat)activate();break;case SDLK_ESCAPE:back();break;case SDLK_F5:refresh();break;default:break;}return;}
   if(e.type==SDL_CONTROLLERBUTTONDOWN){switch(e.cbutton.button){case SDL_CONTROLLER_BUTTON_DPAD_UP:move(0,-1);break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:move(0,1);break;case SDL_CONTROLLER_BUTTON_DPAD_LEFT:move(-1,0);break;case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:move(1,0);break;case SDL_CONTROLLER_BUTTON_A:activate();break;case SDL_CONTROLLER_BUTTON_B:back();break;case SDL_CONTROLLER_BUTTON_Y:refresh();break;default:break;}}
-  if(e.type==SDL_CONTROLLERAXISMOTION&&(e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTX||e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTY)){int v=e.caxis.value;int k=(e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTX?1:2)*(v>0?1:-1);if(abs(v)<10000){axis=0;}else if(abs(v)>22000&&axis!=k){axis=k;move(abs(k)==1?(k>0?1:-1):0,abs(k)==2?(k>0?1:-1):0);}}
+  if(e.type==SDL_CONTROLLERAXISMOTION&&(e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTX||e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTY)){int v=e.caxis.value;int k=(e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTX?1:2)*(v>0?1:-1);if(abs(v)<std::min(10000,controllerThreshold*2/3)){axis=0;}else if(abs(v)>controllerThreshold&&axis!=k){axis=k;move(abs(k)==1?(k>0?1:-1):0,abs(k)==2?(k>0?1:-1):0);}}
   if(e.type==SDL_MOUSEMOTION){int x=e.motion.x,y=e.motion.y,width,height;SDL_GetWindowSize(w,&width,&height);if(!logicalPoint(width,height,x,y))return;
    int old=power||system>=0?selected:home;
    if(power&&powerConfirm){for(int i=0;i<2;i++)if(contains(powerConfirmRect(i),x,y)&&confirmIndex!=i){confirmIndex=i;dirty=true;}return;}
@@ -610,7 +624,7 @@ int main(int argc,char** argv){
   int px=0,py=0;bool located=presentLayout(ww,hh,[&](SDL_Rect src,SDL_Rect dst){if(contains(src,1244,360)){px=dst.x+(1244-src.x)*dst.w/src.w;py=dst.y+(360-src.y)*dst.h/src.h;}return true;});
   if(!located)return 1;click.button.x=px;click.button.y=py;menu.event(click);if(menu.screen!=6)return 1;
   menu.screen=0;menu.endMotion();
-  // R12.4: exercise the real event dispatch for a controller virtual keyboard.
+  // R12.5: exercise the real event dispatch for a controller virtual keyboard.
   // No Wi-Fi is touched; inject a secret row and cancel rather than submitting.
   {
    menu.screen=7;menu.nativePage="nm-connection-editor";menu.nativeRows={{"wifi:fixture","Rede de teste","","","secret"}};menu.dashIndex=0;
@@ -658,13 +672,19 @@ int main(int argc,char** argv){
    };
    for(auto& page:menu.settingTiles()){
     if(page.command=="energy")continue; // Modal preview saved above.
-    string name="R12.4-"+page.command;
+    string name="R12.5-"+page.command;
     if(!nativeSave(name.c_str(),page.command.c_str(),page.label.c_str()))return 1;
    }
-   if(!nativeSave("R12.4-envio-relatorios","remote-diagnostic","Envio de relatórios"))return 1;
-   if(!nativeSave("R12.4-editar-perfil","profile-edit:default","Editar perfil"))return 1;
-   if(!nativeSave("R12.4-recuperacao","recovery","Backup e recuperação"))return 1;
-   if(!nativeSave("R12.4-atualizacoes","update","Atualizações RetroLinux"))return 1;
+   if(!nativeSave("R12.5-envio-relatorios","remote-diagnostic","Envio de relatórios"))return 1;
+   if(!nativeSave("R12.5-editar-perfil","profile-edit:default","Editar perfil"))return 1;
+   if(!nativeSave("R12.5-recuperacao","recovery","Backup e recuperação"))return 1;
+   if(!nativeSave("R12.5-atualizacoes","update","Atualizações RetroLinux"))return 1;
+   if(!nativeSave("R12.5-downloads","downloads","Central de downloads"))return 1;
+   if(!nativeSave("R12.5-storage","storage","Armazenamento"))return 1;
+   if(!nativeSave("R12.5-saves","save-manager","Gerenciador de saves"))return 1;
+   if(!nativeSave("R12.5-controles","controller-test","Testar controles"))return 1;
+   if(!nativeSave("R12.5-jogadores","players","Jogadores e perfis"))return 1;
+   if(!nativeSave("R12.5-retroachievements","retrolinux-achievements","RetroAchievements"))return 1;
    if(!nativeSave("11-config-emuladores","retrolinux-emulators","Emuladores"))return 1;
    if(!previewChoice("N64")||!save("11b-emuladores-opcoes",7,menu.dashIndex))return 1;menu.closeNativeChoice();
    if(!nativeSave("12-config-resolucao","arandr","Resolução de tela"))return 1;
