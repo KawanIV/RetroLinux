@@ -588,3 +588,47 @@ considerar a versão estável.
 - Navegação de categorias com rótulos mais curtos e seleção consistente. Nenhum novo processo de coleta durante jogos.
 
 Consulte TESTE-R12.6.md para compilação e matriz de testes.
+
+## R12.7 — Central de conquistas nativa
+
+Atualização cumulativa da R12.6. A integração usa o token de sessão obtido no login oficial do RetroAchievements, com os endpoints do protocolo rcheevos (`login2`, `allprogress`, `gameinfolist`, `achievementsets` e `unlocks`). Não há campo de chave Web API nem necessidade de cadastrar credenciais adicionais.
+
+- Tela de jogos com título, console, progresso, arte oficial quando disponível e pontuação real da conta; tela individual com emblemas, descrição, pontos e estado casual/Hardcore/bloqueado, incluindo conjuntos complementares oficiais.
+- Cache privado por perfil e leitura offline; resultados com cobertura parcial são identificados. A sincronização inicial consulta os consoles do RetroLinux; ao sair de um jogo compatível, atualiza o console jogado. Não é exigida autenticação do visitante.
+- O menu rápido consulta o jogo que o RetroArch identificou pelo ID oficial. A consulta de rede ocorre sob demanda com o menu pausado; os demais dados são consultados fora do jogo. O emulador utiliza a conta do P1, não a dos demais controles.
+- Notificação nativa de desbloqueio no canto superior direito do RetroArch e som do motor de conquistas quando suportados pelo núcleo e pelos recursos instalados. Os ajustes de sons e notificações da interface são respeitados.
+- Pontos no perfil, atualização assíncrona, imagens sob demanda e condições de erro sem segredos nos relatórios. Datas de desbloqueio não são inventadas: o endpoint de unlocks retorna IDs.
+- A interface apenas consulta dados de conquistas; a concessão continua exclusivamente no emulador, conforme as regras do RetroAchievements. Núcleos e jogos sem suporte não recebem conquistas fictícias.
+
+Consulte TESTE-R12.7.md para validar em hardware real. As prévias SDL utilizam exclusivamente dados fictícios para testar a renderização.
+
+## R13 — Estabilidade, desempenho e testes rumo à 1.0
+
+A identidade visual, os perfis, os saves e os consoles existentes foram mantidos. A loja de jogos fica para depois da versão 1.0.
+
+### Diagnóstico de jogos
+
+O coletor nativo é empacotado como `/usr/local/libexec/retrolinux-libretro-meter.so`. Ele encaminha a API Libretro ao núcleo original e observa `retro_run` e os callbacks de vídeo/áudio. A coleta usa um buffer de 4.264 bytes, sem ler pixels, sem chamadas de rede e sem criar um overlay. As amostras e o resumo final entram nos diagnósticos persistentes. Os intervalos acima de 500 ms são contados separadamente (pausa ou travamento); não são escondidos nem confundidos com FPS médio ativo. FPS mínimo/máximo são calculados em janelas de aproximadamente um segundo; 1% low é uma aproximação por histograma de 1 ms. O FPS medido representa a **cadência de execução do núcleo**, não a taxa de animação interna de um jogo de N64 nem a apresentação física do monitor. Vídeos duplicados e atrasos são contadores distintos de frames perdidos. Quando o núcleo/driver não expõe uma métrica, a ausência é declarada, sem estimar frames perdidos ou interrupções de áudio não observados. PCSX2, RPCS3 e Xenia não usam a API Libretro; a instrumentação de FPS desses executáveis continua pendente.
+
+Em Configurações → Jogos → Vídeo dos jogos é possível escolher a resolução interna de N64, o plugin gráfico do ParaLLEl e desativar a medição para contornar eventual incompatibilidade de um núcleo. O modo legado tenta 320 × 240 nos núcleos N64 disponíveis e Glide64 no ParaLLEl. A configuração explícita do usuário prevalece; não há troca automática de núcleo, alteração de saves, desativação de drivers ou supressão de áudio.
+
+O diagnóstico manual inclui informações de áudio via pactl, espaço livre, modo Live, hashes de núcleos e cadeia crítica de inicialização. O supervisor diferencia as amostras de boot, menu e aplicativos/jogos. O relatório remoto mantém IDs anônimos e o nome técnico do núcleo, sem nomes de ROMs, senhas, tokens ou URLs privadas. **Republique o Google Apps Script** usando o arquivo `integrations/google-apps-script/RetroLinux_R12_Relatorios.gs`, editando a implantação existente (mesma URL). Não é preciso criar outra conta ou alterar o endereço configurado no RetroLinux.
+
+### Compilação
+
+Windows: `GerarISO.cmd` (Docker Desktop em modo Linux). Linux: `bash GerarISO.sh` (Docker). A compilação normal executa a suíte de regressão e um benchmark breve. `make stress` e `make sanitizers` são verificações separadas para desenvolvedores/CI; não são chamadas durante a execução do sistema, nem a cada compilação local. A qualidade ampliada está em `.github/workflows/quality.yml`, e o workflow de build continua usando QEMU sem discos do host. O relatório de qualidade aceita uma referência de benchmark via `RETROLINUX_QUALITY_BASELINE` em execução direta do script, comparando apenas metadados de hardware e modo compatíveis; mesmo máquinas com o mesmo modelo podem ter ruído/desempenho diferente. O workflow de qualidade usa um núcleo inventado apenas para testes, não uma ROM comercial.
+
+### Testar atualização R12.7 → R13
+
+1. Faça backup dos dados e mantenha a máquina R12.7 instalada. Não use o modo Live para testar atualizações.
+2. Suba a pasta RetroLinux na raiz de um repositório GitHub (a branch usada para promoção é `main`), incluindo `.github/workflows`. O workflow de build gera ISO e cinco pacotes em artefatos com versão `0.1.13.0+<run_number>`.
+3. Crie uma chave OpenPGP dedicada à assinatura em ambiente confiável, não sua chave pessoal. Para uso automatizado pelo workflow atual, use uma chave dedicada capaz de assinar sem solicitar senha interativamente; proteja a chave privada e configure `RETROLINUX_SIGNING_KEY` em Settings → Secrets and variables → Actions → New repository secret. Guarde uma cópia segura fora do repositório. Exporte **somente a chave pública** para configurar os aparelhos, e confira independentemente seu fingerprint. Nunca coloque o secret ou arquivo privado no Git.
+4. Após um build bem-sucedido da branch main, abra Actions → Publish approved packages → Run workflow → Informe o ID da execução do build e canal development. O workflow assina o manifesto, publica os arquivos na release do canal e serializa publicações concorrentes.
+5. No R12.7 instalado, transfira a chave pública e `scripts/configure-updates.sh` por armazenamento de sua confiança. Se `gpg` estiver ausente, instale o pacote gpg pelo Debian antes desse passo. Execute (substitua os quatro parâmetros):
+   ```bash
+   sudo bash configure-updates.sh SEU_USUARIO/SEU_REPOSITORIO development chave-publica.asc FINGERPRINT_DE_40_HEXADECIMAIS
+   ```
+   A configuração é root e exige fingerprint conferido. Apenas arquivos públicos são copiados. O servidor de releases deve permitir download HTTPS sem login (o atualizador não contém token do GitHub).
+6. Na interface R12.7 abra Configurações → Manutenção → Atualizações RetroLinux, verifique, confirme a instalação e reinicie a sessão/sistema. O atualizador compara conteúdos, valida assinatura e SHA256/identidade dos pacotes, faz preflight das dependências e checkpoint; não atualiza Debian/kernel automaticamente nem modifica os dados pessoais. O procedimento completo precisa ser testado em uma instalação real. Em caso de falha, use Recuperação; guarde o ZIP de diagnóstico. A compilação no GitHub é automática, a publicação e instalação são autorizadas, não automáticas.
+
+Veja `TESTE-R13.md` e `VALIDACAO-R13.md` para o roteiro e as limitações dos testes desta entrega.

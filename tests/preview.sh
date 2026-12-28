@@ -10,8 +10,9 @@ mkdir "$tmp/home" "$tmp/bin"
 chmod +x tests/preview-fixtures/retrolinux-native tests/preview-fixtures/xrandr
 ln -s "$PWD/tests/preview-fixtures/retrolinux-native" "$tmp/bin/retrolinux-native"
 ln -s "$PWD/tests/preview-fixtures/xrandr" "$tmp/bin/xrandr"
+HOME="$tmp/home" python3 -B tests/preview-fixtures/ra-fixture.py
 env HOME="$tmp/home" PATH="$tmp/bin:$PATH" SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$bin" --preview "$output"
-for name in R12.6-envio-relatorios R12.6-editar-perfil R12.6-recuperacao R12.6-atualizacoes R12.6-downloads R12.6-storage R12.6-saves R12.6-controles R12.6-jogadores R12.6-retroachievements R12.6-category-system R12.6-category-av R12.6-category-network R12.6-category-controls R12.6-category-games R12.6-retrolinux-personalizar R12.6-retrolinux-diagnostics R12.6-category-maintenance 08-energia 08b-confirmar-desligamento 08c-desligamento 08d-energia-instalado 06b-estatisticas 11b-emuladores-opcoes 12b-resolucao-opcoes 18-lista-opcoes 18b-n64-opcoes; do
+for name in R13-envio-relatorios R13-editar-perfil R13-recuperacao R13-atualizacoes R13-downloads R13-storage R13-saves R13-controles R13-jogadores R13-retroachievements R13-conquistas-jogos R13-conquistas-detalhes R13-category-system R13-category-av R13-category-network R13-category-controls R13-category-games R13-retrolinux-personalizar R13-retrolinux-diagnostics R13-category-maintenance 08-energia 08b-confirmar-desligamento 08c-desligamento 08d-energia-instalado 06b-estatisticas 11b-emuladores-opcoes 12b-resolucao-opcoes 18-lista-opcoes 18b-n64-opcoes; do
   test -s "$output/$name.bmp"
 done
 echo 'OK: prévias com backend real e hardware simulado.'

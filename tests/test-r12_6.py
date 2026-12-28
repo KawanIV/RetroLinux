@@ -50,9 +50,15 @@ class R126(unittest.TestCase):
     def test_game_achievements_both_states(self):
         pid="default";r.act("ra:"+pid,"username","PlayerOne")
         r.verify_account("secret",lambda *a:{"Success":True,"Token":"test_token_123","User":"PlayerOne"},pid)
-        r.act("ra-advanced:"+pid,"ra-web-key","mock_key_123")
-        ra.games(pid,lambda *a,**kw:{"Results":[{"GameID":1,"Title":"Jogo fictício","NumAwarded":1,"NumAwardedHardcore":0,"MaxPossible":2}]})
-        ra.detail(pid,1,lambda *a,**kw:{"Achievements":{"1":{"Title":"Primeira","Description":"Teste","Points":5,"DateEarned":"2026-01-01"},"2":{"Title":"Segunda","Description":"Teste","Points":10}}})
+        def mock(_pid,endpoint,**args):
+            if endpoint=="allprogress":return {"Response":{"1":{"Achievements":2,"Unlocked":1,"UnlockedHardcore":0}} if args["c"]==7 else {}}
+            if endpoint=="gameinfolist":return {"Response":[{"ID":1,"Title":"Jogo fictício","ImageIcon":""}]}
+            if endpoint=="login2":return {"Score":5,"SoftcoreScore":0}
+            if endpoint=="achievementsets":return {"GameId":1,"Title":"Jogo fictício","ConsoleId":7,"Sets":[{"GameId":1,"Title":"Principal","Achievements":[{"ID":1,"Title":"Primeira","Description":"Teste","Points":5,"Flags":3},{"ID":2,"Title":"Segunda","Description":"Teste","Points":10,"Flags":3}]}]}
+            if endpoint=="unlocks":return {"UserUnlocks":[1] if args["h"]==0 else []}
+            raise AssertionError(endpoint)
+        ra.games(pid,mock)
+        ra.detail(pid,1,mock)
         rows=self.rows("ra-game:default:1")
         self.assertIn("Desbloqueada",str(rows));self.assertIn("Bloqueada",str(rows))
         r.act("ra:default","username","OutraConta")

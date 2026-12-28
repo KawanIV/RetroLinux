@@ -627,7 +627,7 @@ int main(int argc,char** argv){
   int px=0,py=0;bool located=presentLayout(ww,hh,[&](SDL_Rect src,SDL_Rect dst){if(contains(src,1244,360)){px=dst.x+(1244-src.x)*dst.w/src.w;py=dst.y+(360-src.y)*dst.h/src.h;}return true;});
   if(!located)return 1;click.button.x=px;click.button.y=py;menu.event(click);if(menu.screen!=6)return 1;
   menu.screen=0;menu.endMotion();
-  // R12.6: exercise the real event dispatch for a controller virtual keyboard.
+  // R13: exercise the real event dispatch for a controller virtual keyboard.
   // No Wi-Fi is touched; inject a secret row and cancel rather than submitting.
   {
    menu.screen=7;menu.nativePage="nm-connection-editor";menu.nativeRows={{"wifi:fixture","Rede de teste","","","secret"}};menu.dashIndex=0;
@@ -680,19 +680,23 @@ int main(int argc,char** argv){
    };
    for(auto& page:menu.settingTiles()){
     if(page.command=="energy")continue; // Modal preview saved above.
-    string name="R12.6-"+page.command;
+    string name="R13-"+page.command;
     if(!nativeSave(name.c_str(),page.command.c_str(),page.label.c_str()))return 1;
    }
-   if(!nativeSave("R12.6-envio-relatorios","remote-diagnostic","Envio de relatórios"))return 1;
-   if(!nativeSave("R12.6-editar-perfil","profile-edit:default","Editar perfil"))return 1;
-   if(!nativeSave("R12.6-recuperacao","recovery","Backup e recuperação"))return 1;
-   if(!nativeSave("R12.6-atualizacoes","update","Atualizações RetroLinux"))return 1;
-   if(!nativeSave("R12.6-downloads","downloads","Central de downloads"))return 1;
-   if(!nativeSave("R12.6-storage","storage","Armazenamento"))return 1;
-   if(!nativeSave("R12.6-saves","save-manager","Gerenciador de saves"))return 1;
-   if(!nativeSave("R12.6-controles","controller-test","Testar controles"))return 1;
-   if(!nativeSave("R12.6-jogadores","players","Jogadores e perfis"))return 1;
-   if(!nativeSave("R12.6-retroachievements","retrolinux-achievements","RetroAchievements"))return 1;
+   if(!nativeSave("R13-envio-relatorios","remote-diagnostic","Envio de relatórios"))return 1;
+   if(!nativeSave("R13-editar-perfil","profile-edit:default","Editar perfil"))return 1;
+   if(!nativeSave("R13-recuperacao","recovery","Backup e recuperação"))return 1;
+   if(!nativeSave("R13-atualizacoes","update","Atualizações RetroLinux"))return 1;
+   if(!nativeSave("R13-downloads","downloads","Central de downloads"))return 1;
+   if(!nativeSave("R13-storage","storage","Armazenamento"))return 1;
+   if(!nativeSave("R13-saves","save-manager","Gerenciador de saves"))return 1;
+   if(!nativeSave("R13-controles","controller-test","Testar controles"))return 1;
+   if(!nativeSave("R13-jogadores","players","Jogadores e perfis"))return 1;
+   if(!nativeSave("R13-retroachievements","retrolinux-achievements","RetroAchievements"))return 1;
+   if(!nativeSave("R13-conquistas-jogos","ra-games:default","Meus jogos e conquistas"))return 1;
+   if(menu.nativeRows.size()>1&&!save("R13-conquistas-jogos",7,1))return 1;
+   if(!nativeSave("R13-conquistas-detalhes","ra-game:default:101","Conquistas do jogo"))return 1;
+   if(menu.nativeRows.size()>1&&!save("R13-conquistas-detalhes",7,1))return 1;
    if(!nativeSave("11-config-emuladores","retrolinux-emulators","Emuladores"))return 1;
    if(!previewChoice("N64")||!save("11b-emuladores-opcoes",7,menu.dashIndex))return 1;menu.closeNativeChoice();
    if(!nativeSave("12-config-resolucao","arandr","Resolução de tela"))return 1;

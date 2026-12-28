@@ -4,6 +4,8 @@ import ctypes as C
 import os
 import sys
 import time
+import threading
+import retrolinux_ra as ra
 from retrolinux_stats import summary
 from pathlib import Path
 import gi
@@ -54,6 +56,7 @@ area=Gtk.DrawingArea();window.add(area)
 window.set_app_paintable(True);window.set_double_buffered(True)
 area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK|Gdk.EventMask.POINTER_MOTION_MASK)
 tab="game";current=0;opened=False;message="";modal=False;modal_widgets=None;target_slot=0;picker_entries=[];picker_index=0;animation_at=0;animation_source=0;guide_motion="";closing=False;modal_kind="";associations=r12.slot_profiles()
+game_profile=p.active();achievement_rows=[];achievement_index=0;achievement_title="Conquistas do jogo";achievement_note="";achievement_generation=0
 settings=p.settings(p.retroarch_config())
 try:threshold=max(20,min(70,int(p.read(p.base()/"controller-deadzone","67"))))*32768//100
 except ValueError:threshold=22000
@@ -115,9 +118,20 @@ def draw(w,c):
             surface.text(c,"A • Confirmar    B • Voltar",24,ph-24,16,"muted")
         else:
             surface.rect(c,0,0,pw,ph,"bg")
-            surface.text(c,"Conquistas do jogo",24,44,24,"text",True)
-            surface.text(c,"Consulte as conquistas no menu do RetroArch.",24,104,17,"muted",width=pw-48)
-            surface.text(c,"A / B • Voltar",24,ph-20,17,"green",True)
+            surface.text(c,achievement_title,24,37,23,"text",True,width=pw-48)
+            if achievement_rows:
+                earned=sum(bool(a["earned"]) for a in achievement_rows)
+                surface.text(c,f"{earned} / {len(achievement_rows)} desbloqueadas • P1",24,61,16,"muted")
+                start=max(0,min(achievement_index-2,len(achievement_rows)-4))
+                for i,a in enumerate(achievement_rows[start:start+4]):
+                    y=75+i*51;sel=start+i==achievement_index
+                    surface.rect(c,20,y,pw-40,47,"green" if sel else "panel")
+                    surface.text(c,a["name"],32,y+21,17,"white" if sel else "text",True,width=395)
+                    state="HC" if a["hardcore"] else "Obtida" if a["earned"] else "Bloqueada"
+                    surface.text(c,state+" • "+str(a["points"])+" pts",425,y+21,14,"white" if sel else "muted",width=150)
+                    surface.text(c,a["desc"],32,y+39,13,"white" if sel else "muted",width=pw-70)
+            else:surface.text(c,achievement_note,24,110,17,"muted",width=pw-48)
+            surface.text(c,"↑ ↓ Navegar    B • Voltar",24,ph-20,17,"green",True)
     c.restore();return False
 area.connect("draw",draw)
 def close():
@@ -179,7 +193,10 @@ def switch():
     animate()
 def move_picker(delta):
     global picker_index
-    if modal_kind=="exit":picker_index=1-picker_index;redraw()
+    if modal_kind=="achievements":
+        global achievement_index
+        if achievement_rows:achievement_index=(achievement_index+delta)%len(achievement_rows);redraw()
+    elif modal_kind=="exit":picker_index=1-picker_index;redraw()
     elif picker_entries:picker_index=(picker_index+delta)%len(picker_entries);redraw()
 def dismiss_picker():
     global modal,modal_kind
@@ -206,8 +223,34 @@ def confirm_picker():
             notice(f"P{target_slot+1}: perfil associado nesta sessão.")
     except (OSError,ValueError) as e:notice(str(e))
 def achievements():
-    global modal,modal_kind
-    modal=True;modal_kind="achievements";animate()
+    global modal,modal_kind,achievement_rows,achievement_index,achievement_title,achievement_note,achievement_generation
+    achievement_generation+=1;gen=achievement_generation
+    modal=True;modal_kind="achievements";achievement_index=0;achievement_rows=[]
+    achievement_title="Conquistas do jogo";achievement_note="Nenhum jogo compatível identificado nesta sessão."
+    gid=p.read(request.with_name("ra-game-id")) if request else ""
+    if not gid.isdigit() or int(gid)<=0:
+        animate();return
+    if not ra.connected(game_profile):
+        achievement_note="Vincule a conta do P1 antes de jogar.";animate();return
+    def show(data,note=""):
+        global achievement_rows,achievement_title,achievement_note
+        if gen==achievement_generation and modal and modal_kind=="achievements":
+            achievement_rows=data.get("items",[]);achievement_title=data.get("title","Conquistas do jogo");achievement_note=note;redraw()
+        return False
+    data=ra.cached(game_profile,f"ra-game-{gid}.json")
+    show(data,"Consultando conquistas…")
+    # Only after the user explicitly opens the paused guide. Closing the modal
+    # cancels subsequent requests; no polling or memory scanning during gameplay.
+    def worker():
+        def fetch(pid,endpoint,**args):
+            if gen!=achievement_generation or not opened or not modal or modal_kind!="achievements":raise ValueError("Consulta cancelada.")
+            return ra.request(pid,endpoint,paused=True,**args)
+        try:
+            ra.detail(game_profile,int(gid),fetch=fetch,images=False)
+            GLib.idle_add(show,ra.cached(game_profile,f"ra-game-{gid}.json"),"Nenhuma conquista disponível.")
+        except (OSError,ValueError,KeyError,TypeError):
+            GLib.idle_add(show,data,"Sem conexão ou lista indisponível.")
+    threading.Thread(target=worker,daemon=True).start();animate()
 def notice(value):
     global message
     message=value;redraw()
@@ -270,6 +313,11 @@ def click(w,e):
                 return True
             if modal_kind=="exit":
                 if 24<=x<596 and 200<=y<266:picker_index=0 if x<310 else 1;confirm_picker()
+                return True
+            if modal_kind=="achievements":
+                global achievement_index
+                if achievement_rows and 75<=y<279:
+                    start=max(0,min(achievement_index-2,len(achievement_rows)-4));achievement_index=min(len(achievement_rows)-1,start+int((y-75)//51));redraw()
                 return True
             if modal_kind!="profile":dismiss_picker();return True
             if 0<=x<surface.PICKER_SIZE[0] and 77<=y<301:
@@ -437,7 +485,7 @@ def poll():
             if modal:
                 if b==0:confirm_picker()
                 elif b==1:dismiss_picker()
-                elif modal_kind in ("profile","exit") and b in (11,12,13,14):move_picker(-1 if b in (11,13) else 1)
+                elif modal_kind in ("profile","exit","achievements") and b in (11,12,13,14):move_picker(-1 if b in (11,13) else 1)
                 continue
             if b==0:activate()
             elif b==1:close()

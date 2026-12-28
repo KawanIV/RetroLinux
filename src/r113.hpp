@@ -44,9 +44,13 @@ void pollNative(){
  else if(nativePage=="arandr"&&(nativeAction.rfind("display-",0)==0||nativeAction=="screen-mode")){bool ok=true;for(auto& x:rows)if(x.label=="Não foi possível concluir"||x.label=="Serviço indisponível")ok=false;resolutionPending=ok?millis()+30000:0;}
  if(!nativeRows.empty()&&(nativeRows[0].label=="Resultado"||nativeRows[0].label=="Não foi possível concluir")){dashIndex=0;nativeOffset=0;}
  if(nativeRows.empty())nativeRows.push_back({"","Serviço indisponível","","Não foi possível consultar o sistema.",""});
- if(screen!=7)return;if(nativePage=="retrolinux-achievements"||nativePage=="ra-advanced"||nativePage.rfind("ra:",0)==0||nativePage.rfind("ra-games",0)==0)statsCache.clear();if(nativePage.rfind("player:",0)==0&&!nativeAction.empty())loadProfile();if(nextFrame&&tileMotion){SDL_DestroyTexture(nextFrame);nextFrame=nullptr;}dashIndex=std::clamp(dashIndex,0,int(nativeRows.size())-1);nativeOffset=std::clamp(nativeOffset,0,std::max(0,int(nativeRows.size())-8));if(nativePage=="retrolinux-personalizar"){loadUI();auto t=readLine(themeFile);if(t=="classic")theme=t;}dirty=true;
+ if(screen!=7)return;if(nativePage=="retrolinux-achievements"||nativePage=="ra-advanced"||nativePage.rfind("ra:",0)==0||nativePage.rfind("ra-games",0)==0||nativePage.rfind("ra-game:",0)==0)statsCache.clear();if(nativePage.rfind("player:",0)==0&&!nativeAction.empty())loadProfile();if(nextFrame&&tileMotion){SDL_DestroyTexture(nextFrame);nextFrame=nullptr;}dashIndex=std::clamp(dashIndex,0,int(nativeRows.size())-1);nativeOffset=std::clamp(nativeOffset,0,std::max(0,int(nativeRows.size())-8));if(nativePage=="retrolinux-personalizar"){loadUI();auto t=readLine(themeFile);if(t=="classic")theme=t;}dirty=true;
 }
 void tickNativeDownloads(){
+ if(screen==7&&nativePage.rfind("ra-game",0)==0&&!nativeTask.valid()){
+  static uint64_t lastRA=0;
+  if(millis()-lastRA>=1500){lastRA=millis();dirty=true;}
+ }
  if(screen==7&&nativePage=="downloads"&&!nativeTask.valid()&&!nativeEditing&&!nativeChoosing&&millis()-nativeRequestAt>=3500){
   // Do not reorder the file the user is about to open/delete.
   if(dashIndex>=0&&dashIndex<int(nativeRows.size())&&nativeRows[dashIndex].key.rfind("download:",0)==0)return;
@@ -91,7 +95,7 @@ void nativeMove(int dx,int dy){
 void activateNative(){
  if(nativeTask.valid()||dashIndex<0||dashIndex>=int(nativeRows.size()))return;
  if(nativeChoosing){confirmNativeChoice();return;}
- auto x=nativeRows[dashIndex];if(x.key.empty())return;
+ auto x=nativeRows[dashIndex];if(x.key.empty()||x.kind=="info")return;
  if(x.kind=="page"){openNative(x.key,x.label);return;}
  if(x.kind=="choice"){beginMicro();nativeChoosing=true;nativeChoiceKey=x.key;nativeChoiceIndex=dashIndex;nativeOptions.clear();nativeOption=nativeOptionOffset=0;requestNative("@choices:"+x.key);playTone(1);dirty=true;}
  
@@ -198,6 +202,22 @@ bool nativeInput(const SDL_Event& e){
   dirty=true;return true;
  }return e.type==SDL_CONTROLLERBUTTONDOWN;
 }
+// RA image metadata is encoded in keys, never a server-provided filesystem path.
+fs::path raRowArt(const NativeRow& x){
+ std::istringstream in(x.key);string kind,pid,id,state;
+ std::getline(in,kind,':');std::getline(in,pid,':');std::getline(in,id,':');std::getline(in,state,':');
+ auto digits=[](const string& v){return !v.empty()&&v.size()<=10&&std::all_of(v.begin(),v.end(),[](char c){return c>='0'&&c<='9';});};
+ if(!digits(id)||!(pid=="default"||(pid.size()==32&&std::all_of(pid.begin(),pid.end(),[](char c){return (c>='0'&&c<='9')||(c>='a'&&c<='f');}))))return {};
+ string file;
+ if(kind=="ra-game"&&state.empty())file="game-"+id+".png";
+ else if(kind=="ra-badge"&&(state=="0"||state=="1"))file="badge-"+id+"-"+state+".png";
+ else return {};
+ return configBase()/"profiles"/pid/"ra-art"/file;
+}
+bool raProgress(const NativeRow& x,int& earned,int& total){
+ if(x.key.rfind("ra-game:",0)!=0||x.value.find('/')==string::npos)return false;
+ try{earned=std::stoi(x.value.substr(0,x.value.find('/')));total=std::stoi(x.value.substr(x.value.find('/')+1));return total>0&&earned>=0;}catch(...){return false;}
+}
 void drawNative(){
  txt(r,titleFont.p,nativeTitle,88,105,hzText,1100);
  fill(r,{712,174,480,437},hzPanel);
@@ -214,7 +234,12 @@ void drawNative(){
  if(nativeRows.empty()){centerText(medium.p,"Consultando sistema…",{88,174,610,51},hzMuted);for(int i=0;i<5;i++)circle(r,340+i*24,252,6,i==int((millis()/150)%5)?rlGreen:hzMuted);return;}
  for(int i=0;i<8&&nativeOffset+i<int(nativeRows.size());i++){
   auto& x=nativeRows[nativeOffset+i];auto q=nativeRow(i);bool sel=dashIndex==nativeOffset+i;
-  fill(r,q,sel?rlGreen:rlWhite);txt(r,small.p,x.label,q.x+16,q.y+15,sel?rlWhite:hzText,325);
+  fill(r,q,sel?rlGreen:rlWhite);
+  auto raArt=raRowArt(x);int left=16;
+  if(!raArt.empty()){
+   SDL_Rect pic{q.x+7,q.y+4,43,43};std::error_code ec;if(!fs::is_regular_file(raArt,ec)||!drawPicture(raArt,pic)){fill(r,pic,sel?hzLime:hzPanel);icon(r,"trophy",pic.x+7,pic.y+7,29,sel?rlWhite:rlGreen,sel?hzLime:hzPanel);}left=60;
+  }
+  txt(r,small.p,x.label,q.x+left,q.y+15,sel?rlWhite:hzText,325-left+16);
   int bars=-1;
   auto pct=x.value.find('%');auto dbm=x.value.find(" dBm");
   try{
@@ -224,7 +249,9 @@ void drawNative(){
     int n=std::stoi(x.value.substr(0,dbm));bars=n>=-60?4:n>=-72?3:n>=-85?2:1;
    }
   }catch(const std::exception&){}
-  txt(r,small.p,x.value,q.x+343,q.y+15,sel?rlWhite:hzMuted,bars>=0?202:226);
+  int earned=0,total=0;bool progress=raProgress(x,earned,total);
+  txt(r,small.p,x.value,q.x+343,q.y+(progress?5:15),sel?rlWhite:hzMuted,bars>=0?202:226);
+  if(progress){fill(r,{q.x+343,q.y+33,213,7},sel?hzLime:hzEdge);fill(r,{q.x+343,q.y+33,int(213*std::min(1.0,double(earned)/total)),7},sel?rlWhite:rlGreen);}
   if(bars>=0){
    for(int j=0;j<4;j++){int h=6+j*5;fill(r,{q.x+566+j*8,q.y+37-h,6,h},j<bars?(sel?rlWhite:rlGreen):(sel?hzMuted:hzEdge));}
   }
@@ -233,12 +260,13 @@ void drawNative(){
  }
  if(nativePage=="controller-test")return;
  auto& x=nativeRows[std::clamp(dashIndex,0,int(nativeRows.size())-1)];
- txt(r,medium.p,nativeTask.valid()&&(x.key=="refresh"||x.key=="scan")?(nativePage=="nm-connection-editor"?"Buscando redes…":"Buscando dispositivos…"):"Configuração atual",736,196,hzText,440);
+ txt(r,medium.p,nativeTask.valid()&&(x.key=="refresh"||x.key=="scan")?(nativePage=="nm-connection-editor"?"Buscando redes…":"Buscando dispositivos…"):nativePage.rfind("ra-games",0)==0?"Jogo selecionado":nativePage.rfind("ra-game:",0)==0?"Detalhes da conquista":"Configuração atual",736,196,hzText,440);
  txt(r,compactFont.p,x.label,736,262,hzText,440);
  txt(r,medium.p,x.value,736,306,rlGreen,440);
  // Word-wrap descriptions in a bounded number of lines.
- std::istringstream words(x.description);string w,line;int y=380;
- while(words>>w){int a=0,b=0;string c=line.empty()?w:line+" "+w;TTF_SizeUTF8(small.p,c.c_str(),&a,&b);if(a>420&&!line.empty()){txt(r,small.p,line,736,y,hzMuted,430);y+=29;line=w;}else line=c;}if(!line.empty())txt(r,small.p,line,736,y,hzMuted,430);
+ auto raArt=raRowArt(x);std::error_code raEc;if(!raArt.empty()&&fs::is_regular_file(raArt,raEc))drawPicture(raArt,{1080,330,84,84});
+ std::istringstream words(x.description);string w,line;int y=raArt.empty()?380:426;
+ while(words>>w){int a=0,b=0;string c=line.empty()?w:line+" "+w;TTF_SizeUTF8(small.p,c.c_str(),&a,&b);if(a>420&&!line.empty()){txt(r,small.p,line,736,y,hzMuted,430);y+=29;line=w;if(y>580)break;}else line=c;}if(!line.empty()&&y<=580)txt(r,small.p,line,736,y,hzMuted,430);
  if(nativePage.rfind("save:States:",0)==0&&!nativeEditing&&!nativeChoosing&&std::any_of(nativeRows.begin(),nativeRows.end(),[](const auto& q){return q.label=="Captura do estado";})){
   auto dir=root.parent_path();if(activeProfile!="default")dir=dir/"Perfis"/activeProfile;auto path=dir/"States"/decode(nativePage.substr(12));path+= ".png";
   std::error_code ec;if(fs::is_regular_file(path,ec)&&!fs::is_symlink(path,ec))drawPicture(path,{810,445,302,150});

@@ -1,0 +1,47 @@
+name: RetroLinux extended quality
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'config/includes.chroot/usr/local/bin/**'
+      - 'config/includes.chroot/usr/local/libexec/**'
+      - 'scripts/**'
+      - '.github/workflows/quality.yml'
+permissions:
+  contents: read
+concurrency:
+  group: retrolinux-quality-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  extended:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev fonts-dejavu-core python3-cairo python3-gi gir1.2-gtk-3.0 gnupg gpgv dpkg-dev
+      - name: Real libretro ABI and relay tests
+        run: |
+          python3 -B tests/test-r13.py
+          node tests/test-report-relay.js
+      - name: Real RetroArch integration (synthetic core only)
+        run: |
+          sudo apt-get install -y retroarch xvfb xauth
+          python3 scripts/test-retroarch-meter.py
+      - name: Compile and stress SDL
+        run: |
+          make -j2
+          make stress
+      - name: ASan and UBSan
+        run: make sanitizers
+      - name: Quality results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-${{ github.sha }}
+          path: dist/*report.json
+          if-no-files-found: ignore

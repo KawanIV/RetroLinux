@@ -57,3 +57,24 @@ const latest=JSON.parse(received.at(-1).attachments[0].blobs[0].text);
 assert.equal(latest.system_release,'R12.6');assert.equal(latest.technical.release,'R12.6');
 assert.equal(latest.events[0].filename,undefined);assert.equal(latest.events[1].password,undefined);assert.equal(latest.events[1].action,'keyboard_open');
 console.log('OK: extensão R12.6 e novos eventos sem dados pessoais.');
+state={};quota=100;fail=false;
+const r13={...report(63),system_release:'R13',package_version:'0.1.13.0+42',events:[{channel:'emuladores',event:'video_summary',console:'N64',core:'parallel_n64_libretro',metric_source:'libretro_run',fps_status:'available',game_fps:41.25,game_fps_1pct_low:26,run_frames:400,game_fps_min:38,game_fps_max:49,render_context:'software',dropped_frames_status:'unavailable',game:'private',password:'private'}]};
+assert.equal(send(r13).code,'sent');
+const r13result=JSON.parse(received.at(-1).attachments[0].blobs[0].text);
+assert.equal(r13result.system_release,'R13');assert.equal(r13result.package_version,'0.1.13.0+42');
+assert.equal(r13result.events[0].game_fps,41.25);assert.equal(r13result.events[0].game_fps_1pct_low,26);
+assert.equal(r13result.events[0].metric_source,'libretro_run');assert.equal(r13result.events[0].game,undefined);
+assert.equal(r13result.events[0].password,undefined);console.log('OK: extensão R13, FPS real e privacidade.');
+if(process.argv[2]){
+  state={};quota=100;fail=false;
+  const captured=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+  const original=captured.events.filter(e=>e.event==='video_summary').at(-1);
+  assert.ok(original&&original.game_fps>0);
+  assert.equal(send(captured).code,'sent');
+  const forwarded=JSON.parse(received.at(-1).attachments[0].blobs[0].text);
+  const event=forwarded.events.filter(e=>e.event==='video_summary').at(-1);
+  assert.equal(event.game_fps,original.game_fps);
+  assert.equal(event.game_fps_1pct_low,original.game_fps_1pct_low);
+  assert.equal(event.run_frames,original.run_frames);
+  console.log('OK: captured native measurement survives the actual Apps Script sanitizer.');
+}

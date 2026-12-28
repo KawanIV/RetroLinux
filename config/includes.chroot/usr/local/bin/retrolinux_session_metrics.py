@@ -60,15 +60,15 @@ def parse_video_line(line):
     if frame and 0<float(frame[1])<=10000:out['game_frame_ms']=float(frame[1])
     return out
 class SessionMetrics:
-    def __init__(self,proc,console):
-        self.proc=proc;self.console=console;self.stop_event=threading.Event();self.thread=None;self.last_video=0
+    def __init__(self,proc,console,meter=None):
+        self.proc=proc;self.console=console;self.meter=meter;self.stop_event=threading.Event();self.thread=None;self.last_video=0
     def start(self):
         self.thread=threading.Thread(target=self.run,daemon=True,name='retrolinux-session-metrics');self.thread.start()
     def video(self,line):
         if time.monotonic()-self.last_video<10:return
         vals=parse_video_line(line)
-        if vals:
-            self.last_video=time.monotonic();diag.log('emuladores','video_metric',console=self.console,**vals)
+        if vals and (self.meter is None or self.meter.file is None):
+            self.last_video=time.monotonic();diag.log('emuladores','video_metric',console=self.console,metric_source='emulator_log',fps_status='available' if 'game_fps' in vals else 'insufficient_frames',**vals)
     def stop(self):
         self.stop_event.set()
         if self.thread:self.thread.join(timeout=.25)
@@ -78,7 +78,9 @@ class SessionMetrics:
         while not self.stop_event.wait(5 if not pressure() else 20):
             if self.proc.poll() is not None:return
             start=time.monotonic();cpu_start=time.thread_time();current=process_sample(self.proc.pid)
-            if not current or not prev or current['start']!=prev['start']:return
+            if not current:continue
+            if not prev:prev=current;at=start;continue
+            if current['start']!=prev['start']:return
             elapsed=max(.1,start-at)
             vals={'rss_kib':current['rss_kib'],'major_faults':current['major_faults'],'cpu_pct':round(max(0,current['ticks']-prev['ticks'])*100/os.sysconf('SC_CLK_TCK')/elapsed,2)}
             if start>=next_thermal and not pressure():
@@ -90,6 +92,7 @@ class SessionMetrics:
             vals['collection_ms']=round((time.monotonic()-start)*1000,2)
             vals['collection_cpu_ms']=round((time.thread_time()-cpu_start)*1000,3)
             diag.log('emuladores','session_sample',console=self.console,**vals)
+            if self.meter is not None:self.meter.emit()
             prev=current;at=start
             # Slow probes are not repeated at the normal cadence.
             if vals['collection_ms']>25 and self.stop_event.wait(20):return

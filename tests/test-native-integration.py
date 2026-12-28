@@ -45,7 +45,7 @@ class NativeIntegration(unittest.TestCase):
         self.assertIn("option:true\tAtivado\tAtual",self.output(self.native["select_rows"],"retrolinux-art","auto-import"))
         self.assertIn("\ttrue\t",self.output(self.native["row"],"profile-name","Nome","true","","text"))
     def test_choice_labels_and_current_selection(self):
-        for page,key,label in (("retrolinux-personalizar","theme","Horizonte"),("retrolinux-personalizar","ui-mode","Automático"),("game-video","game-display","Proporção original"),("game-video","n64-resolution","Automática (núcleo)")):
+        for page,key,label in (("retrolinux-personalizar","theme","Horizonte"),("retrolinux-personalizar","ui-mode","Automático"),("game-video","game-display","Proporção original"),("game-video","n64-resolution","Automática (320 × 240 no legado)")):
             self.assertIn(label,self.output(self.native["rows"],page))
             result=self.output(self.native["select_rows"],page,key)
             self.assertTrue(any(line.split("\t")[1:3]==[label,"Atual"] for line in result.splitlines()),result)

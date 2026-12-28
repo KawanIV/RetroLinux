@@ -33,7 +33,7 @@ def identity(pid):
         items=read(f"/proc/{pid}/stat").rsplit(")",1)[1].split()
         return "" if items[0]=="Z" else items[19]
     except (IndexError,ValueError):return ""
-def sample(pid,previous,elapsed):
+def sample(pid,previous,elapsed,mode="idle"):
     mem={}
     for line in read("/proc/meminfo").splitlines():
         k,_,v=line.partition(":")
@@ -74,7 +74,7 @@ def sample(pid,previous,elapsed):
             if 0<v<150000: temps.append(round(v/1000,1))
         except ValueError: pass
     if temps: mem["max_thermal_c"]=max(temps)
-    diag.log("desempenho","amostra",**mem)
+    diag.log("desempenho","amostra",mode=mode,**mem)
     seen=set()
     tracked=set(descendants(pid));tracked.add(os.getpid())
     # Desktop helpers and browser may be detached from the launcher.
@@ -92,7 +92,7 @@ def sample(pid,previous,elapsed):
             ticks=int(parts[11])+int(parts[12]); ident=(p,parts[19])
             old=previous.get(ident,ticks); previous[ident]=ticks; seen.add(ident)
             rss=int(fields.get("VmRSS","0").split()[0]); peak=int(fields.get("VmHWM","0").split()[0])
-            diag.log("desempenho","processo",name=name,pid=p,rss_kib=rss,peak_kib=peak,
+            diag.log("desempenho","processo",mode=mode,name=name,pid=p,rss_kib=rss,peak_kib=peak,
                      cpu_pct=round(100*(ticks-old)/os.sysconf("SC_CLK_TCK")/max(elapsed,0.1),1),
                      threads=fields.get("Threads","").strip(),swap=fields.get("VmSwap","").strip(),
                      voluntary_ctx=fields.get("voluntary_ctxt_switches","").strip(),
@@ -194,7 +194,7 @@ def run(menu):
             if now-last_sample>=interval:
                 if mode=="boot":
                     diag.log("sistema","boot_espera",wait_channel=read(f"/proc/{proc.pid}/wchan").strip(),seconds=round(now-start,2))
-                sample(proc.pid,prev,now-last_sample)
+                sample(proc.pid,prev,now-last_sample,mode)
                 for key,arr in timings.items():
                     if arr:
                         vals=sorted(arr);diag.log("interface","estatistica",action=key,n=len(vals),mean_ms=round(sum(vals)/len(vals),1),max_ms=vals[-1],p95_ms=vals[(95*len(vals)-1)//100])

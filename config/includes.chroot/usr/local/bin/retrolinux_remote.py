@@ -12,15 +12,16 @@ MAX_QUEUE=20
 REASONS={'failure','benchmark','unclean','manual'}
 EVENTS={
  'sistema':{'menu_inicio','menu_saida','boot_espera','systemd-analyze','kernel','journalctl','wifi_connected','wifi_failed','display_changed','controller_connected','controller_disconnected'},
- 'interface':{'inicio_operacao','operacao','estatistica','aplicativo_saida','janela_aplicativo','aplicativo_voltar','jogo_importado','download_started','download_complete','download_failed','download_cancelled'},
+ 'interface':{'inicio_operacao','operacao','estatistica','aplicativo_saida','janela_aplicativo','aplicativo_voltar','browser_background','jogo_importado','download_started','download_complete','download_failed','download_cancelled'},
  'desempenho':{'amostra','processo'},
- 'emuladores':{'solicitacao','inicio','processo_iniciado','fim','falha_preparacao','falha_lancamento','falha_execucao','primeiro_log_video','mensagem_alerta','resultado_estado','menu_rapido_indisponivel','menu_rapido_aberto','menu_rapido_pronto','session_sample','video_metric'},
+ 'emuladores':{'solicitacao','inicio','processo_iniciado','fim','falha_preparacao','falha_lancamento','falha_execucao','primeiro_log_video','mensagem_alerta','resultado_estado','menu_rapido_indisponivel','menu_rapido_aberto','menu_rapido_pronto','session_sample','video_metric','video_summary'},
  'falhas':{'menu_indisponivel','menu_falha','menu_sem_resposta','boot_timeout_r11','reiniciar_menu','menu_saida','menu_respondeu','tema_classico_recuperacao','historico_gravacao','emulador_indisponivel','config_retroarch_recuperada','aguardando_aplicativo_apos_falha_menu'},
  'benchmark':{'resultado'},
  'artes':{'resultado','worker_indisponivel'},
 }
 NUMERIC=set('player throttle_count collection_ms collection_cpu_ms gpu_engine_pct game_fps game_frame_ms display_count display_width display_height MemTotal MemAvailable SwapTotal SwapFree uptime_s seconds ms n mean_ms max_ms p95_ms returncode duration_s elapsed_ms cpu_user_s cpu_system_s max_rss_kib major_faults rss_kib peak_kib cpu_pct threads swap_kib voluntary_ctx involuntary_ctx count found session_s ram_mib logical_cpus sha256_mib_s memory_copy_mib_s file_write_sync_mib_s file_read_buffered_mib_s memavailable_mib swaptotal_mib swapfree_mib benchmark_rss_kib mem_total_mib mem_available_mib disk_free_mib max_thermal_c pgmajorfault pswpin pswpout oom_kill pgfault cpu0 cpu1 cpu2 cpu3 cpu4 cpu5 cpu6 cpu7'.split())
-BOOL=set('classic standalone auto_save performance_override new_state state_found native_found screenshot previous_boot keyboard'.split())
+NUMERIC.update({'frame_budget_misses','frame_min_ms', 'disk_free_pct', 'video_callbacks', 'audio_short_writes', 'run_frames', 'audio_underrun_reports', 'game_fps_max', 'frame_max_ms', 'duplicate_callbacks', 'game_fps_1pct_low', 'fps_windows', 'audio_frames', 'game_fps_min', 'internal_width', 'internal_height', 'emulation_speed_pct', 'target_fps', 'frame_intervals', 'active_seconds', 'long_gaps'})
+BOOL=set('close_requested classic standalone auto_save performance_override new_state state_found native_found screenshot previous_boot keyboard'.split())
 CONSOLES={'NES','SNES','MegaDrive','MasterSystem','PS1','N64','Saturn','PS2','PS3','Xbox360'}
 CATEGORICAL={
  'network_result':{'connected','authentication','dhcp','not_found','timeout','other'},'console':CONSOLES,'performance':{'auto','legacy','balanced','quality','custom'},'profile':{'auto','legacy','balanced','quality','custom'},
@@ -33,7 +34,10 @@ CATEGORICAL={
  'name':{'retrolinux-menu','retroarch','firefox-esr','firefox','pcmanfm','calamares','python3','zenity','openbox','pulseaudio','pipewire','xarchiver','Xorg','X','Xwayland'},
  'governor':{'performance','powersave','ondemand','conservative','schedutil','userspace'},
 }
+CATEGORICAL.update({'metric_source': {'emulator_log', 'libretro_run', 'none'}, 'fps_status': {'disabled', 'available', 'standalone', 'unavailable', 'no_callbacks', 'insufficient_frames'}, 'dropped_frames_status': {'unavailable'}, 'audio_underruns_status': {'unavailable', 'reported'}, 'render_context': {'vulkan', 'gles3', 'software', 'opengl', 'd3d11', 'opengl_core', 'd3d10', 'gles2', 'd3d9', 'unknown', 'gles_version', 'd3d12'}, 'n64_renderer': {'rice', 'auto', 'core-default', 'glide64'}, 'n64_resolution': {'320x240', 'auto', 'core-default', '640x480'}})
 ACTIONS={'keyboard_open','keyboard_accept','keyboard_cancel','startup','quadro','evento','abrir_aplicativo','retorno_aplicativo','biblioteca_indexar','biblioteca_atualizar','biblioteca_cache_hit','janela_app_timeout','janela_app_foco','boot_sdl','boot_ttf','boot_janela','boot_renderer','boot_primeiro_quadro','boot_menu','renderizacao','transferencia','submenu_ready','submenu_open','app_open','app_return'}
+ACTIONS.add('unknown_operation')
+ACTIONS.update({'controller_disconnected', 'abrir_aplicativo', 'biblioteca_indexar', 'submenu_ready', 'imagem_decodificar', 'biblioteca_cache_hit', 'evento', 'entrada_ate_quadro', 'quadro', 'boot_janela_borderless', 'janela_app_timeout', 'biblioteca_atualizar', 'submenu_request', 'keyboard_accept', 'trocar_pagina', 'perfil_carregar', 'retorno_aplicativo', 'boot_primeiro_quadro', 'keyboard_cancel', 'biblioteca_filtrar', 'apresentacao', 'keyboard_open', 'boot_janela_exibida', 'browser_background', 'aplicativo', 'janela_app_foco', 'display_changed', 'controller_connected', 'boot_entrega_loading'})
 CORE_NAMES={'fceumm','quicknes','genesis_plus_gx','picodrive','snes9x2010','snes9x','pcsx_rearmed','mednafen_psx','mupen64plus_next','parallel_n64','yabause','mednafen_saturn'}
 UI_NUMERIC={'ui_mean_ms','ui_p95_ms','ui_max_ms','ui_animation_p95_ms','ui_fps','ui_frames','ui_animation_mean_ms','ui_animation_frames','ui_rss_kib','ui_compose_mean_ms','ui_transfer_mean_ms','ui_idle_frames','ui_frame_count','ui_composition_p95_ms','ui_transfer_p95_ms','ui_p50_ms','ui_p99_ms','ui_animation_over_16ms'}
 def base():return p.base()/'remote-diagnostics'
@@ -128,12 +132,13 @@ def clean_record(channel,r):
         else:
             m=re.fullmatch(r'\s*(\d+(?:\.\d+)?)(ms|s)\s+(live-config|ldconfig|console-setup|blueman-mechanism|NetworkManager|systemd-udev-trigger|systemd-journald)\.service\s*',msg)
             if m:out.update(service=m[3]+'.service',service_s=float(m[1])/(1000 if m[2]=='ms' else 1))
-        if len(out)<=4 and not any(k.endswith('_s') and k!='uptime_s' for k in out):return None
+        if not any(k.endswith('_s') and k!='uptime_s' for k in out):return None
     if channel=='sistema' and r['event'] in ('kernel','journalctl'):
         msg=str(r.get('message','')).lower()
         for tag,words in {'memory':['out of memory','oom-kill'],'gpu':['gpu hang','gpu reset','drm error'],'storage':['i/o error','buffer i/o'],'thermal':['thermal throttling','overheat'],'usb':['usb disconnect','device descriptor']}.items():
             if any(w in msg for w in words):out['category']=tag;break
         else:return None
+    if channel=='interface' and r.get('event') in ('estatistica','operacao','inicio_operacao') and 'action' not in out:out['action']='unknown_operation'
     return out
 def hardware():
     out={'architecture':platform.machine(),'kernel':platform.release(),'logical_cpus':os.cpu_count() or 1}
@@ -154,10 +159,12 @@ def hardware():
     out['gpu_pci_ids']=gpu[:4]
     return out
 def report(reason):
-    data={'schema':1,'release':'R12','system_release':'R12.6','created_utc':utc(),'reason':reason,'device_id':device(),'report_id':uuid.uuid4().hex,'hardware':hardware(),'events':[]}
+    data={'schema':1,'release':'R12','system_release':'R13','created_utc':utc(),'reason':reason,'device_id':device(),'report_id':uuid.uuid4().hex,'hardware':hardware(),'events':[]}
+    version=p.read(Path('/usr/local/share/retrolinux/version'))
+    if re.fullmatch(r'0\.1\.13\.0(?:\+[0-9]+)?',version):data['package_version']=version
     for channel in EVENTS:
         rows=[]
-        for suffix in ('.1',''):
+        for suffix in ('.2','.1',''):
             f=diag.root()/(channel+'.log'+suffix)
             try:
                 if f.is_symlink():continue
@@ -168,14 +175,21 @@ def report(reason):
                     except (ValueError,TypeError):continue
                     if r:rows.append(r)
             except OSError:continue
-        data['events'].extend(rows[-(150 if channel=='desempenho' else 100):])
+        # Retain final per-session summaries even when repetitive samples flood the tail.
+        if channel=='emuladores':
+            final=[r for r in rows if r['event']=='video_summary'][-30:]
+            ids={id(r) for r in final}
+            tail=[r for r in rows[-120:] if id(r) not in ids]
+            data['events'].extend(sorted(final+tail,key=lambda r:r.get('uptime_s',0)))
+        else:data['events'].extend(rows[-(150 if channel=='desempenho' else 100):])
     try:
         import retrolinux_diagnostic_full as full
-        complete=full.remote_snapshot(full.latest())
+        current=full.latest()
+        if current and current.get("release")!="R13":current=None
+        complete=full.remote_snapshot(current)
         if complete:data["complete"]=complete
         # New relay accepts this strictly allowlisted extension. Older relay
         # continues to receive the compatible basic snapshot.
-        current=full.latest()
         if current:data["technical"]=full.technical_snapshot(current)
         else:data["technical"]=full.technical_snapshot(full.lightweight_report())
     except (OSError,ValueError,TypeError,KeyError):pass

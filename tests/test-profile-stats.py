@@ -22,15 +22,16 @@ with tempfile.TemporaryDirectory() as home:
     p.atomic(p.profile()/'play-months.tsv','')
     s.record_month(pid,60,dt.datetime(2026,2,1,0,0,30).timestamp())
     assert s.monthly(pid)=={'2026-01':30,'2026-02':30}
-    p.atomic(p.retroarch_config(pid),'cheevos_username = "demo"\n')
-    p.atomic(p.profile(pid)/'ra-web-key','sample_key_123')
+    p.atomic(p.retroarch_config(pid),'cheevos_username = "demo"\ncheevos_token = "sample_token_123"\ncheevos_enable = "true"\n')
     def mock(endpoint,args):
-        if endpoint=='API_GetUserPoints':return {'Points':200,'SoftcorePoints':50}
-        return {'Total':2,'Results':[{'GameID':1,'NumAwarded':4,'NumAwardedHardcore':3},{'GameID':2,'NumAwarded':5,'NumAwardedHardcore':5}]}
+        if endpoint=='login2':return {'Score':200,'SoftcoreScore':50}
+        if endpoint=='gameinfolist':return {'Response':[{'ID':i,'Title':str(i),'ImageIcon':''} for i in (1,2)]}
+        return {'Response':{'1':{'Achievements':9,'Unlocked':4,'UnlockedHardcore':3},'2':{'Achievements':8,'Unlocked':5,'UnlockedHardcore':5}} if args['c']==7 else {}}
     assert s.sync(pid,mock)['achievements']==9
     before=p.read(p.profile(pid)/'ra-stats.tsv')
-    assert 'sample_key' not in before
-    try:s.sync(pid,lambda e,a: mock(e,a) if e=='API_GetUserPoints' else {'Total':2,'Results':[]})
+    assert 'sample_token' not in before
+    def fail(e,a):raise ValueError('offline')
+    try:s.sync(pid,fail)
     except ValueError:pass
     else:raise AssertionError('partial result accepted')
     assert p.read(p.profile(pid)/'ra-stats.tsv')==before

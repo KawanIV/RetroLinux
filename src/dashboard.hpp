@@ -743,7 +743,7 @@ void dashActivate(){
   else if(toolbar==3){favoritesOnly=!favoritesOnly;filterLibrary(true);}
   else if(!visible.empty()){auto&e=visible[dashIndex];start({"retrolinux-emulators","--launch",systems[e.console].folder,e.file.string()});}
  }else if(screen==4){
-  if(dashIndex==0)openNative("retrolinux-achievements","RetroAchievements");else{auto user=account();if(user.empty())status="Configure sua conta primeiro.";else start({"retrolinux-app","browser","https://retroachievements.org/user/"+encode(user)});}
+  if(dashIndex==0)openNative("retrolinux-achievements","RetroAchievements");else openNative("ra-games:"+activeProfile,"Meus jogos e conquistas");
  }else if(screen==5){
   if(dashIndex==int(profiles.size()))openNative(playerSelection>0?"profile-new:"+std::to_string(playerSelection):"profile-new","Novo perfil");
   else if(playerSelection>0){std::error_code guestError;if(fs::is_regular_file(configBase()/"profiles"/profiles[dashIndex].id/"temporary-guest",guestError)){notify("Use a opção Visitante no novo perfil");return;}for(int i=0;i<4;i++)if(i!=playerSelection&&playerSlots[i].profile==profiles[dashIndex].id){notify("Perfil já está em uso por outro jogador");return;}playerSlots[playerSelection].profile=profiles[dashIndex].id;string associations=activeProfile+"\n";for(int i=1;i<4;i++)associations+=playerSlots[i].profile+"\n";writeLocal(configBase()/"player-profiles",associations);notify("Perfil associado ao P"+std::to_string(playerSelection+1));beginMotion(-1);playerSelection=-1;screen=0;dashIndex=0;profileOverlay=false;}
@@ -862,9 +862,9 @@ void header(){
  if(notebookBattery>=0){SDL_Rect b{1006,31,48,20};outline(r,b,hzMuted);fill(r,{1055,36,4,10},hzMuted);fill(r,{1009,34,std::max(0,42*notebookBattery/100),14},notebookBattery<20?SDL_Color{194,71,48,255}:rlGreen);txt(r,small.p,std::to_string(notebookBattery)+"%",1007,53,hzMuted,53);}
 
  brand(60,19,48);txt(r,logoFont.p,"Retro",116,28,hzText);int wid=0,hei=0;TTF_SizeUTF8(logoFont.p,"Retro",&wid,&hei);
- txt(r,logoFont.p,"Linux",116+wid,28,rlGreen);int linuxWidth=0;TTF_SizeUTF8(logoFont.p,"Linux",&linuxWidth,&hei);txt(r,small.p,"R12.6",123+wid+linuxWidth,33,hzText);
+ txt(r,logoFont.p,"Linux",116+wid,28,rlGreen);int linuxWidth=0;TTF_SizeUTF8(logoFont.p,"Linux",&linuxWidth,&hei);txt(r,small.p,"R13",123+wid+linuxWidth,33,hzText);
  if(screen<=1||screen==6){const char* tabs[]={"Início","Apps","Configurações"};for(int i=0;i<3;i++)centerText(nav.p,tabs[i],{409+i*154,16,154,45},hzText);int i=screen==0?0:screen==6?1:2;fill(r,{429+i*154,65,114,6},hzLime);}
- else{const char* title[]={"","","Emuladores","Biblioteca de jogos","Conquistas","Perfis","Apps","Configurações","Escolher emblema","Estatísticas"};centerText(nav.p,screen==5&&playerSelection>=0?"Selecionar perfil • P"+std::to_string(playerSelection+1):title[screen],{350,15,620,53},hzText);}
+ else{const char* title[]={"","","Emuladores","Biblioteca de jogos","Conquistas","Perfis","Apps","Configurações","Escolher emblema","Estatísticas"};centerText(nav.p,screen==5&&playerSelection>=0?"Selecionar perfil • P"+std::to_string(playerSelection+1):(screen==7&&(nativePage.rfind("ra-",0)==0||nativePage.rfind("ra:",0)==0||nativePage=="retrolinux-achievements"))?"Conquistas":title[screen],{350,15,620,53},hzText);}
  if(!pads.empty())playerHeader();else{fill(r,{1087,10,180,52},hzPanel);avatar(activeProfile,1093,16,40);txt(r,nav.p,profileName(),1140,27,hzText,118);}
 }
 void footer(){
@@ -949,13 +949,14 @@ void dashDraw(){
   auto user=account();fill(r,{94,154,560,470},rlGreen);fill(r,{666,154,525,470},rlGreen);
   avatar(activeProfile,134,190,128);txt(r,titleFont.p,profileName(),286,214,rlWhite,350);
   txt(r,medium.p,user.empty()?"Conta não vinculada":"Conta: "+user,286,264,rlWhite,346);
-  icon(r,"trophy",278,358,148,rlWhite,rlGreen);
+  icon(r,"trophy",278,335,124,rlWhite,rlGreen);
+  auto& ra=profileStats(activeProfile);if(ra.raAvailable)centerText(medium.p,std::to_string(ra.hard)+" pts HC  •  "+std::to_string(ra.soft)+" pts SC",{110,468,528,40},rlWhite);
   centerText(medium.p,"RetroAchievements",{110,515,528,60},rlWhite);
   txt(r,titleFont.p,"Minhas conquistas",690,180,rlWhite,480);
   txt(r,medium.p,user.empty()?"Vincule sua conta para começar.":"Consultar conquistas da sua conta.",690,244,rlWhite,487);
   txt(r,small.p,"As conquistas são registradas pelo RetroArch.",690,295,rlWhite,487);
-  txt(r,small.p,"A sincronização local ainda não está disponível.",690,330,rlWhite,487);
-  tile(achievementAction(0),"Configurar conta",dashIndex==0,{45,103,0,255});tile(achievementAction(1),"Ver conquistas online",dashIndex==1,{45,103,0,255});
+  txt(r,small.p,"Progresso e emblemas sincronizados por perfil.",690,330,rlWhite,487);
+  tile(achievementAction(0),"Configurar conta",dashIndex==0,{45,103,0,255});tile(achievementAction(1),"Ver conquistas",dashIndex==1,{45,103,0,255});
  }else if(screen==5){
   icon(r,"people",96,87,42,rlGreen,hzBg);txt(r,titleFont.p,"Perfis",148,91,rlGreen);
   int begin=(dashIndex/4)*4;

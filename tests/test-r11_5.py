@@ -21,11 +21,11 @@ class R115(unittest.TestCase):
     def test_n64_override_isolated(self):
         with tempfile.TemporaryDirectory() as h,patch.dict(os.environ,{"HOME":h}):
             p.atomic(p.base()/"n64-resolution","320x240\n")
-            for console,core,expected in [("N64","mupen64plus_next_libretro","320x240"),("N64","parallel_n64_libretro","auto"),("PS1","pcsx_rearmed_libretro","auto")]:
+            for console,core,expected in [("N64","mupen64plus_next_libretro","320x240"),("N64","parallel_n64_libretro","320x240"),("PS1","pcsx_rearmed_libretro","auto")]:
                 q=perf.LaunchProfile(console,"game.rom",core);self.assertEqual(q.n64_resolution,expected)
                 q.prepare(["retroarch","--config","a","-L","core","rom"])
                 if expected!="auto":
-                    path=Path(q.values["core_options_path"]);self.assertIn('mupen64plus-43screensize = "320x240"',path.read_text())
+                    path=Path(q.values["core_options_path"]);self.assertIn(('mupen64plus-43screensize' if core=='mupen64plus_next_libretro' else 'parallel-n64-screensize')+' = "320x240"',path.read_text())
                 else:self.assertNotIn("core_options_path",q.values)
                 q.close()
     def test_start_select_preferences_and_drop_down(self):

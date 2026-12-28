@@ -10,6 +10,7 @@ import retrolinux_profiles as profiles
 import retrolinux_log as diag
 from retrolinux_capture import Capture
 from retrolinux_performance import LaunchProfile,game_guard
+from retrolinux_frame_meter import FrameMeter
 import re
 from pathlib import Path
 import sys
@@ -156,10 +157,9 @@ def launch_tracked(system, game, resume_mode="default"):
     cfg_args=performance.prepare(capture.prepare(args))
     diag.log("emuladores","inicio",True,console=system,core=Path(args[-2]).stem,game=Path(game).name,
              auto_save=profiles.settings(cfg).get("savestate_auto_save")=="true",performance=performance.mode,performance_override=bool(performance.values),
-             video=profiles.settings(cfg).get("video_driver","auto"),audio=profiles.settings(cfg).get("audio_driver","auto"),n64_resolution=performance.n64_resolution,quick=__import__("retrolinux_ui").preferences(pid)["quick"],game_display=profiles.read(profiles.base()/"game-display","original"),game_mode=profiles.read(profiles.base()/"game-mode","false"))
+             video=profiles.settings(cfg).get("video_driver","auto"),audio=profiles.settings(cfg).get("audio_driver","auto"),n64_resolution=performance.n64_resolution,n64_renderer=performance.n64_renderer,quick=__import__("retrolinux_ui").preferences(pid)["quick"],game_display=profiles.read(profiles.base()/"game-display","original"),game_mode=profiles.read(profiles.base()/"game-mode","false"))
     override=None
     if resume_mode!="default":
-        import tempfile
         override=tempfile.TemporaryDirectory(prefix="retrolinux-resume-")
         path=Path(override.name)/"Resume.cfg"
         c=profiles.settings(cfg)
@@ -168,11 +168,14 @@ def launch_tracked(system, game, resume_mode="default"):
         if "--appendconfig" in cfg_args:cfg_args[cfg_args.index("--appendconfig")+1]+="|"+str(path)
         else:cfg_args=cfg_args[:3]+["--appendconfig",str(path)]+cfg_args[3:]
     guard=game_guard()
-    quick=None;quick_tmp=None;quick_enabled=False;request=None
+    # Track only official numeric game IDs; raw RA messages are never persisted.
+    from retrolinux_ra import connected as ra_connected,identified_game
+    ra_enabled=ra_connected(pid)
+    ra_gid=0
+    quick=None;quick_tmp=None;quick_enabled=False;request=None;ra_override=None;meter=FrameMeter(system,core=Path(args[-2]).stem)
     try:
         from retrolinux_ui import preferences
         if os.environ.get("DISPLAY") and preferences(pid)["quick"]=="1":
-            import tempfile
             quick_tmp=tempfile.TemporaryDirectory(prefix="retrolinux-quick-")
             quick_cfg=Path(quick_tmp.name)/"Quick.cfg";request=Path(quick_tmp.name)/"profile"
             profiles.atomic(quick_cfg,'stdin_cmd_enable = "true"\nnetwork_cmd_enable = "false"\nconfig_save_on_exit = "false"\npause_nonactive = "false"\npause_on_disconnect = "false"\n')
@@ -184,13 +187,26 @@ def launch_tracked(system, game, resume_mode="default"):
     try:
         # Do not redirect unfiltered RetroArch logs into persistent diagnostics (credentials).
         detailed=(diag.root()/".detalhado").exists()
-        if detailed:cfg_args=cfg_args[:1]+["--verbose"]+cfg_args[1:]
+        if ra_enabled:
+            try:
+                ra_override=tempfile.TemporaryDirectory(prefix="retrolinux-ra-")
+                ra_cfg=Path(ra_override.name)/"Achievements.cfg"
+                prefs=preferences(pid)
+                visible="true" if prefs["notifications"]=="1" else "false"
+                sound="true" if prefs["sounds"]=="1" else "false"
+                profiles.atomic(ra_cfg,f'cheevos_visibility_unlock = "{visible}"\ncheevos_unlock_sound_enable = "{sound}"\ncheevos_appearance_anchor = "2"\nmenu_enable_widgets = "true"\n')
+                if "--appendconfig" in cfg_args:cfg_args[cfg_args.index("--appendconfig")+1]+="|"+str(ra_cfg)
+                else:cfg_args=cfg_args[:3]+["--appendconfig",str(ra_cfg)]+cfg_args[3:]
+            except OSError:pass
+        if detailed or ra_enabled:cfg_args=cfg_args[:1]+["--verbose"]+cfg_args[1:]
         options={"stdin":subprocess.PIPE} if quick_enabled else {}
         import shutil
         if profiles.read(profiles.base()/"game-mode","false")=="true" and shutil.which("gamemoderun"):
             cfg_args=["gamemoderun",*cfg_args]
         usage_start=resource.getrusage(resource.RUSAGE_CHILDREN)
         launch_env=os.environ.copy();launch_env.setdefault("MESA_SHADER_CACHE_MAX_SIZE","256M")
+        if profiles.read(profiles.base()/'frame-meter','on')=='off':launch_env['RETROLINUX_DISABLE_METER']='1'
+        cfg_args=meter.prepare(cfg_args,launch_env)
         try:proc=subprocess.Popen(cfg_args,env=launch_env,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,**options)
         except OSError as exc:
             diag.log("emuladores","falha_execucao",True,console=system,error=type(exc).__name__);raise
@@ -207,12 +223,19 @@ def launch_tracked(system, game, resume_mode="default"):
             except OSError:diag.log("emuladores","menu_rapido_indisponivel",True)
         capture.start(proc)
         from retrolinux_session_metrics import SessionMetrics
-        metrics=SessionMetrics(proc,system);metrics.start()
+        metrics=SessionMetrics(proc,system,meter=meter);metrics.start()
         def collect():
+            nonlocal ra_gid
             counts={};video_seen=False
             for raw in iter(lambda:proc.stderr.readline(8192),b""):
                 line=raw.decode(errors="replace").lower()
+                meter.text(line)
                 metrics.video(line)
+                if ra_enabled and (gid:=identified_game(line)) and gid!=ra_gid:
+                    ra_gid=gid
+                    if quick_tmp:
+                        try:profiles.atomic(Path(quick_tmp.name)/"ra-game-id",str(gid))
+                        except OSError:pass
                 if detailed and not video_seen and ("[video]" in line or "video driver" in line):
                     video_seen=True;diag.log("emuladores","primeiro_log_video",elapsed_ms=round((time.monotonic()-clock)*1000))
                 category=None
@@ -226,7 +249,7 @@ def launch_tracked(system, game, resume_mode="default"):
                     counts[category]=counts.get(category,0)+1
                     if counts[category] in (1,10,100,1000):diag.log("emuladores","mensagem_alerta",category=category,count=counts[category])
         reader=threading.Thread(target=collect,daemon=True);reader.start()
-        rc=proc.wait();metrics.stop();reader.join(timeout=2)
+        rc=proc.wait();metrics.stop();reader.join(timeout=2);meter.emit(final=True)
         result=subprocess.CompletedProcess(cfg_args,rc)
         usage=resource.getrusage(resource.RUSAGE_CHILDREN)
         diag.log("emuladores","fim",True,console=system,returncode=result.returncode,duration_s=round(time.monotonic()-clock,2),cpu_user_s=round(usage.ru_utime-usage_start.ru_utime,2),cpu_system_s=round(usage.ru_stime-usage_start.ru_stime,2),max_rss_kib=usage.ru_maxrss,major_faults=usage.ru_majflt-usage_start.ru_majflt)
@@ -268,8 +291,13 @@ def launch_tracked(system, game, resume_mode="default"):
                 except (OSError,ValueError):diag.log("emuladores","troca_perfil_falhou",True)
             quick_tmp.cleanup()
         if override:override.cleanup()
-        capture.close();performance.close()
+        if ra_override:ra_override.cleanup()
+        capture.close();performance.close();meter.close()
         if guard:guard.close()
+    if ra_enabled and result.returncode==0:
+        try:
+            subprocess.Popen(["nice","-n","10",sys.executable,str(Path(__file__).with_name("retrolinux_ra.py")),"after-game",pid,system,str(ra_gid)],start_new_session=True,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        except OSError:pass
     return result.returncode
 
 

@@ -47,7 +47,9 @@ def main():
         from retrolinux_session_metrics import SessionMetrics
         proc=subprocess.Popen(args,env=env,cwd=cfg);metrics=SessionMetrics(proc,system);metrics.start()
         try:rc=proc.wait()
-        finally:metrics.stop()
+        finally:
+            metrics.stop()
+            diag.log('emuladores','video_summary',True,console=system,metric_source='none',fps_status='standalone',dropped_frames_status='unavailable',audio_underruns_status='unavailable')
         done=subprocess.CompletedProcess(args,rc);elapsed=time.monotonic()-started
         diag.log("emuladores","fim",True,console=system,returncode=done.returncode,duration_s=round(elapsed,2),standalone=True)
         if done.returncode==0:

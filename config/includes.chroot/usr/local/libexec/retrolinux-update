@@ -34,6 +34,10 @@ def manifest(base,stage):
         seen.add(name)
     if seen!=NAMES:raise ValueError('Manifesto incompleto.')
     return m
+def verify_download(dst,x,version):
+    if dst.stat().st_size!=x['size'] or digest(dst)!=x['sha256']:raise ValueError('SHA256 inválido.')
+    for field,expected in (('Package',x['package']),('Version',version),('Architecture','amd64')):
+        if run('dpkg-deb','-f',str(dst),field).strip()!=expected:raise ValueError('Pacote incompatível.')
 def changes(m):
     out=[]
     for x in m['components']:
@@ -141,9 +145,7 @@ def main():
             packages=[]
             for x in todo:
                 dst=stage/x['file'];download(base,x['file'],dst,x['size'])
-                if dst.stat().st_size!=x['size'] or digest(dst)!=x['sha256']:raise ValueError('SHA256 inválido.')
-                for field,expected in (('Package',x['package']),('Version',m['version']),('Architecture','amd64')):
-                    if run('dpkg-deb','-f',str(dst),field).strip()!=expected:raise ValueError('Pacote incompatível.')
+                verify_download(dst,x,m['version'])
                 packages.append(str(dst))
             # Only validated, signed local packages; no shell evaluation.
             preflight(packages)

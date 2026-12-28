@@ -40,7 +40,7 @@ def ra_cache(pid=None):
         account,at,count,hard,soft=p.read(p.profile(pid)/"ra-stats.tsv").split("\t")
         if not u or account.casefold()!=u.casefold():return None
         numbers=[int(v) for v in (at,count,hard,soft)]
-        if any(v<0 for v in numbers):return None
+        if any(v<0 for v in (numbers[0],numbers[2],numbers[3])) or numbers[1]<-1:return None
         return dict(at=numbers[0],achievements=numbers[1],hardcore=numbers[2],softcore=numbers[3])
     except (ValueError,TypeError):return None
 def summary(pid=None):
@@ -62,37 +62,8 @@ def summary(pid=None):
 class NoRedirect(__import__('urllib.request',fromlist=['HTTPRedirectHandler']).HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 def sync(pid=None,fetch=None):
-    """Explicit, bounded HTTPS requests. Do not log request URLs or secrets."""
-    u=username(pid);key=p.read(p.profile(pid)/"ra-web-key")
-    if not u or not key:raise ValueError("Configure o usuário e a chave Web API primeiro.")
-    if not re.fullmatch(r"[A-Za-z0-9_-]{8,128}",key):raise ValueError("Chave Web API inválida.")
-    deadline=time.monotonic()+35
-    def get(endpoint,**args):
-        if time.monotonic()>=deadline:raise ValueError("Tempo limite da sincronização.")
-        if fetch:return fetch(endpoint,args)
-        from urllib.request import build_opener
-        params=urlencode({"u":u,"y":key,**args})
-        req=Request("https://retroachievements.org/API/"+endpoint+".php?"+params,headers={"User-Agent":"RetroLinux/0.1-R11.5"})
-        try:
-            with build_opener(NoRedirect()).open(req,timeout=min(6,max(1,deadline-time.monotonic()))) as response:
-                return json.loads(response.read(2*1024*1024))
-        except Exception:raise ValueError("RetroAchievements indisponível ou chave inválida.") from None
-    try:
-        points=get("API_GetUserPoints");hard=int(points["Points"]);soft=int(points["SoftcorePoints"])
-        offset=0;awards=0;expected=None;seen=set()
-        while True:
-            page=get("API_GetUserCompletionProgress",c=500,o=offset);total=int(page["Total"]);rows=page["Results"]
-            if expected is None:expected=total
-            if total!=expected or not 0<=total<=10000 or not isinstance(rows,list) or len(rows)>500:raise ValueError
-            for r in rows:
-                ident=int(r["GameID"])
-                if ident in seen:raise ValueError
-                seen.add(ident);awards+=max(int(r["NumAwarded"]),int(r["NumAwardedHardcore"]))
-            offset+=len(rows)
-            if offset>=total:break
-            if not rows:raise ValueError
-        if offset!=expected or min(hard,soft,awards)<0:raise ValueError
-    except (ValueError,TypeError,KeyError,OverflowError):raise ValueError("Não foi possível sincronizar todas as estatísticas.") from None
-    # No account secret in the cache. Cache only complete results.
-    p.atomic(p.profile(pid)/"ra-stats.tsv",f"{u}\t{int(time.time())}\t{awards}\t{hard}\t{soft}\n")
+    """The read-only token client owns all account sync (no separate key)."""
+    import retrolinux_ra as ra
+    pid=pid or p.active()
+    ra.games(pid,fetch=ra.request if fetch is None else lambda _pid,endpoint,**args:fetch(endpoint,args))
     return ra_cache(pid)

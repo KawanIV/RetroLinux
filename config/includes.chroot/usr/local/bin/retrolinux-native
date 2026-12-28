@@ -36,7 +36,7 @@ def time_rows():
     except (OSError,RuntimeError):row("refresh-time","Horário do sistema","Indisponível","Serviço de horário não acessível. Selecione para atualizar.")
 
 def row(key,label,value="",desc="",kind=""):
-    if not kind and key in {"game-performance","game-resolution","screen-mode","display-layout","display-primary","display-rate","display-rotation","n64-resolution","resume","theme","ui-mode","boot","sounds","slides","notifications","quick","music","music-volume","volume","interval","performance","menu-renderer","game-display","game-mode","controller-mode","mute","wifi","power","joy","ra","hardcore","auto","auto-import","NES","MegaDrive","SNES","PS1","N64","MasterSystem","Saturn"}:kind="choice"
+    if not kind and key in {"game-performance","game-resolution","screen-mode","display-layout","display-primary","display-rate","display-rotation","n64-resolution","n64-renderer","frame-meter","resume","theme","ui-mode","boot","sounds","slides","notifications","quick","music","music-volume","volume","interval","performance","menu-renderer","game-display","game-mode","controller-mode","mute","wifi","power","joy","ra","hardcore","auto","auto-import","NES","MegaDrive","SNES","PS1","N64","MasterSystem","Saturn"}:kind="choice"
     # Translate presentation only: persisted settings and action values are unchanged.
     if kind=="choice":
         raw=str(value).strip()
@@ -47,7 +47,7 @@ def row(key,label,value="",desc="",kind=""):
             "controller-mode":{"auto":"Detectar automaticamente","generic":"USB genérico – eixos 0/1 (experimental)"},
             "display-rotation":{"normal":"Horizontal","left":"Esquerda","right":"Direita","inverted":"Invertida"},
             "game-display":perf.DISPLAY_MODES,"game-resolution":perf.DISPLAY_MODES,
-            "n64-resolution":perf.N64_RESOLUTIONS,
+            "n64-resolution":perf.N64_RESOLUTIONS,"n64-renderer":perf.N64_RENDERERS,"frame-meter":{"on":"Ativada","off":"Desativada"},
             "game-performance":{"inherit":"Usar configuração global",**perf.MODES},
         }
         if raw.lower() in ("true","false","yes","no","enabled","disabled"):
@@ -111,6 +111,8 @@ def options(page,k):
         if k=="display-rate":return [(v,v+" Hz") for d in ds if d["primary"] for v in d["modes"].get(d["current"],[])]
         if k=="display-rotation":return [("normal","Horizontal"),("left","Esquerda"),("right","Direita"),("inverted","Invertida")]
     if k=="n64-resolution":return list(perf.N64_RESOLUTIONS.items())
+    if k=="n64-renderer":return list(perf.N64_RENDERERS.items())
+    if k=="frame-meter":return [("on","Ativada"),("off","Desativada")]
     if k=="performance":return list(perf.MODES.items())
     if k=="menu-renderer":return [("software","Software (compatibilidade)"),("hardware","Acelerado")]
     if k=="controller-mode":return [("auto","Detectar automaticamente"),("generic","USB genérico – eixos 0/1 (experimental)") ]
@@ -122,11 +124,16 @@ def options(page,k):
     if k in toggles:return [("true","Ativado"),("false","Desativado")]
     return []
 def select_rows(page,k):
-    if page=="retrolinux-performance" and k in ("game-display","n64-resolution"):page="game-video"
-    import io,contextlib
-    output=io.StringIO()
-    with contextlib.redirect_stdout(output):rows(page)
-    current=next((l.split("\t")[2] for l in output.getvalue().splitlines() if l.split("\t")[0]==k),"")
+    if page=="retrolinux-performance" and k in ("game-display","n64-resolution","n64-renderer"):page="game-video"
+    static_defaults={"game-display":"original","n64-resolution":"auto","n64-renderer":"auto","frame-meter":"on",
+                     "performance":"auto","controller-mode":"auto","menu-renderer":"software"}
+    if k in static_defaults and page in ("game-video","retrolinux-performance","controller-calibration","category-controls"):
+        current=p.read(BASE/k,static_defaults[k])
+    else:
+        import io,contextlib
+        output=io.StringIO()
+        with contextlib.redirect_stdout(output):rows(page)
+        current=next((l.split("\t")[2] for l in output.getvalue().splitlines() if l.split("\t")[0]==k),"")
     for val,label in options(page,k):
         match=current.casefold() in {val.casefold(),label.casefold()} or (val=="true" and current.lower() in ("yes","enabled","ativado")) or (val=="false" and current.lower() in ("no","disabled","desativado"))
         if k in ("volume","music-volume"):match=current.rstrip("%")==val
@@ -237,7 +244,7 @@ def rows(page,refresh=False):
     elif page in ("remote-diagnostic","remote-history","remote-advanced"):remote_menu.rows(page,row)
     elif page=="update":
         live=Path("/run/live/medium/live/filesystem.squashfs").exists()
-        row("","Versão instalada","RetroLinux","Atualizações do sistema somente após instalação em disco.")
+        row("","Versão instalada",p.read(Path("/usr/local/share/retrolinux/version"),"R13"),"Atualizações do sistema somente após instalação em disco.")
         row("check-update" if not live else "","Verificar atualizações","Buscar" if not live else "Após instalar","Consulta manifesto assinado do projeto.")
         row("install-update" if not live else "","Instalar atualização","Confirmar" if not live else "Após instalar","Exige autorização administrativa, internet e espaço livre.","choice" if not live else "")
         row("update-history","Histórico de atualizações","Abrir","Registro de versões instaladas e recuperadas.","page")
@@ -270,7 +277,9 @@ def rows(page,refresh=False):
         row("","Touchpad",", ".join(r12.touchpads()) or "Não detectado","Dispositivos XInput.")
     elif page=="game-video":
         row("game-display","Escala dos jogos",p.read(BASE/"game-display","original"),"Escolha a proporção da imagem.")
-        row("n64-resolution","Resolução interna N64",p.read(BASE/"n64-resolution","auto"),"Aplicado ao Mupen64Plus-Next.")
+        row("n64-resolution","Resolução interna N64",p.read(BASE/"n64-resolution","auto"),"Aplicado ao núcleo N64 escolhido. Hardware antigo usa 320 × 240.")
+        row("n64-renderer","Renderizador ParaLLEl N64",p.read(BASE/"n64-renderer","auto"),"Selecione Glide64 ou Rice; use Emuladores para escolher ParaLLEl N64.")
+        row("frame-meter","Medição de FPS",p.read(BASE/"frame-meter","on"),"Coleta a cadência Libretro. Desative se algum núcleo apresentar incompatibilidade.")
     elif page=="ethernet":
         devices=[d for d in Path("/sys/class/net").glob("*") if d.name!="lo" and not (d/"wireless").exists()]
         for d in devices:row("",d.name,p.read(d/"operstate","indisponível"),"Velocidade: "+p.read(d/"speed","indisponível")+" Mb/s")
@@ -468,7 +477,7 @@ def act(page,k,v):
             if time_status().get("NTP")!=("yes" if v=="true" else "no"):raise RuntimeError("O serviço não confirmou a alteração.")
         elif k=="refresh-time":pass
         else:raise ValueError("Opção indisponível.")
-    elif page=="game-video" and k in ("game-display","n64-resolution"):
+    elif page=="game-video" and k in ("game-display","n64-resolution","n64-renderer","frame-meter"):
         if v not in dict(options(page,k)):raise ValueError("Opção inválida.")
         p.atomic(BASE/k,v+"\n")
     elif page=="retrolinux-diagnostics" and k=="full-diagnostic":

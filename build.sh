@@ -12,6 +12,7 @@ probe=$(mktemp -d)
 if ! mount -t tmpfs -o size=1m tmpfs "$probe"; then rmdir "$probe"; echo "Este ambiente não permite montagem. Use uma VM Debian."; exit 1; fi
 umount "$probe"; rmdir "$probe"
 if [[ ${RETROLINUX_PGO:-1} == 1 ]]; then make pgo || { echo "PGO indisponível; compilando baseline"; make clean; make; }; else make; fi
+make retrolinux-libretro-meter.so
 mkdir -p "$project/dist"
 make test 2>&1 | tee "$project/dist/quality-tests.log"
 python3 scripts/quality-report.py "$project/dist/quality-report.json"
@@ -35,17 +36,18 @@ lb config --chroot-squashfs-compression-type "$compression" --mode debian --dist
 cp -a "$project/config/." config/
 chmod +x config/hooks/live/*.hook.chroot config/includes.chroot/usr/local/bin/* config/includes.chroot/usr/local/libexec/*
 install -D -m 755 "$project/retrolinux-menu" config/includes.chroot/usr/local/bin/retrolinux-menu
+install -D -m 755 "$project/retrolinux-libretro-meter.so" config/includes.chroot/usr/local/libexec/retrolinux-libretro-meter.so
 bash "$project/scripts/fetch-cores.sh" config/includes.chroot/usr/lib/retrolinux/cores
 bash "$project/scripts/fetch-autoconfig.sh" config/includes.chroot/usr/share/libretro/autoconfig
 python3 "$project/scripts/fetch-modern.py" config/includes.chroot/opt/retrolinux/modern
 python3 "$project/scripts/build-packages.py" config/includes.chroot "$project/dist/packages"
 mkdir -p config/packages.chroot
 cp "$project/dist/packages/"*.deb config/packages.chroot/
-iso_name=RetroLinux-0.1-R12.6-amd64.iso
+iso_name=RetroLinux-0.1-R13-amd64.iso
 if [[ ${RETROLINUX_PRIVATE_TEST_ROMS:-0} == 1 ]]; then
   [[ -z "${GITHUB_ACTIONS:-}" ]] || { echo "ROMs privadas não são permitidas no CI."; exit 1; }
   python3 "$project/scripts/private-test-roms.py" /tmp/retrolinux-private-roms config/includes.chroot/usr/share/retrolinux-private-test-roms
-  iso_name=RetroLinux-0.1-R12.6-PRIVATE-TEST-amd64.iso
+  iso_name=RetroLinux-0.1-R13-PRIVATE-TEST-amd64.iso
 fi
 lb build 2>&1 | tee "$project/dist/build.log"
 # Validate the actual compressed tree used in the binary image, after all cleanup hooks.

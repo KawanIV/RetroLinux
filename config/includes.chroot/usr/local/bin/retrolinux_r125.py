@@ -68,8 +68,8 @@ def account_status(pid=None):return p.read(p.profile(pid)/"ra-status","Não veri
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 def login_api(username,credential,token=False):
-    fields={"r":"login","u":username,"t" if token else "p":credential}
-    req=urllib.request.Request("https://retroachievements.org/dorequest.php",data=urllib.parse.urlencode(fields).encode(),headers={"User-Agent":"RetroLinux/0.1.12.6","Accept":"application/json"})
+    fields={"r":"login2","u":username,"t" if token else "p":credential}
+    req=urllib.request.Request("https://retroachievements.org/dorequest.php",data=urllib.parse.urlencode(fields).encode(),headers={"User-Agent":"RetroLinux/0.1.13.0","Accept":"application/json"})
     with urllib.request.build_opener(NoRedirect()).open(req,timeout=12) as response:
         return json.loads(response.read(65536))
 def verify_account(password=None,api=login_api,pid=None):
@@ -91,8 +91,13 @@ def verify_account(password=None,api=login_api,pid=None):
     token=result.get("Token");name=result.get("User",user)
     if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,256}",token) or not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}",name):
         p.atomic(status,"Resposta inválida\n");return "Resposta do serviço inválida."
-    cfg_update({"cheevos_username":name,"cheevos_token":token,"cheevos_password":"","cheevos_enable":"true"},pid)
+    cfg_update({"cheevos_username":name,"cheevos_token":token,"cheevos_password":"","cheevos_enable":"true","cheevos_visibility_unlock":"true","cheevos_unlock_sound_enable":"true","cheevos_appearance_anchor":"2"},pid)
     p.atomic(p.profile(pid)/"ra-username",name+"\n");p.atomic(status,"Conta verificada em "+time.strftime("%d/%m %H:%M")+"\n")
+    try:
+        from retrolinux_ra import record_score
+        record_score(pid or p.active(),result)
+        (p.profile(pid)/"ra-web-key").unlink(missing_ok=True)
+    except (ValueError,OSError,KeyError,TypeError):pass
     return "Conta conectada e conquistas ativadas."
 def downloads(row):
     root=imp.downloads();root.mkdir(parents=True,exist_ok=True)
@@ -208,7 +213,7 @@ def rows(page,row):
         for key,label,detail in (("retrolinux-performance","Desempenho avançado","Renderizador, GameMode e calibração."),("retrolinux-emulators","Núcleos de emulação","Alternativos de compatibilidade."),("game-bios","BIOS","Firmware local."),("retrolinux-emulators --menu","Mapeamento RetroArch","Ajustes específicos do controle."),("retrolinux-hardware","Hardware e drivers","Informações técnicas.")):
             row(key,label,"Abrir",detail,"page")
     elif page=="system-info":
-        row("","RetroLinux","R12.6","Sistema de jogos para PCs.")
+        row("","RetroLinux","R13","Sistema de jogos para PCs.")
         row("","Kernel",os.uname().release,os.uname().machine)
         row("retrolinux-hardware","Hardware e drivers","Abrir","Informações detalhadas.","page")
         row("storage","Armazenamento","Abrir","Espaço utilizado e disponível.","page")

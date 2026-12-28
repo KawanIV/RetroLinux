@@ -12,6 +12,9 @@ on:
 permissions:
   actions: read
   contents: write
+concurrency:
+  group: retrolinux-publish-${{ inputs.channel }}
+  cancel-in-progress: false
 jobs:
   publish:
     environment: ${{ inputs.channel }}

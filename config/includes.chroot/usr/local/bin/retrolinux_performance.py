@@ -7,7 +7,8 @@ import hashlib
 import retrolinux_profiles as profiles
 
 MODES={"auto":"Automático","legacy":"Hardware antigo","balanced":"Equilibrado","quality":"Alta performance","custom":"Personalizado"}
-N64_RESOLUTIONS={"auto":"Automática (núcleo)","320x240":"320 × 240 (leve)","640x480":"640 × 480"}
+N64_RENDERERS={"auto":"Automático (Glide64 no modo legado)","core-default":"Padrão do núcleo","glide64":"Glide64 (leve)","rice":"Rice (experimental, mais leve)"}
+N64_RESOLUTIONS={"auto":"Automática (320 × 240 no legado)","core-default":"Padrão do núcleo","320x240":"320 × 240 (leve)","640x480":"640 × 480"}
 DISPLAY_MODES={"inherit":"Usar configuração global","original":"Proporção original","fit":"Ajustar ao monitor","integer":"Escala inteira","stretch":"Preencher (deforma)"}
 def game_path(key):
     return profiles.profile()/"game-options"/(hashlib.sha256(key.encode()).hexdigest()+".json")
@@ -79,26 +80,40 @@ class LaunchProfile:
         requested=game_options(profiles.key(system,game)).get("performance","inherit") if game else "inherit"
         if requested not in MODES:requested=selected()
         self.mode=effective(requested);self.values=tuning(self.mode,system) if requested in ("auto","legacy") else {};self.values.update(launch_tuning(system,game));self.tmp=None
-        self.n64_resolution="auto"
-        if system=="N64" and core=="mupen64plus_next_libretro":
+        self.n64_resolution="auto";self.n64_renderer="auto";self.core_options={}
+        if system=="N64" and core in ("mupen64plus_next_libretro","parallel_n64_libretro"):
             value=profiles.read(profiles.base()/"n64-resolution","auto")
-            if value in N64_RESOLUTIONS:self.n64_resolution=value
+            if value not in N64_RESOLUTIONS:value="auto"
+            self.n64_resolution="320x240" if value=="auto" and self.mode=="legacy" else value
+            if self.n64_resolution in ("320x240","640x480"):
+                key="mupen64plus-43screensize" if core=="mupen64plus_next_libretro" else "parallel-n64-screensize"
+                self.core_options[key]=self.n64_resolution
+                if core=="mupen64plus_next_libretro":
+                    self.core_options["mupen64plus-aspect"]="4:3"
+            if core=="parallel_n64_libretro":
+                renderer=profiles.read(profiles.base()/"n64-renderer","auto")
+                if renderer not in N64_RENDERERS:renderer="auto"
+                self.n64_renderer="glide64" if renderer=="auto" and self.mode=="legacy" else renderer
+                if self.n64_renderer in ("glide64","rice"):
+                    self.core_options["parallel-n64-gfxplugin"]=self.n64_renderer
     def prepare(self,args):
         if not self.values:return args
         # Explicit per-launch override; do not persist preferences applied here.
         try:
             self.tmp=tempfile.TemporaryDirectory(prefix="retrolinux-performance-")
             path=Path(self.tmp.name)/"performance.cfg"
-            if self.n64_resolution!="auto":
+            if self.core_options:
                 # RetroArch's dedicated core options path; copy only options, never saves.
                 import re
                 cfg=profiles.retroarch_config()
                 selected=profiles.settings(cfg).get("core_options_path","")
                 source=Path(selected).expanduser() if selected else cfg.parent/"retroarch-core-options.cfg"
                 old=profiles.read(source)
-                old=re.sub(r'^mupen64plus-43screensize\s*=.*\n?', '',old,flags=re.M)
+                for key,value in self.core_options.items():
+                    old=re.sub(r'^\s*'+re.escape(key)+r'\s*=.*\n?', '',old,flags=re.M)
+                    old=old.rstrip()+'\n'+key+' = "'+value+'"\n'
                 option=path.parent/"core-options.cfg"
-                profiles.atomic(option,old.rstrip()+"\nmupen64plus-43screensize = \""+self.n64_resolution+"\"\n")
+                profiles.atomic(option,old)
                 self.values["core_options_path"]=str(option)
                 self.values["game_specific_options"]="false"
             profiles.atomic(path, "".join(f'{k} = "{v}"\n' for k,v in self.values.items())+'config_save_on_exit = "false"\n')

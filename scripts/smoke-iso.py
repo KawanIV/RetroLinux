@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
 """Boot ISO in an isolated QEMU VM, inspect real framebuffer with OCR.
 Never attach host disks; only a temporary monitor socket and optical image."""
-import pathlib, socket, subprocess, tempfile, time, sys
-iso=pathlib.Path(sys.argv[1]).resolve()
+import argparse, pathlib, socket, subprocess, tempfile, time, sys
+parser=argparse.ArgumentParser()
+parser.add_argument("iso",type=pathlib.Path)
+parser.add_argument("--memory",type=int,default=2048)
+parser.add_argument("--cpus",type=int,default=2)
+parser.add_argument("--timeout",type=int,default=360)
+opts=parser.parse_args()
+iso=opts.iso.resolve()
 if not iso.is_file():raise SystemExit('ISO ausente')
 with tempfile.TemporaryDirectory(prefix='retrolinux-smoke-') as tmp:
     t=pathlib.Path(tmp);sock=t/'monitor';shot=t/'screen.ppm'
     acceleration=['-enable-kvm','-cpu','host'] if pathlib.Path('/dev/kvm').exists() and __import__('os').access('/dev/kvm',__import__('os').R_OK|__import__('os').W_OK) else ['-accel','tcg','-cpu','max']
-    cmd=['qemu-system-x86_64',*acceleration,'-m','2048','-smp','2','-display','none','-vga','std','-nic','none','-cdrom',str(iso),'-boot','d','-monitor','unix:'+str(sock)+',server=on,wait=off','-no-reboot']
+    cmd=['qemu-system-x86_64',*acceleration,'-m',str(opts.memory),'-smp',str(opts.cpus),'-display','none','-vga','std','-nic','none','-cdrom',str(iso),'-boot','d','-monitor','unix:'+str(sock)+',server=on,wait=off','-no-reboot']
     proc=subprocess.Popen(cmd,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
     try:
-        deadline=time.monotonic()+360
+        deadline=time.monotonic()+opts.timeout
         while not sock.exists() and time.monotonic()<deadline and proc.poll() is None:time.sleep(1)
         if not sock.exists():raise RuntimeError('QEMU não iniciou')
         with socket.socket(socket.AF_UNIX) as mon:

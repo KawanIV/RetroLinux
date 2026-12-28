@@ -76,7 +76,7 @@ def log_counts():
     raw=run("journalctl","-b","-p","warning","-n","300","--no-pager","-o","cat",timeout=5)
     return {k:sum(bool(re.search(v,l,re.I)) for l in raw.splitlines()) for k,v in patterns.items()} if raw is not None else None
 def storage():
-    usage=shutil.disk_usage(Path.home());out={"free_mib":usage.free//1048576,"total_mib":usage.total//1048576,"devices":[]}
+    usage=shutil.disk_usage(Path.home());out={"free_mib":usage.free//1048576,"total_mib":usage.total//1048576,"free_pct":round(usage.free*100/max(1,usage.total),2),"live":Path("/run/live/medium/live/filesystem.squashfs").exists(),"devices":[]}
     for d in sorted(Path("/sys/block").glob("*")):
         if not re.fullmatch(r"(sd[a-z]+|hd[a-z]+|nvme\d+n\d+|mmcblk\d+|vd[a-z]+)",d.name):continue
         n=number(d/"size");item={"type":"nvme" if d.name.startswith("nvme") else "block","size_mib":n//2048 if n is not None else None,"rotational":number(d/"queue/rotational"),"smart":"indisponível"}
@@ -96,6 +96,15 @@ def versions():
         v=run("dpkg-query","-W","-f=${Version}",pkg,timeout=2)
         if v and re.fullmatch(r"[0-9A-Za-z.+:~-]{1,100}",v):out[pkg]=v
     return out
+def core_revisions():
+    root=Path("/usr/lib/retrolinux/cores")
+    out={}
+    for entry in lines(root/"SHA256SUMS")[:64]:
+        pair=entry.split()
+        if len(pair)==2 and re.fullmatch(r"[a-f0-9]{64}",pair[0]) and re.fullmatch(r"[A-Za-z0-9_]+_libretro\.so",pair[1]):
+            out[pair[1].removesuffix(".so")]=pair[0]
+    return out
+
 def event_summary(channel):
     """Use the existing remote allowlists: never include ROM names or paths."""
     import retrolinux_remote as remote
@@ -114,6 +123,18 @@ def event_summary(channel):
                 except (ValueError,TypeError):pass
         except OSError:pass
     return result[-40:]
+def audio_status():
+    # Only aggregate values; avoid server/user/device names and stream properties.
+    raw=run("pactl","list","sinks")
+    inputs=run("pactl","list","short","sink-inputs")
+    result={"cards":len(list(Path("/sys/class/sound").glob("card[0-9]*"))),"server_available":raw is not None}
+    if raw is not None:
+        result["sink_count"]=len(re.findall(r"^Sink #\d+",raw,re.M))
+        latencies=[int(v) for v in re.findall(r"Latency:\s*(\d+) usec",raw)]
+        if latencies:result["sink_latency_max_us"]=max(latencies)
+    if inputs is not None:result["stream_count"]=len(inputs.splitlines())
+    return result
+
 def collect(benchmark=True):
     start=time.monotonic();sections={}
     def probe(name,fn):
@@ -127,19 +148,19 @@ def collect(benchmark=True):
     probe("vm",lambda:metrics("/proc/vmstat",{"pgfault","pgmajorfault","pswpin","pswpout","oom_kill","compact_stall","compact_fail"}))
     probe("storage",storage)
     probe("clock",lambda:{k:v for line in (run("timedatectl","show","-p","Timezone","-p","CanNTP","-p","NTP","-p","NTPSynchronized") or "").splitlines() if "=" in line for k,v in [line.split("=",1)] if k in ("Timezone","CanNTP","NTP","NTPSynchronized")})
-    probe("boot",lambda:{"time":run("systemd-analyze","time"),"services":(run("systemd-analyze","blame") or "").splitlines()[:25]})
+    probe("boot",lambda:{"time":run("systemd-analyze","time"),"services":(run("systemd-analyze","blame") or "").splitlines()[:25],"critical_chain":(run("systemd-analyze","critical-chain") or "").splitlines()[:30]})
     probe("video",lambda:{"glx":{k:v.strip()[:180] for l in (run("glxinfo","-B") or "").splitlines() if ":" in l for k,v in [l.strip().split(":",1)] if k in ("direct rendering","OpenGL renderer string","OpenGL version string")},"monitors":[{"active":read(d/"status")=="connected","modes":lines(d/"modes")[:15]} for d in Path("/sys/class/drm").glob("card*-*")][:16],"vulkan_probe_available":bool(shutil.which("vulkaninfo"))})
     probe("network",lambda:[{"type":"wifi" if (d/"wireless").exists() else "ethernet","driver":driver(d/"device"),"state":read(d/"operstate"),"speed_mbps":number(d/"speed")} for d in Path("/sys/class/net").glob("*") if d.name!="lo"][:16])
     probe("peripherals",lambda:{"controllers":len(list(Path("/dev/input").glob("js*"))),"bluetooth_adapters":len(list(Path("/sys/class/bluetooth").glob("hci*"))),"audio_cards":len(list(Path("/sys/class/sound").glob("card*")))})
     probe("power",lambda:[{"type":read(d/"type"),"capacity_pct":number(d/"capacity"),"power_uw":number(d/"power_now"),"status":read(d/"status")} for d in Path("/sys/class/power_supply").glob("*")][:8])
     probe("stability",log_counts)
     probe("components",versions)
-    probe("emulators",lambda:{"cores":[f.stem for f in Path("/usr/lib/retrolinux/cores").glob("*_libretro.so")][:40],"modern":[name for name,f in (("PCSX2","pcsx2.AppImage"),("RPCS3","rpcs3.AppImage"),("Xenia","xenia.zip")) if (Path("/opt/retrolinux/modern")/f).is_file()]})
+    probe("emulators",lambda:{"core_revisions":core_revisions(),"cores":[f.stem for f in Path("/usr/lib/retrolinux/cores").glob("*_libretro.so")][:40],"modern":[name for name,f in (("PCSX2","pcsx2.AppImage"),("RPCS3","rpcs3.AppImage"),("Xenia","xenia.zip")) if (Path("/opt/retrolinux/modern")/f).is_file()]})
     probe("interface",lambda:{"recent_events":event_summary("interface")})
     probe("emulator_sessions",lambda:{"recent_events":event_summary("emuladores")})
     probe("failures",lambda:{"recent_events":event_summary("falhas")})
     probe("fragmentation",lambda:{"buddyinfo":lines("/proc/buddyinfo")[:32]})
-    probe("audio",lambda:{"cards":len(list(Path("/sys/class/sound").glob("card[0-9]*"))),"server_available":run("pactl","info") is not None})
+    probe("audio",audio_status)
     probe("integrity",lambda:{pkg:("ok" if v=="" else "alterado" if v is not None else "indisponível") for pkg in ("retrolinux-interface","retrolinux-tools","retrolinux-resources") if pkg in (sections.get("components") or {}) for v in [run("dpkg","-V",pkg,timeout=8)]})
     if benchmark:
         def bench():
@@ -148,7 +169,7 @@ def collect(benchmark=True):
             # Avoid duplicate automatic request: queue only after full report is committed.
             return result
         probe("benchmark",bench)
-    report={"schema":1,"release":"R12.6","id":uuid.uuid4().hex,"date":datetime.datetime.now().astimezone().isoformat(timespec="seconds"),"boot":log.BOOT,"seconds":round(time.monotonic()-start,2),"sections":sections}
+    report={"schema":1,"release":"R13","id":uuid.uuid4().hex,"date":datetime.datetime.now().astimezone().isoformat(timespec="seconds"),"boot":log.BOOT,"seconds":round(time.monotonic()-start,2),"sections":sections}
     report["health"]=health(sections)
     store().mkdir(mode=0o700,parents=True,exist_ok=True)
     p.atomic(store()/(report["id"]+".json"),json.dumps(report,ensure_ascii=False))
@@ -202,7 +223,7 @@ def export():
     report=latest()
     if report is None:report=collect()
     import retrolinux_remote as remote
-    log.export(target,"RetroLinux R12.6 — diagnóstico completo",extra={"diagnostico-completo.json":report,"historico-diagnosticos.json":history(),"relatorio.json":remote.report("manual")})
+    log.export(target,"RetroLinux R13 — diagnóstico completo",extra={"diagnostico-completo.json":report,"historico-diagnosticos.json":history(),"relatorio.json":remote.report("manual")})
     return target
 
 def remote_snapshot(report):
@@ -221,7 +242,7 @@ def remote_snapshot(report):
             if not all(re.fullmatch(r"0x[0-9a-fA-F]{4}",x.get(k,"")) for k in ("vendor","device")):continue
             devices.append({"bus":kind,"vendor":x["vendor"],"device":x["device"],"driver":token(x.get("driver")) or ""})
     # R12.2 identifies the transport extension accepted by the deployed relay.
-    # The local report above carries the actual R12.6 system release.
+    # The local report above carries the actual R13 system release.
     return {"id":report["id"],"release":"R12.2","date":report["date"],"metrics":vals,"devices":devices[:128]}
 
 # A numeric, fixed-schema technical extension. No arbitrary strings, file
@@ -229,10 +250,10 @@ def remote_snapshot(report):
 TECH_FIELDS={
  "memory":("MemTotal","MemAvailable","SwapTotal","SwapFree","Slab","SReclaimable","Committed_AS"),
  "vm":("pgfault","pgmajorfault","pswpin","pswpout","oom_kill","compact_stall","compact_fail"),
- "storage":("free_mib","total_mib"),
+ "storage":("free_mib","total_mib","free_pct"),
  "cpu":("throttle_count",),
  "peripherals":("controllers","bluetooth_adapters","audio_cards"),
- "audio":("cards","server_available"),
+ "audio":("cards","server_available","sink_count","stream_count","sink_latency_max_us"),
  "stability":("oom","gpu","storage","firmware","thermal","audio","network"),
  "hardware":("logical_cpus",),
  "video":("vulkan_probe_available",),
@@ -271,7 +292,7 @@ def technical_snapshot(report):
         for j,mode in enumerate(item.get("modes",[])[:15]):
             m=re.fullmatch(r"(\d{2,5})x(\d{2,5})",mode)
             if m:add(f"video.monitor.{i}.mode.{j}.width",int(m[1]));add(f"video.monitor.{i}.mode.{j}.height",int(m[2]))
-    return {"schema":1,"release":"R12.6","metrics":out,"available_sections":[k for k,v in s.items() if k in {*TECH_FIELDS,"drivers","pressure","clock","boot","network","power","components","emulators","interface","emulator_sessions","failures","fragmentation","integrity"} and v is not None]}
+    return {"schema":1,"release":"R13","metrics":out,"available_sections":[k for k,v in s.items() if k in {*TECH_FIELDS,"drivers","pressure","clock","boot","network","power","components","emulators","interface","emulator_sessions","failures","fragmentation","integrity"} and v is not None]}
 
 def lightweight_report():
     """No subprocess, disk benchmark, or privileged probe. Used for remote

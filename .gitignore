@@ -10,3 +10,7 @@ private-keys/
 *.key
 __pycache__/
 *.pyc
+
+retrolinux-libretro-meter.so
+*.gpg
+*.asc

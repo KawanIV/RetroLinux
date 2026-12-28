@@ -121,6 +121,22 @@ def run(mode, path, webapp_class=None, webapp_title=None, webapp_profile=None):
             return
         quitting = True
         diag.log("interface","aplicativo_voltar",app=mode,session_s=round(time.monotonic()-start_clock,2))
+        # On low-memory PCs, offer an explicit, graceful close. Never kill
+        # Firefox or interrupt a known ongoing download automatically.
+        if mode=="browser" and not webapp_class and primary_windows():
+            from retrolinux_browser_policy import pressure_status
+            low,partial=pressure_status()
+            if low and not partial:
+                prompt=Gtk.MessageDialog(transient_for=window,modal=True,message_type=Gtk.MessageType.QUESTION,buttons=Gtk.ButtonsType.NONE,text="Liberar memória do navegador?")
+                prompt.format_secondary_text("Fechar o Firefox pode interromper downloads. Mantenha aberto se ainda estiver baixando algo.")
+                prompt.add_button("Manter aberto",Gtk.ResponseType.CANCEL)
+                prompt.add_button("Fechar Firefox",Gtk.ResponseType.YES)
+                prompt.set_default_response(Gtk.ResponseType.CANCEL)
+                yes=prompt.run()==Gtk.ResponseType.YES
+                prompt.destroy()
+                if yes:
+                    for w in primary_windows():w.close(timestamp())
+                diag.log("interface","browser_background",count=len(primary_windows()),action="browser_background",close_requested=yes)
         # Minimize, never kill: downloads and archive operations may continue.
         for w in screen.get_windows():
             if matches(w, appclass) or (mode == "files" and matches(w, "xarchiver")):

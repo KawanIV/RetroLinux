@@ -31,7 +31,7 @@ ProfileStats readStats(const string& pid){
  string user;std::ifstream c(cfg);while(std::getline(c,l))if(l.rfind("cheevos_username",0)==0){auto a=l.find('"'),b=l.rfind('"');if(a!=string::npos&&b>a)user=l.substr(a+1,b-a-1);}
  std::ifstream ra(base/"ra-stats.tsv");string saved;std::getline(ra,saved,'\t');
  auto lower=[](string v){for(auto& x:v)x=char(std::tolower((unsigned char)x));return v;};
- if(!user.empty()&&lower(saved)==lower(user)&&ra>>st.raAt>>st.awards>>st.hard>>st.soft&&st.raAt>0&&st.awards>=0&&st.hard>=0&&st.soft>=0)st.raAvailable=true;
+ if(!user.empty()&&lower(saved)==lower(user)&&ra>>st.raAt>>st.awards>>st.hard>>st.soft&&st.raAt>0&&st.awards>=-1&&st.hard>=0&&st.soft>=0)st.raAvailable=true;
  return st;
 }
 ProfileStats& profileStats(const string& id){auto it=statsCache.find(id);if(it==statsCache.end())it=statsCache.emplace(id,readStats(id)).first;return it->second;}
@@ -56,7 +56,7 @@ void drawProfileStats(const string& id,const string& name){
  label(375,"Console favorito",favoriteConsole(st));
  label(402,"Último jogo",st.recent.empty()?"—":st.recent[0].name);
  label(429,"Multiplayer local",timeLabel(st.coSeconds)+" • "+std::to_string(st.coSessions)+" sessões");
- label(456,"Conquistas RA",st.raAvailable?std::to_string(st.awards):"Não sincronizado");
+ label(456,"Conquistas consultadas",st.raAvailable&&st.awards>=0?std::to_string(st.awards):"Não sincronizado");
  label(483,"Pontos HC / SC",st.raAvailable?std::to_string(st.hard)+" / "+std::to_string(st.soft):"—");
  const char* labels[]={"Editar perfil","Alterar emblema","Estatísticas","Usar perfil"};
  for(int i=0;i<4;i++){auto q=profileAction(i);bool disabled=!existing&&(i==1||i==2);bool highlighted=!disabled&&(i==3||profileActionHover==i);fill(r,q,highlighted?rlGreen:rlWhite);centerText(small.p,labels[i],q,disabled?hzMuted:highlighted?rlWhite:hzText);}
@@ -64,7 +64,7 @@ void drawProfileStats(const string& id,const string& name){
 void drawStatsDetails(){
  auto& st=profileStats(statsProfileId);string name="Jogador";for(auto&p:profiles)if(p.id==statsProfileId)name=p.name;
  txt(r,titleFont.p,"Estatísticas de "+name,88,91,hzText,1100);
- statKpi({88,143,266,66},"Tempo registrado",timeLabel(st.seconds));statKpi({363,143,266,66},"Jogos diferentes",std::to_string(st.games.size()));statKpi({638,143,266,66},"Sessões concluídas",std::to_string(st.sessions));statKpi({913,143,279,66},"Conquistas RA",st.raAvailable?std::to_string(st.awards):"Não sincronizado");
+ statKpi({88,143,266,66},"Tempo registrado",timeLabel(st.seconds));statKpi({363,143,266,66},"Jogos diferentes",std::to_string(st.games.size()));statKpi({638,143,266,66},"Sessões concluídas",std::to_string(st.sessions));statKpi({913,143,279,66},"Conquistas consultadas",st.raAvailable&&st.awards>=0?std::to_string(st.awards):"Não sincronizado");
  fill(r,{88,221,410,409},hzPanel);fill(r,{508,221,344,409},hzPanel);fill(r,{862,221,330,409},hzPanel);
  txt(r,medium.p,"Tempo por console",105,235,hzText,380);long long max=std::max(1LL,*std::max_element(st.consoles.begin(),st.consoles.end()));
  std::vector<int> order;for(int i=0;i<consoleCount;i++)order.push_back(i);std::stable_sort(order.begin(),order.end(),[&](int a,int b){return st.consoles[a]>st.consoles[b];});

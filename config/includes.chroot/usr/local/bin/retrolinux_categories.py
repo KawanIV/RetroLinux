@@ -71,7 +71,7 @@ def reset(page):
     if page=="category-system":
         for k,v in {"performance":"auto","menu-renderer":"software","game-mode":"false"}.items():p.atomic(base/k,v+"\n")
     elif page=="category-av":
-        for k,v in {"game-display":"original","n64-resolution":"auto"}.items():p.atomic(base/k,v+"\n")
+        for k,v in {"game-display":"original","n64-resolution":"auto","n64-renderer":"auto","frame-meter":"on"}.items():p.atomic(base/k,v+"\n")
         # Current monitor and audio are not forced; preserve working hardware configuration.
     elif page=="category-controls":p.atomic(base/"controller-mode","auto\n")
     elif page=="category-games":
