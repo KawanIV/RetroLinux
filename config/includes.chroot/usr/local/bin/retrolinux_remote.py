@@ -12,7 +12,7 @@ MAX_QUEUE=20
 REASONS={'failure','benchmark','unclean','manual'}
 EVENTS={
  'sistema':{'menu_inicio','menu_saida','boot_espera','systemd-analyze','kernel','journalctl','wifi_connected','wifi_failed','display_changed','controller_connected','controller_disconnected'},
- 'interface':{'inicio_operacao','operacao','estatistica','aplicativo_saida','janela_aplicativo','aplicativo_voltar','jogo_importado'},
+ 'interface':{'inicio_operacao','operacao','estatistica','aplicativo_saida','janela_aplicativo','aplicativo_voltar','jogo_importado','download_started','download_complete','download_failed','download_cancelled'},
  'desempenho':{'amostra','processo'},
  'emuladores':{'solicitacao','inicio','processo_iniciado','fim','falha_preparacao','falha_lancamento','falha_execucao','primeiro_log_video','mensagem_alerta','resultado_estado','menu_rapido_indisponivel','menu_rapido_aberto','menu_rapido_pronto','session_sample','video_metric'},
  'falhas':{'menu_indisponivel','menu_falha','menu_sem_resposta','boot_timeout_r11','reiniciar_menu','menu_saida','menu_respondeu','tema_classico_recuperacao','historico_gravacao','emulador_indisponivel','config_retroarch_recuperada','aguardando_aplicativo_apos_falha_menu'},
@@ -33,7 +33,7 @@ CATEGORICAL={
  'name':{'retrolinux-menu','retroarch','firefox-esr','firefox','pcmanfm','calamares','python3','zenity','openbox','pulseaudio','pipewire','xarchiver','Xorg','X','Xwayland'},
  'governor':{'performance','powersave','ondemand','conservative','schedutil','userspace'},
 }
-ACTIONS={'startup','quadro','evento','abrir_aplicativo','retorno_aplicativo','biblioteca_indexar','biblioteca_atualizar','biblioteca_cache_hit','janela_app_timeout','janela_app_foco','boot_sdl','boot_ttf','boot_janela','boot_renderer','boot_primeiro_quadro','boot_menu','renderizacao','transferencia','submenu_ready','submenu_open','app_open','app_return'}
+ACTIONS={'keyboard_open','keyboard_accept','keyboard_cancel','startup','quadro','evento','abrir_aplicativo','retorno_aplicativo','biblioteca_indexar','biblioteca_atualizar','biblioteca_cache_hit','janela_app_timeout','janela_app_foco','boot_sdl','boot_ttf','boot_janela','boot_renderer','boot_primeiro_quadro','boot_menu','renderizacao','transferencia','submenu_ready','submenu_open','app_open','app_return'}
 CORE_NAMES={'fceumm','quicknes','genesis_plus_gx','picodrive','snes9x2010','snes9x','pcsx_rearmed','mednafen_psx','mupen64plus_next','parallel_n64','yabause','mednafen_saturn'}
 UI_NUMERIC={'ui_mean_ms','ui_p95_ms','ui_max_ms','ui_animation_p95_ms','ui_fps','ui_frames','ui_animation_mean_ms','ui_animation_frames','ui_rss_kib','ui_compose_mean_ms','ui_transfer_mean_ms','ui_idle_frames','ui_frame_count','ui_composition_p95_ms','ui_transfer_p95_ms','ui_p50_ms','ui_p99_ms','ui_animation_over_16ms'}
 def base():return p.base()/'remote-diagnostics'
@@ -154,7 +154,7 @@ def hardware():
     out['gpu_pci_ids']=gpu[:4]
     return out
 def report(reason):
-    data={'schema':1,'release':'R12','system_release':'R12.5','created_utc':utc(),'reason':reason,'device_id':device(),'report_id':uuid.uuid4().hex,'hardware':hardware(),'events':[]}
+    data={'schema':1,'release':'R12','system_release':'R12.6','created_utc':utc(),'reason':reason,'device_id':device(),'report_id':uuid.uuid4().hex,'hardware':hardware(),'events':[]}
     for channel in EVENTS:
         rows=[]
         for suffix in ('.1',''):

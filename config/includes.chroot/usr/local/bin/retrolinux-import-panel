@@ -8,11 +8,11 @@ W,H=960,560
 def size_text(n):
     return f'{n/1024**3:.1f} GiB' if n>=1024**3 else f'{n/1024**2:.1f} MiB'
 def rows(item):
-    return [(k,imp.CONSOLES[k]) for k in item['choices']]+[('later','Decidir depois'),('cancel','Cancelar importação')]
+    return [(k,imp.CONSOLES[k]) for k in item['choices']]+([('BIOS','Importar como BIOS')] if len(item['files'])==1 else [])+[('later','Decidir depois'),('cancel','Cancelar importação')]
 def draw(c,item,index=0,status=''):
     s.rect(c,0,0,W,H,'bg');s.rect(c,0,0,W,77,'panel');s.brand(c,28,19,40)
     s.text(c,'Importar jogo',320,47,28,'text',True)
-    s.text(c,'Escolha o console',38,118,25,'green',True)
+    s.text(c,'Escolha o destino' if item['choices'] else 'Importar firmware',38,118,25,'green',True)
     entries=rows(item);start=max(0,min(index-4,len(entries)-8))
     for i,(key,label) in enumerate(entries[start:start+8],start):
         y=138+(i-start)*42;focus=i==index
@@ -25,12 +25,13 @@ def draw(c,item,index=0,status=''):
     s.text(c,'Origem: '+item['source'],532,204,16,'muted',width=368)
     s.text(c,size_text(item['size'])+' • '+str(len(item['files']))+' arquivo(s)',532,232,16,'muted')
     s.line(c,532,248,900,248,'edge',1)
-    s.text(c,'Não foi possível determinar o console',532,282,17,'text',True,width=368)
+    s.text(c,'Confirme o destino do arquivo',532,282,17,'text',True,width=368)
     s.text(c,'com segurança. Selecione uma opção.',532,308,17,'muted',width=368)
     key=entries[index][0]
     if key in imp.CONSOLES:
         s.text(c,'Destino: Jogos/'+key,532,350,17,'green',True,width=368)
         if key in ('PS1','Saturn','PS2','PS3'):s.text(c,'Verifique a BIOS / firmware do núcleo.',532,378,16,'muted',width=368)
+    elif key=='BIOS':s.text(c,'Destino: BIOS (pasta compartilhada)',532,350,16,'green',True,width=368)
     else:s.text(c,'O download original será preservado.',532,350,16,'muted',width=368)
     if status:s.text(c,status,532,430,16,'muted',width=368)
     s.rect(c,0,508,W,52,'panel');s.text(c,'↑ ↓  Navegar',38,542,18,'muted')
@@ -63,7 +64,7 @@ def run(manual=False):
             try:
                 with (imp.state()/'worker.lock').open('a') as lock:
                     fcntl.flock(lock,fcntl.LOCK_EX)
-                    imp.resolve(item[0]['id'],key if key in imp.CONSOLES else None,key=='later')
+                    imp.resolve(item[0]['id'],key if key in imp.CONSOLES or key=='BIOS' else None,key=='later')
                 GLib.idle_add(done)
             except (OSError,ValueError,KeyError) as e:GLib.idle_add(done,str(e))
         threading.Thread(target=worker,daemon=True).start()

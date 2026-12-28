@@ -58,7 +58,7 @@ class R122(unittest.TestCase):
         with tempfile.TemporaryDirectory() as h,patch.dict(os.environ,{"HOME":h}):
             out=io.StringIO()
             with contextlib.redirect_stdout(out):m["rows"]("retrolinux-diagnostics")
-            self.assertEqual(len(out.getvalue().splitlines()),5)
-            self.assertIn("Executar diagnóstico completo",out.getvalue())
+            self.assertEqual(len(out.getvalue().splitlines()),3)
+            self.assertIn("Gerar diagnóstico completo",out.getvalue())
             self.assertNotIn("Benchmark\t",out.getvalue())
 if __name__=="__main__":unittest.main()

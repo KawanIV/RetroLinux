@@ -33,7 +33,7 @@ def watch():
         locked(imp.prune_stages)
         def enqueue(name):
             f=imp.downloads()/name
-            if f.suffix.lower() in imp.FORMATS|imp.ARCHIVES and f.is_file() and not f.is_symlink():
+            if f.suffix.lower() in imp.FORMATS|imp.ARCHIVES|imp.BIOS_EXTS and f.is_file() and not f.is_symlink():
                 try:
                     sig=signature(f)
                     if processed.get(name)!=sig and len(queue)<1024:queue[name]=(sig,time.monotonic()+4)

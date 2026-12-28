@@ -85,7 +85,7 @@ def options(page,k):
     if r125.handles(page):
         result=r125.options(page,k)
         if result is not None:return result
-    if page=="remote-diagnostic":return remote_menu.options(page,k)
+    if page in ("remote-diagnostic","remote-advanced") or (page=="retrolinux-diagnostics" and k=="send"):return remote_menu.options("remote-diagnostic",k)
     if page=="update" and k=="install-update" or page=="recovery" and k in ("safe-mode","reset-preferences","recover-update"):
         return [("cancel","Cancelar"),("yes","Confirmar")]
     if ((page=="profile-new" or page.startswith("profile-new:")) and k=="visitor") or (page.startswith("profile-edit:") and k=="archive-profile"):
@@ -234,7 +234,7 @@ def rows(page,refresh=False):
     if r125.handles(page):r125.rows(page,row)
     elif page in cats.CATEGORIES:
         cats.category_rows(page,row)
-    elif page in ("remote-diagnostic","remote-history"):remote_menu.rows(page,row)
+    elif page in ("remote-diagnostic","remote-history","remote-advanced"):remote_menu.rows(page,row)
     elif page=="update":
         live=Path("/run/live/medium/live/filesystem.squashfs").exists()
         row("","Versão instalada","RetroLinux","Atualizações do sistema somente após instalação em disco.")
@@ -258,7 +258,9 @@ def rows(page,refresh=False):
         if not p.valid(pid) or (pid!="default" and not (p.profile(pid)/"name").is_file()):
             row("","Perfil indisponível","","Volte para a galeria.");return
         row("profile-name","Nome do jogador",p.read(p.profile(pid)/"name","Jogador"),"Edite o nome sem alterar o perfil ativo.","text")
-        row("","Perfil ativo","Sim" if pid==p.active() else "Não","Volte para a galeria para alterar emblema, consultar estatísticas ou usar o perfil.")
+        row("profile-emblem","Emblema","Escolher","Personalize a foto deste perfil.","launch")
+        row("profile-stats","Estatísticas","Ver","Consulte a atividade deste perfil.","launch")
+        row("ra:"+pid,"RetroAchievements","Abrir","Conta de conquistas deste perfil.","page")
         if pid!="default":row("archive-profile","Remover da lista","Confirmar","Preserva os saves e arquiva as preferências do perfil.","choice")
     elif page=="system-general":
         row("keyboard-layout","Layout do teclado",p.read(BASE/"keyboard-layout","br"),"Aplicado à sessão e lembrado após reiniciar.","choice")
@@ -278,15 +280,19 @@ def rows(page,refresh=False):
     elif page=="game-bios":
         target=Path.home()/"RetroLinux/BIOS"
         for label,files in (("PlayStation",("scph5500.bin","scph5501.bin","scph5502.bin")),("Saturn",("saturn_bios.bin","sega_101.bin","mpr-17933.bin")),("Mega CD",("bios_CD_U.bin","bios_CD_E.bin","bios_CD_J.bin"))):
-            row("",label,str(sum((target/f).is_file() for f in files))+" arquivo(s)","Firmware opcional ou necessário conforme núcleo; apenas arquivos locais verificados.")
-        row("","Pasta BIOS","RetroLinux/BIOS","Use o gerenciador de arquivos para organizar o firmware autorizado.")
+            row("",label,str(sum((target/f).is_file() for f in files))+" arquivo(s)","Firmware opcional ou necessário conforme núcleo; confira o firmware exigido pelo núcleo.")
+        row("","Pasta compartilhada","RetroLinux/BIOS","BIOS reconhecidas são importadas automaticamente, sem escolher console.")
     elif page=="retrolinux-diagnostics":
         last=full.latest()
-        row("full-diagnostic","Executar diagnóstico completo","Executar","Coleta hardware, drivers, sistema e benchmark em segundo plano.","launch")
-        row("report-last","Consultar último relatório",last.get("date","") if last else "Nenhum","Resumo de saúde e todas as seções registradas.","page")
-        row("report-history","Histórico de diagnósticos",str(len(full.history()))+" relatório(s)","Compare as versões e medições anteriores.","page")
-        row("report-export","Exportar relatório","ZIP","Inclui diagnóstico completo, histórico e logs locais.","page")
-        row("remote-diagnostic","Configurar envio remoto","Abrir","Autorize, configure e envie o relatório técnico filtrado.","page")
+        row("full-diagnostic","Gerar diagnóstico completo","Gerar","Hardware, drivers, benchmark e logs. Execute fora dos jogos.","launch")
+        c=remote_menu.remote.config()
+        row("send" if last and c["enabled"] else "remote-diagnostic","Enviar relatório","Enviar" if last and c["enabled"] else "Autorizar" if last else "Gere primeiro","Envia o último diagnóstico técnico ao projeto.","choice" if last and c["enabled"] else "page")
+        if last:row("report-last","Último diagnóstico",last.get("date",""),"Consultar resultado.","page")
+        row("diagnostic-advanced","Mais opções","Abrir","Histórico, exportação local e preferências.","page")
+    elif page=="diagnostic-advanced":
+        row("report-history","Histórico",str(len(full.history()))+" relatório(s)","Compare relatórios anteriores.","page")
+        row("report-export","Exportar ZIP","Salvar","Diagnóstico completo e logs locais.","page")
+        row("remote-advanced","Preferências de envio","Abrir","Autorizações, envio automático e histórico.","page")
     elif page=="report-export":
         row("export-full","Gerar ZIP completo","Exportar","Salva diagnóstico, histórico e logs em Downloads.","launch")
         row("dest","Destino externo",p.read(BASE/"diagnostic-destination","Não configurado"),"Opcional: pasta gravável em mídia montada para preservar logs Live.","text")
@@ -306,10 +312,12 @@ def rows(page,refresh=False):
         if report and parts[2] in report["sections"]:full.section_rows(row,report["sections"][parts[2]])
         else:row("","Seção indisponível","","Execute um novo diagnóstico.")
     elif page=="arandr":
-        name,current,modes=resolution()
+        try:name,current,modes=resolution();ds=r12.displays()
+        except (RuntimeError,OSError,ValueError):
+            row("","Vídeo indisponível","","Nenhuma sessão gráfica detectada. Conecte uma tela e tente novamente.");return
+        if not ds:row("","Nenhuma tela detectada","","Conecte uma tela e tente novamente.");return
         row("confirm","Manter resolução",current,"Confirma a alteração antes do retorno automático em 30 segundos.")
         row("screen-mode","Resolução da tela",current,"Tela "+name+" • confirme em 30 segundos para manter.")
-        ds=r12.displays()
         active=[i for i,d in enumerate(ds) if d["current"]]
         mode=("Somente tela 1" if active==[0] else "Somente tela 2" if active==[1] else
               ("Espelhar" if len({(ds[i]["x"],ds[i]["y"]) for i in active})==1 else "Estender") if len(active)>1 else "Nenhuma tela ativa")
@@ -337,9 +345,15 @@ def rows(page,refresh=False):
         row("game-mode","GameMode",p.read(BASE/"game-mode","false"),"Prioriza jogos temporariamente, sem overclock.")
         row("calibrate","Recalibrar hardware","Executar","Reavalia recursos disponíveis e restaura modo automático.")
     elif page=="pavucontrol":
-        row("volume","Volume",command("pactl","get-sink-volume","@DEFAULT_SINK@").split("/")[1].strip(),"Escolha o volume desejado na lista.")
-        row("mute","Silenciar",command("pactl","get-sink-mute","@DEFAULT_SINK@").split(":")[-1].strip(),"Alternar som.")
-        for l in command("pactl","list","short","sinks").splitlines():
+        try:
+            volume=command("pactl","get-sink-volume","@DEFAULT_SINK@").split("/")[1].strip()
+            mute=command("pactl","get-sink-mute","@DEFAULT_SINK@").split(":")[-1].strip()
+            sinks=command("pactl","list","short","sinks").splitlines()
+        except (RuntimeError,OSError,IndexError,ValueError):
+            row("","Áudio indisponível","","Nenhuma saída de áudio disponível. Conecte uma saída e tente novamente.");return
+        row("volume","Volume",volume,"Escolha o volume desejado na lista.")
+        row("mute","Silenciar",mute,"Alternar som.")
+        for l in sinks:
             a=l.split()
             if len(a)>1: row("sink:"+a[1],a[1],"Selecionar","Saída de áudio padrão.")
     elif page=="nm-connection-editor":wifi_rows(refresh)
@@ -406,7 +420,7 @@ def act(page,k,v):
         elif k=="recover-update":result=command("pkexec","/usr/local/libexec/retrolinux-update","recover",timeout=1200) or "Recuperação concluída."
         else:raise ValueError("Operação inválida.")
         row("","Resultado",result[:180],"Recuperação e manutenção.")
-    elif page=="remote-diagnostic":
+    elif page in ("remote-diagnostic","remote-advanced") or (page=="retrolinux-diagnostics" and k=="send"):
         result=remote_menu.act(k,v)
         if result:row("", "Resultado",result,"Operação de diagnóstico remoto.")
     elif page=="profile-new" or page.startswith("profile-new:"):

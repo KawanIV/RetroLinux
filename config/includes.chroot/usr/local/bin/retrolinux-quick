@@ -69,7 +69,7 @@ def refresh_profile():
     if selected:
         name=p.read(p.profile(selected)/"name","Jogador");avatar=surface.avatar_values(selected);profile_stats=summary(selected)
     else:
-        name=f"Player {target_slot+1}";avatar=0;profile_stats={}
+        name=f"Visitante • P{target_slot+1}";avatar=0;profile_stats={}
 def animate(kind=""):
     global animation_at,animation_source,guide_motion
     animation_at=time.monotonic();guide_motion=kind
@@ -371,10 +371,16 @@ def refresh_pads():
                     guid=controller_guid(c)
                     path=sdl.SDL_JoystickPath(sdl.SDL_GameControllerGetJoystick(c)) if hasattr(sdl,"SDL_JoystickPath") else None
                     chosen=preferred_paths.get((guid,path));free=chosen if chosen is not None and chosen not in pad_slots.values() else None
-                    if free is None:
+                    if free is None and not path:
                         matches=[i for i in sorted(lost_slots) if slot_guids.get(i)==guid];free=matches[0] if len(matches)==1 else None
+                    returning=free is not None
                     if free is None:free=next((i for i in range(4) if i not in pad_slots.values() and i not in lost_slots),None)
+                    if free is None:free=next((i for i in sorted(lost_slots) if i not in pad_slots.values()),None)
                     if free is None:sdl.SDL_GameControllerClose(c);continue
+                    if not returning:
+                        for oldpath in [key for key,slot in preferred_paths.items() if slot==free]:preferred_paths.pop(oldpath,None)
+                        if free>0:r12.assign_profile(free,"");refresh_profile()
+                    if path:preferred_paths[(guid,path)]=free
                     pads[ident]=c;pad_slots[ident]=free;slot_guids[free]=guid;lost_slots.discard(free)
                     if recovery_slot==free:
                         recovery_slot=None;modal=False;modal_kind="";notice("Controle reconectado. Pressione B para continuar.")

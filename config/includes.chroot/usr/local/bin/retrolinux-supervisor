@@ -184,7 +184,7 @@ def run(menu):
                         arr=timings.setdefault(key,collections.deque(maxlen=200));arr.append(ms)
                         if mode=="boot" and key.startswith("boot_"):
                             last=time.monotonic();last_action=key
-                        if ms>=100 or key.startswith("boot"):
+                        if ms>=100 or key.startswith("boot") or key in ("keyboard_open","keyboard_accept","keyboard_cancel"):
                             diag.log("interface","operacao",action=key,ms=ms)
                     if len(buf)>16384: buf=b""
             now=time.monotonic()

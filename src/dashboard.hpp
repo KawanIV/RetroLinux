@@ -655,16 +655,21 @@ void dashRefresh(){
  clearPictures();loadProfile();if(screen==3){if(libraryStale)scanLibrary();filterLibrary(true);}dirty=true;
 }
 // R12: player slots track controllers independently, preventing cross-pad chords.
-struct PlayerSlot{SDL_JoystickID id=-1;string guid,profile;bool start=false,back=false,used=false;};
+struct PlayerSlot{SDL_JoystickID id=-1;string guid,path,profile;bool start=false,back=false,used=false;};
 std::array<PlayerSlot,4> playerSlots{};
 int playerSelection=-1;
 void assignPad(SDL_JoystickID id,SDL_GameController* controller){
  char guid[33]{};SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(SDL_GameControllerGetJoystick(controller)),guid,sizeof(guid));
  for(auto& slot:playerSlots)if(slot.id==id)return;
- int at=-1;for(int i=0;i<4;i++)if(playerSlots[i].id<0&&playerSlots[i].guid==guid){at=i;break;}
+ const char* raw=SDL_JoystickPath(SDL_GameControllerGetJoystick(controller));string path=raw?raw:"";
+ int at=-1;
+ for(int i=0;i<4;i++)if(playerSlots[i].id<0&&!path.empty()&&playerSlots[i].path==path&&playerSlots[i].guid==guid){at=i;break;}
+ if(at<0&&path.empty()){int matches=0,match=-1;for(int i=0;i<4;i++)if(playerSlots[i].id<0&&playerSlots[i].guid==guid){matches++;match=i;}if(matches==1)at=match;}
+ bool returning=at>=0;
  if(at<0)for(int i=0;i<4;i++)if(playerSlots[i].id<0){at=i;break;}
- if(at<0)return;auto& slot=playerSlots[at];slot.id=id;slot.guid=guid;slot.start=slot.back=slot.used=false;
- if(slot.profile.empty()){if(at==0)slot.profile=activeProfile;else{std::ifstream f(configBase()/"player-profiles");string value;for(int j=0;j<=at&&std::getline(f,value);j++)if(j==at&&(value=="default"||(value.size()==32&&value.find_first_not_of("0123456789abcdef")==string::npos)))slot.profile=value;}}
+ if(at<0)return;auto& slot=playerSlots[at];slot.id=id;slot.guid=guid;slot.path=path;slot.start=slot.back=slot.used=false;
+ if(at==0)slot.profile=activeProfile;else if(!returning)slot.profile.clear();
+ string associations=activeProfile+"\n";for(int i=1;i<4;i++)associations+=playerSlots[i].profile+"\n";writeLocal(configBase()/"player-profiles",associations);
 }
 void releasePad(SDL_JoystickID id){for(auto& slot:playerSlots)if(slot.id==id){slot.id=-1;slot.start=slot.back=slot.used=false;}dirty=true;}
 bool playerChord(const SDL_Event& e){
@@ -672,7 +677,7 @@ bool playerChord(const SDL_Event& e){
  if(e.cbutton.button!=SDL_CONTROLLER_BUTTON_START&&e.cbutton.button!=SDL_CONTROLLER_BUTTON_BACK)return false;
  for(int i=0;i<4;i++)if(playerSlots[i].id==e.cbutton.which){auto& p=playerSlots[i];bool down=e.type==SDL_CONTROLLERBUTTONDOWN;
   if(e.cbutton.button==SDL_CONTROLLER_BUTTON_START){if(!down&&p.start&&!p.used&&i==0)openPower();p.start=down;}else p.back=down;
-  if(down&&p.start&&p.back&&!p.used){p.used=true;if(screen==7&&nativeTask.valid())return true;showProfiles();playerSelection=i;for(int j=0;j<int(profiles.size());j++)if(profiles[j].id==p.profile){dashIndex=j;break;}dirty=true;}
+  if(down&&p.start&&p.back&&!p.used){p.used=true;if(screen==7&&nativeTask.valid())return true;showProfiles();if(screen!=5)return true;playerSelection=i;if(i>0&&p.profile.empty())dashIndex=int(profiles.size());for(int j=0;j<int(profiles.size());j++)if(profiles[j].id==p.profile){dashIndex=j;break;}dirty=true;}
   if(!p.start&&!p.back)p.used=false;return true;
  }return true;
 }
@@ -711,7 +716,7 @@ string account()const{
 }
 void editProfile(){
  if(dashIndex>=0&&dashIndex<int(profiles.size()))openNative("profile-edit:"+profiles[dashIndex].id,"Editar perfil");
- else openNative("profile-new","Novo perfil");
+ else openNative(playerSelection>0?"profile-new:"+std::to_string(playerSelection):"profile-new","Novo perfil");
 }
 void dashActivate(){
  status.clear();
@@ -732,7 +737,7 @@ void dashActivate(){
  }else if(screen==2)openLibrary(dashIndex,2);
  else if(screen==3){
   if(searching){SDL_StopTextInput();searching=false;}
-  else if(toolbar==0){beginMicro();keyboardIndex=0;keyboardAxis=0;keyboardShift=false;searching=true;SDL_StartTextInput();}
+  else if(toolbar==0){beginMicro();keyboardIndex=0;keyboardAxis=0;keyboardShift=false;searching=true;keyboardLatched=usingPad;SDL_StartTextInput();}
   else if(toolbar==1){libFilter=(libFilter+2)%(consoleCount+1)-1;filterLibrary();}
   else if(toolbar==2){libSort=(libSort+1)%3;filterLibrary(true);}
   else if(toolbar==3){favoritesOnly=!favoritesOnly;filterLibrary(true);}
@@ -811,7 +816,7 @@ bool dashEvent(const SDL_Event& e){
   if(int arrow=pageArrowAt(x,y)){dashTab(arrow);return true;}
   if(screen!=8&&!(screen==7&&nativeChoosing)&&contains({1085,8,187,56},x,y)){
    int slot=pads.empty()?0:std::clamp((x-1087)/44,0,3);
-   showProfiles();if(screen==5){playerSelection=slot;for(int j=0;j<int(profiles.size());j++)if(profiles[j].id==playerSlots[slot].profile){dashIndex=j;break;}}return true;}
+   showProfiles();if(screen==5){playerSelection=slot;if(slot>0&&playerSlots[slot].profile.empty())dashIndex=int(profiles.size());for(int j=0;j<int(profiles.size());j++)if(profiles[j].id==playerSlots[slot].profile){dashIndex=j;break;}}return true;}
   if(screen<=1||screen==6){for(int i=0;i<3;i++){if(contains({409+i*154,10,154,62},x,y)){int dest=i==0?0:i==1?6:1;if(dest!=screen){beginMotion(i>(screen==0?0:screen==6?1:2)?1:-1);screen=dest;dashIndex=0;if(screen==6)loadApps();dirty=true;}return true;}}}
   if(screen==6){for(int i=0;i<int(appEntries.size());i++)if(contains(appTile(i),x,y)){dashIndex=i;dashActivate();return true;}}
   if(screen==7){if(nativeClick(x,y))return true;for(int i=0;i<8&&nativeOffset+i<int(nativeRows.size());i++)if(contains(nativeRow(i),x,y)){dashIndex=nativeOffset+i;dashActivate();return true;}}
@@ -857,7 +862,7 @@ void header(){
  if(notebookBattery>=0){SDL_Rect b{1006,31,48,20};outline(r,b,hzMuted);fill(r,{1055,36,4,10},hzMuted);fill(r,{1009,34,std::max(0,42*notebookBattery/100),14},notebookBattery<20?SDL_Color{194,71,48,255}:rlGreen);txt(r,small.p,std::to_string(notebookBattery)+"%",1007,53,hzMuted,53);}
 
  brand(60,19,48);txt(r,logoFont.p,"Retro",116,28,hzText);int wid=0,hei=0;TTF_SizeUTF8(logoFont.p,"Retro",&wid,&hei);
- txt(r,logoFont.p,"Linux",116+wid,28,rlGreen);int linuxWidth=0;TTF_SizeUTF8(logoFont.p,"Linux",&linuxWidth,&hei);txt(r,small.p,"R12.5",123+wid+linuxWidth,33,hzText);
+ txt(r,logoFont.p,"Linux",116+wid,28,rlGreen);int linuxWidth=0;TTF_SizeUTF8(logoFont.p,"Linux",&linuxWidth,&hei);txt(r,small.p,"R12.6",123+wid+linuxWidth,33,hzText);
  if(screen<=1||screen==6){const char* tabs[]={"Início","Apps","Configurações"};for(int i=0;i<3;i++)centerText(nav.p,tabs[i],{409+i*154,16,154,45},hzText);int i=screen==0?0:screen==6?1:2;fill(r,{429+i*154,65,114,6},hzLime);}
  else{const char* title[]={"","","Emuladores","Biblioteca de jogos","Conquistas","Perfis","Apps","Configurações","Escolher emblema","Estatísticas"};centerText(nav.p,screen==5&&playerSelection>=0?"Selecionar perfil • P"+std::to_string(playerSelection+1):title[screen],{350,15,620,53},hzText);}
  if(!pads.empty())playerHeader();else{fill(r,{1087,10,180,52},hzPanel);avatar(activeProfile,1093,16,40);txt(r,nav.p,profileName(),1140,27,hzText,118);}
@@ -869,7 +874,7 @@ void footer(){
  if(screen<=1||screen==6){txt(r,small.p,screen==6?"Q/E • PgUp/PgDn • F: Gerenciar app":"Q/E • PgUp/PgDn • Alternar página",355,679,hzMuted);button(1030,"A","Selecionar");button(1174,"B","Voltar");}
  else if(screen==3){button(740,"A","Jogar");button(840,"B","Voltar");txt(r,small.p,"Y / F7: Opções",945,678,hzText);button(1172,"X","Favorito");}
  else if(screen==8){txt(r,small.p,"F / X: Salvar emblema",420,679,hzMuted);button(1030,"A","Salvar");button(1174,"B","Voltar");}
- else if(screen==5){txt(r,small.p,"F: Editar • F7: Estatísticas",420,679,hzMuted);button(1030,"A","Usar perfil");button(1174,"B","Voltar");}
+ else if(screen==5){txt(r,small.p,"X / F: Editar • Y / F7: Estatísticas",420,679,hzMuted);button(1030,"A","Usar perfil");button(1174,"B","Voltar");}
  else if(screen==9){button(1174,"B","Voltar");}
  else{button(1030,"A","Selecionar");button(1174,"B","Voltar");}
 }

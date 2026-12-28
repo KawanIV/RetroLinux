@@ -31,7 +31,7 @@ def main():
     if engine!="webkit" or not (url in ("catalog","home") or valid(url)):return 1
     import gi
     gi.require_version("Gtk","3.0");gi.require_version("WebKit2","4.1")
-    from gi.repository import Gtk,WebKit2,Gio,Gdk
+    from gi.repository import Gtk,WebKit2,Gio,Gdk,GLib
     from retrolinux_ui import style
     from retrolinux_surfaces import toolbar_widget
     style()
@@ -42,21 +42,20 @@ def main():
     storage=WebKit2.WebsiteDataManager(base_data_directory=str(data/"data"),base_cache_directory=str(data/"cache"))
     webcontext=WebKit2.WebContext.new_with_website_data_manager(storage)
     webcontext.get_cookie_manager().set_persistent_storage(str(data/"cookies.sqlite"),WebKit2.CookiePersistentStorage.SQLITE)
-    view=WebKit2.WebView.new_with_context(webcontext);downloads={};history=[];targets={};records={}
-    from retrolinux_profiles import base,atomic
-    def record(d,state,fraction=0):
-        if d not in records:return
-        old=records[d];now=time.monotonic()
-        if state=="active" and now-old.get("last",0)<1:return
-        old["last"]=now
-        try:atomic(base()/"download-progress"/(old["id"]+".json"),json.dumps({"name":downloads.get(d,old.get("name","Arquivo")),"state":state,"fraction":max(0,min(1,fraction)),"updated":time.time(),"pid":os.getpid()}))
-        except OSError:pass
+    view=WebKit2.WebView.new_with_context(webcontext);downloads={};history=[];targets={}
+    from retrolinux_downloads import Transfer
+    def summary():
+        download_status.set_text(f"Downloads: {len(downloads)} ativo(s) • {sum(t.state=='complete' for t in history)} concluído(s)")
+    def retain(t):
+        history.append(t);del history[:-60];summary()
     bg=Gdk.RGBA();bg.parse("#f0f2f2");view.set_background_color(bg)
     def leave():
         if downloads:
             d=Gtk.MessageDialog(transient_for=w,modal=True,message_type=Gtk.MessageType.QUESTION,buttons=Gtk.ButtonsType.OK_CANCEL,text="Há downloads em andamento.")
             d.format_secondary_text("Ao voltar ao menu, os downloads do WebKit serão interrompidos. Aguarde ou confirme.");ok=d.run()==Gtk.ResponseType.OK;d.destroy()
             if not ok:return True
+        for d,t in list(downloads.items()):
+            t.finish("cancelled");d.cancel()
         w.destroy();return True
     w.connect("delete-event",lambda *_:leave())
     def show_downloads():
@@ -64,12 +63,26 @@ def main():
         dlg.set_default_size(560,300);dlg.add_button("Voltar",Gtk.ResponseType.CLOSE)
         dlg.add_button("Abrir pasta",Gtk.ResponseType.APPLY)
         content=dlg.get_content_area();content.set_border_width(16);content.set_spacing(8)
-        for name,state in history[-12:]:
-            label=Gtk.Label(label=name+" — "+state,xalign=0);label.set_ellipsize(3);content.add(label)
-        for item in downloads.values():
-            label=Gtk.Label(label=item+" — em andamento",xalign=0);label.set_ellipsize(3);content.add(label)
-        if not history and not downloads:content.add(Gtk.Label(label="Nenhum download nesta sessão."))
-        dlg.show_all();result=dlg.run();dlg.destroy()
+        scroll=Gtk.ScrolledWindow();scroll.set_min_content_height(240);content.pack_start(scroll,True,True,0)
+        items=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8);scroll.add(items)
+        widgets={}
+        def tick():
+            transfers=list(downloads.values())+list(reversed(history))
+            live_ids={t.id for t in transfers}
+            for ident in list(widgets):
+                if ident not in live_ids:items.remove(widgets.pop(ident)[0])
+            for t in transfers:
+                if t.id not in widgets:
+                    panel=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3)
+                    label=Gtk.Label(xalign=0);label.set_ellipsize(3);bar=Gtk.ProgressBar();bar.set_show_text(True)
+                    panel.pack_start(label,False,False,0);panel.pack_start(bar,False,False,0)
+                    items.pack_start(panel,False,False,0);widgets[t.id]=(panel,label,bar);panel.show_all()
+                _,label,bar=widgets[t.id];label.set_text(t.name)
+                bar.set_fraction(t.fraction)
+                bar.set_text(f"{t.fraction:.0%} • {t.speed/1024:.0f} KiB/s" if t.state=="active" else {"complete":"Concluído","failed":"Interrompido","cancelled":"Cancelado"}[t.state])
+            return True
+        tick();timer=GLib.timeout_add(500,tick)
+        dlg.show_all();result=dlg.run();GLib.source_remove(timer);dlg.destroy()
         if result==Gtk.ResponseType.APPLY:
             target=Path.home()/"RetroLinux/Downloads"
             try:
@@ -79,7 +92,7 @@ def main():
     actions={"return":leave,"back":lambda:view.go_back(),"forward":lambda:view.go_forward(),"reload":lambda:view.reload(),"downloads":show_downloads}
     bar,status=toolbar_widget("webkit" if url=="catalog" else "webapp-lite",actions,title);box.pack_start(bar,False,False,0)
     box.pack_start(view,True,True,0)
-    downloadbar=Gtk.Box(spacing=12);downloadbar.set_border_width(6);download_status=Gtk.Label(label="Downloads: nenhum");downloadbar.pack_start(download_status,False,False,6);progress=Gtk.ProgressBar();progress.set_show_text(True);downloadbar.pack_start(progress,True,True,0);db=Gtk.Button(label="Downloads");db.connect("clicked",lambda *_:show_downloads());downloadbar.pack_start(db,False,False,0);box.pack_start(downloadbar,False,False,0)
+    downloadbar=Gtk.Box(spacing=12);downloadbar.set_border_width(6);download_status=Gtk.Label(label="Downloads: nenhum");downloadbar.pack_start(download_status,True,True,6);db=Gtk.Button(label="Downloads");db.connect("clicked",lambda *_:show_downloads());downloadbar.pack_end(db,False,False,0);box.pack_start(downloadbar,False,False,0)
     home=Path(__file__).resolve().parents[2]/"share/retrolinux/inicio.html"
     def policy(_,decision,kind):
         # Keep external schemes and unsolicited popups out of the kiosk browser.
@@ -110,39 +123,43 @@ def main():
     w.connect("key-press-event",keypress)
     context=view.get_context()
     def download(ctx,d):
-        downloads[d]="Arquivo";records[d]={"id":uuid.uuid4().hex,"name":"Arquivo"}
+        t=Transfer();downloads[d]=t;summary()
         def update(*_):
-            fraction=max(0,min(1,d.get_estimated_progress()));progress.set_fraction(fraction);progress.set_text(f"{fraction*100:.0f}%");download_status.set_text(downloads.get(d,"Arquivo")+" — "+str(len(downloads))+" ativo(s)");record(d,"active",fraction)
-        d.connect("notify::estimated-progress",update);update()
+            if d in downloads:t.update(d.get_estimated_progress(),d.get_received_data_length())
+        def end(state):
+            if not t.finish(state):return False
+            downloads.pop(d,None);targets.pop(d,None);retain(t);return True
         def choose(download,suggested):
             path=Path.home()/"RetroLinux/Downloads"
             try:path.mkdir(parents=True,exist_ok=True)
-            except OSError:download.cancel();return True
+            except OSError:end("failed");download.cancel();return True
             chooser=Gtk.FileChooserDialog(title="Salvar download",parent=w,action=Gtk.FileChooserAction.SAVE)
-            chooser.add_buttons("Cancelar",Gtk.ResponseType.CANCEL,"Salvar",Gtk.ResponseType.OK);chooser.set_current_folder(str(path));chooser.set_current_name(Path(suggested).name);chooser.set_do_overwrite_confirmation(True)
-            if chooser.run()==Gtk.ResponseType.OK:
-                filename=Path(chooser.get_filename());downloads[d]=filename.name;records[d]["name"]=filename.name
-                partial=filename.with_name(filename.name+".rl-"+uuid.uuid4().hex[:8]+".part");targets[d]=(filename,partial);d.set_destination(Gio.File.new_for_path(str(partial)).get_uri())
-            else:d.cancel()
+            chooser.add_buttons("Cancelar",Gtk.ResponseType.CANCEL,"Salvar",Gtk.ResponseType.OK)
+            chooser.set_current_folder(str(path));chooser.set_current_name(Path(suggested).name);chooser.set_do_overwrite_confirmation(True)
+            if chooser.run()==Gtk.ResponseType.OK and t.state=="active":
+                filename=Path(chooser.get_filename())
+                if any(filename.resolve()==pair[0].resolve() for pair in targets.values()):
+                    status.set_text("Já existe um download para esse destino.");end("cancelled");d.cancel()
+                else:
+                    t.name=filename.name;t.publish(force=True)
+                    partial=filename.with_name(filename.name+".rl-"+t.id[:12]+".part");targets[d]=(filename,partial);d.set_destination(Gio.File.new_for_path(str(partial)).get_uri())
+            else:end("cancelled");d.cancel()
             chooser.destroy();return True
         def finish(_):
-            result=targets.pop(d,None)
-            if result:
-                final,partial=result
-                try:os.replace(partial,final)
-                except OSError:record(d,"failed");status.set_text("Não foi possível finalizar o download");downloads.pop(d,None);records.pop(d,None);return
-            record(d,"complete",1);name=downloads.pop(d,None);records.pop(d,None)
-            if name:history.append((name,"Concluído"));status.set_text("Download concluído");download_status.set_text(name+" — concluído");progress.set_fraction(1);progress.set_text("100%")
-            if name:
-                try:
-                    import retrolinux_profiles as p
-                    file=str(result[0]) if result else None
-                    if file and Path(file).parent.resolve()!=(Path.home()/"RetroLinux/Downloads").resolve() and p.read(p.base()/"auto-import","true")=="true":
-                        subprocess.Popen(["retrolinux-import","--prepare",file],start_new_session=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-                except (OSError,ValueError,TypeError):pass
-        def failed(_,err):
-            record(d,"failed");name=downloads.pop(d,None);records.pop(d,None);targets.pop(d,None)
-            if name:history.append((name,"Interrompido"));status.set_text("Download interrompido");download_status.set_text(name+" — interrompido");progress.set_fraction(0);progress.set_text("Falhou")
+            if t.state!="active":return
+            result=targets.get(d)
+            if not result:end("failed");return
+            final,partial=result
+            try:os.replace(partial,final)
+            except OSError:end("failed");status.set_text("Não foi possível finalizar o download");return
+            t.update(1,d.get_received_data_length());end("complete")
+            try:
+                import retrolinux_profiles as p
+                if final.parent.resolve()!=(Path.home()/"RetroLinux/Downloads").resolve() and p.read(p.base()/"auto-import","true")=="true":
+                    subprocess.Popen(["retrolinux-import","--prepare",str(final)],start_new_session=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            except (OSError,ValueError,TypeError):pass
+        def failed(_,err):end("failed")
+        d.connect("notify::estimated-progress",update);d.connect("received-data",update)
         d.connect("decide-destination",choose);d.connect("finished",finish);d.connect("failed",failed)
     context.connect("download-started",download)
     if url=="catalog":

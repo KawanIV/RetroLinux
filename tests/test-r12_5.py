@@ -60,7 +60,7 @@ class R125(unittest.TestCase):
         partial=imp.downloads()/"test.nes.part";partial.write_bytes(b"partial")
         symlink=imp.downloads()/"link";symlink.symlink_to(a)
         rows=self.rows("downloads")
-        self.assertIn("document.txt",str(rows));self.assertIn("incompleto",str(rows));self.assertNotIn("download:link",str(rows))
+        self.assertIn("document.txt",str(rows));self.assertIn("Incompleto",str(rows));self.assertNotIn("download:link",str(rows))
         with self.assertRaises(ValueError):r.act("download:"+r.encode(partial.name),"delete-download","yes")
         with self.assertRaises(ValueError):r.secure(imp.downloads(),"../document.txt")
         r.act("download:"+r.encode(a.name),"delete-download","cancel");self.assertTrue(a.exists())

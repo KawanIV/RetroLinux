@@ -18,6 +18,38 @@ FORMATS=set.union(*EXTENSIONS.values());COMPANIONS={'.img','.sub','.wav','.raw',
 ARCHIVES={'.zip','.rar','.7z'}
 MAX_ENTRIES=4096;MAX_BYTES=32*1024**3;RESERVE=128*1024**2
 
+BIOS_SIZES={
+ 'scph5500.bin':{524288},'scph5501.bin':{524288},'scph5502.bin':{524288},
+ 'scph1001.bin':{524288},'scph7502.bin':{524288},'psxonpsp660.bin':{524288},
+ 'saturn_bios.bin':{524288},'sega_101.bin':{524288},'mpr-17933.bin':{524288},
+ 'bios_cd_u.bin':{131072},'bios_cd_e.bin':{131072},'bios_cd_j.bin':{131072},
+ 'disksys.rom':{8192},'gba_bios.bin':{16384},'sega_100.bin':{524288},
+}
+BIOS_EXTS={'.rom','.rom0','.rom1','.rom2','.erom','.pup','.bios'}
+def bios_name(path):
+    name=path.name.casefold()
+    return name in BIOS_SIZES or bool(re.fullmatch(r'scph[0-9]{5}\.bin',name)) or name=='ps3updat.pup'
+def bios_candidate(path):
+    name=path.name.casefold();n=path.stat().st_size
+    if name in BIOS_SIZES:return n in BIOS_SIZES[name]
+    if re.fullmatch(r'scph[0-9]{5}\.bin',name):return n in (4194304,524288)
+    if name=='ps3updat.pup':
+        with path.open('rb') as stream:return stream.read(8)==b'SCEUF\x00\x00\x00' and 16*1024**2<=n<=512*1024**2
+    return False
+def publish_bios(src):
+    target=root()/'BIOS';target.mkdir(parents=True,exist_ok=True)
+    if target.is_symlink() or root().is_symlink():raise ValueError('Pasta BIOS inválida.')
+    name=src.name
+    canonical={n.casefold():n for n in ('bios_CD_U.bin','bios_CD_E.bin','bios_CD_J.bin','PS3UPDAT.PUP')}
+    if name.casefold() in canonical:name=canonical[name.casefold()]
+    elif name.casefold() in BIOS_SIZES:name=name.casefold()
+    dest=target/name
+    if dest.is_symlink():raise ValueError('Destino BIOS inválido.')
+    if dest.exists():
+        if file_hash(src)==file_hash(dest):return 'BIOS já disponível.',False
+        raise ValueError('Já existe outra BIOS com esse nome; arquivo original preservado.')
+    os.link(src,dest)
+    return 'BIOS importada para a pasta compartilhada.',True
 def root():return Path.home()/'RetroLinux'
 def state():return p.base()/'importer'
 def stage_root():return root()/'.import-stage'
@@ -116,7 +148,7 @@ def extract(archive,dest):
             if str(q).casefold() in seen or size<0:raise ValueError('Arquivo duplicado ou tamanho inválido no compactado.')
             seen.add(str(q).casefold());total+=size
             if total>MAX_BYTES or total>max(64*1024**2,archive.stat().st_size*1000):raise ValueError('Limite de expansão do compactado excedido.')
-            if q.suffix.lower() not in FORMATS|COMPANIONS:
+            if q.suffix.lower() not in FORMATS|COMPANIONS|BIOS_EXTS:
                 if a.archive_read_data_skip(h)!=0:raise ValueError('Compactado inválido.')
                 continue
             free_space(dest,size)
@@ -287,7 +319,7 @@ def cleanup_stage(stage):
     if re.fullmatch('[a-f0-9]{32}',stage):shutil.rmtree(stage_root()/stage,ignore_errors=True)
 def prepare(source):
     source=Path(source)
-    if source.is_symlink() or not source.is_file() or source.suffix.lower() not in FORMATS|ARCHIVES:return []
+    if source.is_symlink() or not source.is_file() or source.suffix.lower() not in FORMATS|ARCHIVES|BIOS_EXTS:return []
     if len(pending(True))>=32:raise ValueError('Há importações pendentes; conclua ou cancele antes de importar.')
     stage_root().mkdir(mode=0o700,parents=True,exist_ok=True)
     stage=uuid.uuid4().hex;base=stage_root()/stage;base.mkdir(mode=0o700)
@@ -298,8 +330,20 @@ def prepare(source):
         after=source.stat()
         if (before.st_size,before.st_mtime_ns,before.st_ino)!=(after.st_size,after.st_mtime_ns,after.st_ino):raise ValueError('Download ainda está sendo alterado.')
         if not files:return []
-        groups=group_files(files,base)
-        if not groups:return []
+        # First preserve disc dependencies: never divert a CUE/BIN track to BIOS.
+        protected=set()
+        for f in files:
+            if f.suffix.lower() in ('.cue','.m3u','.ccd'):protected.update(references(f,base))
+        remaining=[]
+        for f in files:
+            if f not in protected and bios_name(f):
+                if not bios_candidate(f):
+                    results.append('BIOS com tamanho ou cabeçalho incompatível; download preservado.');continue
+                msg,changed=publish_bios(f);results.append(msg);notice(msg,changed)
+            else:remaining.append(f)
+        groups=group_files(remaining,base)
+        groups.extend((f,[f],None) for f in remaining if f.suffix.lower() in BIOS_EXTS and f not in protected)
+        if not groups:return results
         if len(groups)>128 or sum(1 for _,_,g in groups if not g)+len(pending(True))>32:raise ValueError('Muitos jogos ou escolhas pendentes em um único arquivo.')
         for primary,members,guess in groups:
             item={'id':uuid.uuid4().hex,'stage':stage,'primary':str(primary.relative_to(base)),'files':[str(f.relative_to(base)) for f in members],'source':source.name,'size':sum(f.stat().st_size for f in members),'choices':possible(primary)}
@@ -312,7 +356,12 @@ def prepare(source):
 def resolve(id,console=None,defer=False):
     f=job_file(id);item=json.loads(f.read_text())
     if defer:item['deferred']=True;save_job(item);return 'Importação adiada.'
-    if console:
+    if console=='BIOS':
+        if len(item['files'])!=1:raise ValueError('BIOS precisa ser um arquivo independente.')
+        src=stage_root()/item['stage']/clean_relative(item['primary'])
+        if src.is_symlink() or not src.is_file() or not src.resolve().is_relative_to(stage_root().resolve()):raise ValueError('Arquivo inválido.')
+        msg,changed=publish_bios(src);notice(msg,changed)
+    elif console:
         msg,changed,_=publish(item,console);notice(msg,changed)
     else:msg='Importação cancelada. Download preservado.'
     f.unlink();pending_flag();cleanup_stage(item['stage']);return msg

@@ -7,7 +7,7 @@ import retrolinux_diagnostic_full as full
 
 TOGGLES={"failure":"Após falhas","benchmark":"Após diagnóstico/benchmark","unclean":"Após desligamento inesperado"}
 def options(page,key):
-    if page!="remote-diagnostic":return []
+    if page not in ("remote-diagnostic","remote-advanced"):return []
     if key=="enabled":return [("false","Desativado"),("true","Autorizar envio")]
     if key in TOGGLES:return [("true","Ativado"),("false","Desativado")]
     if key=="discard":return [("cancel","Cancelar"),("yes","Descartar pendentes")]
@@ -21,6 +21,12 @@ def rows(page,row):
         if not records:row("","Nenhum envio registrado","","Os envios realizados aparecem aqui.")
         return
     c=remote.config()
+    if page=="remote-diagnostic":
+        if not full.latest():row("","Nenhum diagnóstico","","Volte e gere um diagnóstico completo primeiro.")
+        elif not c["enabled"]:row("enabled","Autorizar envio","Autorizar","Envia somente informações técnicas filtradas para "+remote.REPORT_EMAIL+". Não envia contas, senhas, ROMs ou saves.","choice")
+        else:row("send","Enviar relatório","Confirmar","Envie o diagnóstico completo mais recente.","choice")
+        row("remote-history","Situação dos envios",str(remote.queue_count())+" pendente(s)","Consulte entregas ou pendências.","page")
+        return
     row("enabled","Autorizar envio remoto","Autorizar envio" if c["enabled"] else "Desativado","Ao autorizar, dados técnicos filtrados serão enviados via HTTPS para "+remote.REPORT_EMAIL+". Não envia ROMs, saves ou contas. Desative a qualquer momento.","choice")
     for k,l in TOGGLES.items():
         row(k,l,"Ativado" if c[k] else "Desativado","Envio automático somente quando autorizado.","choice")

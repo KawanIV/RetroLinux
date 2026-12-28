@@ -21,7 +21,7 @@ static string nativeRun(string page,string key,string value){
  int err=posix_spawnp(&pid,path.c_str(),&a,nullptr,args,environ);posix_spawn_file_actions_destroy(&a);close(out[1]);close(in[0]);
  if(err){close(out[0]);close(in[1]);return "";}
  if(!value.empty())(void)write(in[1],value.data(),value.size());close(in[1]);
- char buf[4096];string result;ssize_t n;while((n=read(out[0],buf,sizeof(buf)))>0)if(result.size()<65536)result.append(buf,n);
+ char buf[4096];string result;ssize_t n;while((n=read(out[0],buf,sizeof(buf)))>0)if(result.size()<262144)result.append(buf,n);
  close(out[0]);int st;waitpid(pid,&st,0);return result;
 }
 void requestNative(string key="",string val=""){
@@ -44,7 +44,14 @@ void pollNative(){
  else if(nativePage=="arandr"&&(nativeAction.rfind("display-",0)==0||nativeAction=="screen-mode")){bool ok=true;for(auto& x:rows)if(x.label=="Não foi possível concluir"||x.label=="Serviço indisponível")ok=false;resolutionPending=ok?millis()+30000:0;}
  if(!nativeRows.empty()&&(nativeRows[0].label=="Resultado"||nativeRows[0].label=="Não foi possível concluir")){dashIndex=0;nativeOffset=0;}
  if(nativeRows.empty())nativeRows.push_back({"","Serviço indisponível","","Não foi possível consultar o sistema.",""});
- if(screen!=7)return;if(nativePage=="retrolinux-achievements"||nativePage=="ra-advanced")statsCache.clear();if(nativePage.rfind("player:",0)==0&&!nativeAction.empty())loadProfile();if(nextFrame&&tileMotion){SDL_DestroyTexture(nextFrame);nextFrame=nullptr;}dashIndex=std::clamp(dashIndex,0,int(nativeRows.size())-1);nativeOffset=std::clamp(nativeOffset,0,std::max(0,int(nativeRows.size())-8));if(nativePage=="retrolinux-personalizar"){loadUI();auto t=readLine(themeFile);if(t=="classic")theme=t;}dirty=true;
+ if(screen!=7)return;if(nativePage=="retrolinux-achievements"||nativePage=="ra-advanced"||nativePage.rfind("ra:",0)==0||nativePage.rfind("ra-games",0)==0)statsCache.clear();if(nativePage.rfind("player:",0)==0&&!nativeAction.empty())loadProfile();if(nextFrame&&tileMotion){SDL_DestroyTexture(nextFrame);nextFrame=nullptr;}dashIndex=std::clamp(dashIndex,0,int(nativeRows.size())-1);nativeOffset=std::clamp(nativeOffset,0,std::max(0,int(nativeRows.size())-8));if(nativePage=="retrolinux-personalizar"){loadUI();auto t=readLine(themeFile);if(t=="classic")theme=t;}dirty=true;
+}
+void tickNativeDownloads(){
+ if(screen==7&&nativePage=="downloads"&&!nativeTask.valid()&&!nativeEditing&&!nativeChoosing&&millis()-nativeRequestAt>=3500){
+  // Do not reorder the file the user is about to open/delete.
+  if(dashIndex>=0&&dashIndex<int(nativeRows.size())&&nativeRows[dashIndex].key.rfind("download:",0)==0)return;
+  requestNative();
+ }
 }
 SDL_Rect nativeRow(int i)const{return {88,174+55*i,610,51};}
  SDL_Rect nativeDropdown()const{int n=std::clamp(int(nativeOptions.size()),1,6);int h=44*n+12;int y=nativeRow(std::clamp(nativeChoiceIndex-nativeOffset,0,7)).y+51;return {286,std::min(y,618-h),412,h};}
@@ -88,13 +95,16 @@ void activateNative(){
  if(x.kind=="page"){openNative(x.key,x.label);return;}
  if(x.kind=="choice"){beginMicro();nativeChoosing=true;nativeChoiceKey=x.key;nativeChoiceIndex=dashIndex;nativeOptions.clear();nativeOption=nativeOptionOffset=0;requestNative("@choices:"+x.key);playTone(1);dirty=true;}
  
- else if(x.kind=="text"||x.kind=="secret"){beginMicro();keyboardIndex=0;keyboardAxis=0;keyboardShift=false;nativeEditing=true;nativeSecret=x.kind=="secret";nativeText=(x.key=="profile-name"||x.key=="app-name"||x.key=="app-url")?x.value:"";nativeKey=x.key;SDL_StartTextInput();}
+ else if(x.kind=="text"||x.kind=="secret"){beginMicro();keyboardIndex=0;keyboardAxis=0;keyboardShift=false;nativeEditing=true;keyboardLatched=usingPad;if(keyboardLatched)telemetry::message("time","keyboard_open",0);nativeSecret=x.kind=="secret";nativeText=(x.key=="profile-name"||x.key=="app-name"||x.key=="app-url"||(x.key=="username"&&x.value!="Não informado"))?x.value:"";nativeKey=x.key;SDL_StartTextInput();}
  else if(x.kind=="launch"){
   if((x.key=="play-game"||x.key=="resume-game")&&nativePage.rfind("game:",0)==0){
    auto key=nativePage.substr(5);auto it=std::find_if(library.begin(),library.end(),[&](const auto& g){return g.key==key;});
    if(it!=library.end()){auto mode=x.key=="resume-game"?"resume":"fresh";start({"retrolinux-emulators","--launch",systems[it->console].folder,it->file.string(),"--resume-mode",mode});}else notify("Jogo não está mais disponível.");
   }else if(x.key=="energy")openPower();
   else if(x.key=="profiles")showProfiles();
+  else if((x.key=="profile-emblem"||x.key=="profile-stats")&&nativePage.rfind("profile-edit:",0)==0){
+   auto id=nativePage.substr(13);for(int i=0;i<int(profiles.size());i++)if(profiles[i].id==id){screen=5;dashIndex=i;if(x.key=="profile-emblem")openAvatar();else openStats();break;}
+  }
   else if(x.key=="retroarch")start({"retrolinux-emulators","--menu"});
   else if(x.key=="bench"||x.key=="full-diagnostic"||x.key=="export-full")requestNative(x.key);
   else if(x.key=="art")requestNative("art");
@@ -102,6 +112,7 @@ void activateNative(){
   else if(x.key=="browser-update")start({"retrolinux-maintenance","browser"});
   else if(x.key=="system-update")start({"retrolinux-maintenance","system"});
   else if(x.key=="steam-install")start({"retrolinux-maintenance","steam"});
+  else if(x.key=="ra-web"){start({"retrolinux-webapp","firefox","https://retroachievements.org/","RetroAchievements"});}
   else if(x.key=="hardware")start({"retrolinux-hardware"});
   else if(x.key=="video-panel")start({"retrolinux-r12-panel","video"});
   else if(x.key=="update")openNative("update","Atualizações RetroLinux");
@@ -113,16 +124,17 @@ void activateNative(){
  else requestNative(x.key);
 }
 uint64_t resolutionPending=0;
-bool usingPad=false;int keyboardIndex=0,keyboardAxis=0;bool keyboardShift=false;
-bool keyboardActive()const{return usingPad&&(nativeEditing||(appEditing&&appStage<2)||searching);}
+bool usingPad=false,keyboardLatched=false;int keyboardIndex=0,keyboardAxis=0;bool keyboardShift=false;
+bool keyboardActive()const{return keyboardLatched&&(nativeEditing||(appEditing&&appStage<2)||searching);}
 const string keyboardKeys="1234567890qwertyuiopasdfghjkl-zxcvbnm./:@_!?+#%&=*$,;()[]{}\\\"'<>^~|`";
 void keyboardAccept(){
- if(searching){searching=false;SDL_StopTextInput();}
+ telemetry::message("time","keyboard_accept",0);
+ if(searching){searching=false;keyboardLatched=false;SDL_StopTextInput();}
  else if(appEditing)finishApp();
- else if(nativeEditing){nativeEditing=false;SDL_StopTextInput();requestNative(nativeKey,nativeText);nativeText.clear();}
+ else if(nativeEditing){nativeEditing=false;keyboardLatched=false;SDL_StopTextInput();requestNative(nativeKey,nativeText);nativeText.clear();}
 }
 SDL_Rect keyboardRect(int i)const{return {220+(i%10)*84,326+(i/10)*35,79,32};}
-void keyboardCancel(){nativeEditing=appEditing=searching=false;nativeText.clear();SDL_StopTextInput();dirty=true;}
+void keyboardCancel(){telemetry::message("time","keyboard_cancel",0);keyboardLatched=false;nativeEditing=appEditing=searching=false;nativeText.clear();SDL_StopTextInput();dirty=true;}
 void keyboardPress(){
  string& val=searching?query:appEditing?appText:nativeText;int n=int(keyboardKeys.size());
  if(keyboardIndex<n&&val.size()<240){char c=keyboardKeys[keyboardIndex];val+=keyboardShift?char(std::toupper((unsigned char)c)):c;}
@@ -144,7 +156,7 @@ bool keyboardEvent(const SDL_Event& e){
  }else if(e.type==SDL_MOUSEBUTTONDOWN&&e.button.button==SDL_BUTTON_LEFT){
   int x=e.button.x,y=e.button.y,ww,hh;SDL_GetWindowSize(w,&ww,&hh);
   if(logicalPoint(ww,hh,x,y))for(int i=0;i<count;i++){auto q=keyboardRect(i);if(microStart)q.y+=int(100*(1-ease(double(millis()-microStart)/180.0)));if(contains(q,x,y)){keyboardIndex=i;keyboardPress();break;}}return true;
- }else return false;
+ }else return e.type==SDL_CONTROLLERBUTTONUP||e.type==SDL_CONTROLLERAXISMOTION;
  if(b==SDL_CONTROLLER_BUTTON_DPAD_LEFT)keyboardIndex=(keyboardIndex+count-1)%count;
  else if(b==SDL_CONTROLLER_BUTTON_DPAD_RIGHT)keyboardIndex=(keyboardIndex+1)%count;
  else if(b==SDL_CONTROLLER_BUTTON_DPAD_UP)keyboardIndex=keyboardIndex>=10?keyboardIndex-10:std::min(count-1,((count-1)/10)*10+keyboardIndex%10);
@@ -274,14 +286,14 @@ void saveApps(){appsDirty=true;string data;for(size_t i=6;i+1<appEntries.size();
   string path=(configBase()/"apps.tsv").string();char* args[]={const_cast<char*>("retrolinux-webapp"),const_cast<char*>("--sync"),path.data(),nullptr};pid_t p=-1;int rc=posix_spawnp(&p,args[0],nullptr,nullptr,args,environ);int st=0;if(rc||waitpid(p,&st,0)!=p||!WIFEXITED(st)||WEXITSTATUS(st))notify("Falha ao registrar aplicativos");else notify("Aplicativos atualizados");}
 void finishApp(){
  if(appStage==0){appName=appText;appText=appEditIndex>=6?appEntries[appEditIndex].url:"https://";appStage=1;return;}
- if(appStage==1){if(appName.empty()||!(appText.rfind("https://",0)==0||appText.rfind("http://",0)==0)){status="Informe um nome e um endereço HTTP(S).";return;}appURL=appText;appEngine=(appEditIndex>=6&&appEntries[appEditIndex].engine=="firefox")||appURL.find("web.whatsapp.com")!=string::npos?1:0;appStage=2;SDL_StopTextInput();return;}
+ if(appStage==1){if(appName.empty()||!(appText.rfind("https://",0)==0||appText.rfind("http://",0)==0)){status="Informe um nome e um endereço HTTP(S).";return;}appURL=appText;appEngine=(appEditIndex>=6&&appEntries[appEditIndex].engine=="firefox")||appURL.find("web.whatsapp.com")!=string::npos?1:0;appStage=2;keyboardLatched=false;SDL_StopTextInput();return;}
  if(appStage==2&&(appEditIndex>=6||appEntries.size()<15)){AppEntry a{appName,appURL,appEditIndex>=6?appEntries[appEditIndex].icon:"globe",appEngine?"firefox":"webkit"};if(appEditIndex>=6)appEntries[appEditIndex]=a;else {appEntries.insert(appEntries.end()-1,a);appearingApp=int(appEntries.size())-2;appAppearStart=millis();dashIndex=appearingApp;}saveApps();}
- appEditing=false;SDL_StopTextInput();appText.clear();
+ appEditing=false;keyboardLatched=false;SDL_StopTextInput();appText.clear();
 }
 void editApp(){if(dashIndex<6||dashIndex>=int(appEntries.size())-1)return;openNative("app:"+std::to_string(dashIndex-6),"Gerenciar aplicativo");}
 void activateApp(){
  if(appEntries.empty())loadApps();auto a=appEntries[std::clamp(dashIndex,0,int(appEntries.size())-1)];
- if(a.engine.empty()){beginMicro();keyboardIndex=0;keyboardAxis=0;keyboardShift=false;appEditing=true;appEditIndex=-1;appStage=0;appText.clear();SDL_StartTextInput();}
+ if(a.engine.empty()){beginMicro();keyboardIndex=0;keyboardAxis=0;keyboardShift=false;appEditing=true;keyboardLatched=usingPad;appEditIndex=-1;appStage=0;appText.clear();SDL_StartTextInput();}
  else if(a.engine=="browser")start({"retrolinux-app","browser"});
  else if(a.engine=="downloads")openNative("downloads","Central de downloads");
  else if(a.engine=="steam")start({"retrolinux-steam"});

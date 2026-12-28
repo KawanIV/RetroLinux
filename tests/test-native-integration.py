@@ -18,7 +18,8 @@ class NativeIntegration(unittest.TestCase):
         return buf.getvalue()
     def test_remote_consent_and_history(self):
         with patch.object(rm,"spawn") as spawn,patch.object(remote,"check_connections") as check,patch.object(remote,"request") as req:
-            self.assertIn("Desativado",self.output(self.native["rows"],"remote-diagnostic"))
+            self.assertIn("Nenhum diagnóstico",self.output(self.native["rows"],"remote-diagnostic"))
+            self.assertIn("Desativado",self.output(self.native["rows"],"remote-advanced"))
             with self.assertRaises(RuntimeError):rm.act("send","yes")
             rm.act("test","")
             check.assert_called_once();req.assert_not_called()
@@ -60,8 +61,8 @@ class NativeIntegration(unittest.TestCase):
             self.assertIn("option:two\tSomente tela 2\tAtual",self.output(self.native["select_rows"],"arandr","display-layout"))
     def test_maintenance_pages_and_cancel(self):
         rows=self.output(self.native["rows"],"category-maintenance")
-        self.assertIn("recovery\tBackup e recuperação\tAbrir\t",rows)
-        self.assertIn("recovery\tBackup e recuperação\tAbrir\tCópias de segurança e modo seguro.\tpage",rows)
+        self.assertIn("recovery\tBackup\tAbrir\t",rows)
+        self.assertIn("recovery\tBackup\tAbrir\tCópias de segurança e modo seguro.\tpage",rows)
         with patch.object(rm.full,"collect") as collect:
             self.native["act"]("recovery","reset-preferences","cancel")
             collect.assert_not_called()

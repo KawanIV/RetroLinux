@@ -11,7 +11,7 @@ chmod +x tests/preview-fixtures/retrolinux-native tests/preview-fixtures/xrandr
 ln -s "$PWD/tests/preview-fixtures/retrolinux-native" "$tmp/bin/retrolinux-native"
 ln -s "$PWD/tests/preview-fixtures/xrandr" "$tmp/bin/xrandr"
 env HOME="$tmp/home" PATH="$tmp/bin:$PATH" SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$bin" --preview "$output"
-for name in R12.5-envio-relatorios R12.5-editar-perfil R12.5-recuperacao R12.5-atualizacoes R12.5-downloads R12.5-storage R12.5-saves R12.5-controles R12.5-jogadores R12.5-retroachievements R12.5-category-system R12.5-category-av R12.5-category-network R12.5-category-controls R12.5-category-games R12.5-retrolinux-personalizar R12.5-retrolinux-diagnostics R12.5-category-maintenance 08-energia 08b-confirmar-desligamento 08c-desligamento 08d-energia-instalado 06b-estatisticas 11b-emuladores-opcoes 12b-resolucao-opcoes 18-lista-opcoes 18b-n64-opcoes; do
+for name in R12.6-envio-relatorios R12.6-editar-perfil R12.6-recuperacao R12.6-atualizacoes R12.6-downloads R12.6-storage R12.6-saves R12.6-controles R12.6-jogadores R12.6-retroachievements R12.6-category-system R12.6-category-av R12.6-category-network R12.6-category-controls R12.6-category-games R12.6-retrolinux-personalizar R12.6-retrolinux-diagnostics R12.6-category-maintenance 08-energia 08b-confirmar-desligamento 08c-desligamento 08d-energia-instalado 06b-estatisticas 11b-emuladores-opcoes 12b-resolucao-opcoes 18-lista-opcoes 18b-n64-opcoes; do
   test -s "$output/$name.bmp"
 done
 echo 'OK: prévias com backend real e hardware simulado.'

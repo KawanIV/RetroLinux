@@ -577,3 +577,14 @@ diretamente na interface Horizonte; não requer configuração inicial.
 Veja TESTE-R12.5.md. As novas telas usam o renderer SDL existente; testes reais
 do compilador/SDL, autenticação remota e hardware são necessários antes de
 considerar a versão estável.
+
+## R12.6 — simplificação e confiabilidade
+- Central de downloads com transferências WebKit independentes, progresso/velocidade, estados finais e atualização enquanto a tela está aberta. Firefox exibe arquivos incompletos e bytes disponíveis.
+- Teclado virtual retém a sessão de digitação ao alternar entre controle, mouse e teclado. Campos secretos permanecem mascarados.
+- Jogadores secundários começam como visitantes; o editor de perfil reúne nome, emblema, estatísticas e conta individual.
+- RetroAchievements: quatro opções principais, login real por senha com token local e Hardcore. Consulta de conquistas por jogo via Web API (chave opcional para consulta; sem ela use o site oficial).
+- Importador reconhece nomes/tamanhos de BIOS e coloca firmware fornecido pelo usuário na pasta compartilhada. Importações desconhecidas permitem confirmar BIOS como destino, sem selecionar console.
+- Diagnóstico completo: gerar, enviar (opt-in), consultar; ajustes e exportação em Mais opções. O receptor Google Apps Script também aceita a extensão técnica R12.6. Novos eventos de teclado e transferências não incluem texto digitado, URL ou nome de arquivo.
+- Navegação de categorias com rótulos mais curtos e seleção consistente. Nenhum novo processo de coleta durante jogos.
+
+Consulte TESTE-R12.6.md para compilação e matriz de testes.
