@@ -24,6 +24,7 @@ jobs:
           gh api repos/RPCS3/rpcs3-binaries-linux/releases/latest > scripts/.release-metadata/rpcs3.json
           gh api repos/xenia-project/release-builds-windows/releases/latest > scripts/.release-metadata/xenia.json
       - name: Build and validate
+        id: build_iso
         env:
           RETROLINUX_PACKAGE_VERSION: 0.1.13.0+${{ github.run_number }}
         run: bash GerarISO.sh
@@ -34,7 +35,7 @@ jobs:
           iso="$(find dist -name 'RetroLinux-*.iso' -print -quit)"
           python3 scripts/smoke-iso.py "$iso"
       - name: Collect ISO and packages
-        if: success()
+        if: ${{ !cancelled() && steps.build_iso.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: retrolinux-${{ github.sha }}

@@ -21,11 +21,19 @@ with tempfile.TemporaryDirectory(prefix='retrolinux-smoke-') as tmp:
         if not sock.exists():raise RuntimeError('QEMU não iniciou')
         with socket.socket(socket.AF_UNIX) as mon:
             mon.settimeout(3);mon.connect(str(sock));mon.recv(65536)
+            boot_selected=False
             while time.monotonic()<deadline and proc.poll() is None:
                 time.sleep(8);mon.sendall(('screendump '+str(shot)+'\n').encode());mon.recv(65536)
                 if not shot.exists():continue
                 result=subprocess.run(['tesseract',str(shot),'stdout','--psm','11'],capture_output=True,text=True,timeout=15).stdout.lower()
                 print(result[:400].replace('\n',' '),flush=True)
+                if not boot_selected and 'boot menu' in result and 'press enter' in result:
+                    mon.sendall(b"sendkey ret\n")
+                    mon.recv(65536)
+                    boot_selected=True
+                    deadline=time.monotonic()+max(600,opts.timeout)
+                    print("Menu Live detectado: Enter enviado ao QEMU.",flush=True)
+                    continue
                 if ('retrolinux' in result or ('retro' in result and 'linux' in result)) and ('jogos' in result or 'emuladores' in result) and ('configura' in result or 'perfil' in result):
                     print('Dashboard detectado na ISO.');sys.exit(0)
             if shot.exists():
