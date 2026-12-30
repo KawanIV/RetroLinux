@@ -65,6 +65,10 @@ assert.equal(r13result.system_release,'R13');assert.equal(r13result.package_vers
 assert.equal(r13result.events[0].game_fps,41.25);assert.equal(r13result.events[0].game_fps_1pct_low,26);
 assert.equal(r13result.events[0].metric_source,'libretro_run');assert.equal(r13result.events[0].game,undefined);
 assert.equal(r13result.events[0].password,undefined);console.log('OK: extensão R13, FPS real e privacidade.');
+state={};quota=100;fail=false;
+const r131={...r13,report_id:id(64),package_version:'0.1.13.1+1'};
+assert.equal(send(r131).code,'sent');
+assert.equal(JSON.parse(received.at(-1).attachments[0].blobs[0].text).package_version,'0.1.13.1+1');
 if(process.argv[2]){
   state={};quota=100;fail=false;
   const captured=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));

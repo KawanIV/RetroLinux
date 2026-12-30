@@ -110,6 +110,28 @@ def create(name,select_profile=True):
     if select_profile:select(pid)
     return pid
 
+def is_live_boot():
+    """Never run the installed welcome in a live session."""
+    return (Path("/run/live/medium").exists()
+            or "boot=live" in read(Path("/proc/cmdline")).split())
+
+def first_run_pending():
+    return not is_live_boot() and (base() / "first-run-pending").is_file()
+
+def name_first_profile(name):
+    if not first_run_pending():
+        raise ValueError("A configuração inicial não está disponível.")
+    name = name.strip()
+    if not name or len(name) > 32 or any(ord(c) < 32 or ord(c) == 127 for c in name):
+        raise ValueError("Informe um nome de até 32 caracteres.")
+    # The first profile is the existing local profile; preserve its paths.
+    atomic(profile(active()) / "name", name + "\n")
+
+def complete_first_run():
+    if not first_run_pending():
+        raise ValueError("A configuração inicial não está disponível.")
+    (base() / "first-run-pending").unlink()
+
 def key(system, game):
     return quote(system + ":" + str(Path(game).absolute()), safe="")
 

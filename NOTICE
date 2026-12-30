@@ -1,0 +1,9 @@
+RetroLinux — projeto idealizado por Kawan Machado
+Código próprio: GNU General Public License, versão 3 ou posterior
+(SPDX: GPL-3.0-or-later), conforme LICENSE.
+
+O RetroLinux agrega Debian GNU/Linux e programas de terceiros, que conservam
+seus próprios direitos autorais, licenças e avisos. A licença deste projeto não
+relicencia componentes independentes, firmware nem obras de terceiros.
+Não inclui autorização para distribuir ROMs comerciais, BIOS proprietárias ou
+usar marcas e artes de terceiros. Consulte docs/licencas.md.

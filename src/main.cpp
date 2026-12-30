@@ -369,6 +369,14 @@ struct Menu{
   if(e.type==SDL_CONTROLLERDEVICEADDED||e.type==SDL_JOYDEVICEADDED){connect(e.cdevice.which);telemetry::message("time","controller_connected",0);return;}
   if(e.type==SDL_CONTROLLERDEVICEREMOVED){auto it=pads.find(e.cdevice.which);if(it!=pads.end()){SDL_GameControllerClose(it->second);pads.erase(it);}releasePad(e.cdevice.which);telemetry::message("time","controller_disconnected",0);axis=0;comboStart=comboSelect=comboUsed=false;dirty=true;return;}
   if(e.type==SDL_MOUSEBUTTONDOWN&&e.button.windowID==SDL_GetWindowID(w)&&!(SDL_GetWindowFlags(w)&SDL_WINDOW_INPUT_FOCUS))SDL_SetWindowInputFocus(w);
+  if(wizardIntroActive()){
+   // A press skips the presentation, never selects the first setup option too.
+   if((e.type==SDL_KEYDOWN&&!e.key.repeat&&(e.key.keysym.sym==SDLK_RETURN||e.key.keysym.sym==SDLK_KP_ENTER||e.key.keysym.sym==SDLK_ESCAPE))||
+      (e.type==SDL_CONTROLLERBUTTONDOWN&&(e.cbutton.button==SDL_CONTROLLER_BUTTON_A||e.cbutton.button==SDL_CONTROLLER_BUTTON_B))||
+      (e.type==SDL_MOUSEBUTTONDOWN&&e.button.button==SDL_BUTTON_LEFT))skipWizardIntro();
+   return;
+  }
+  if(wizardStageMotion)return;
   if(!power&&screen==7&&nativePage=="controller-test"){
    if(e.type==SDL_CONTROLLERBUTTONDOWN||e.type==SDL_CONTROLLERBUTTONUP||e.type==SDL_CONTROLLERAXISMOTION){
     if(e.type==SDL_CONTROLLERBUTTONDOWN&&e.cbutton.button==SDL_CONTROLLER_BUTTON_B)controllerTestBackAt=millis();
@@ -401,12 +409,12 @@ struct Menu{
   }
  }
  void tickDisplays(){
-  if(windowed||pendingPower||child>0||bootMotion||millis()<displayCheck)return;
+  if(windowed||pendingPower||child>0||bootMotion||wizardIntroActive()||millis()<displayCheck)return;
   displayCheck=millis()+1000;
   SDL_Rect b{};if(SDL_GetDisplayBounds(0,&b)!=0||b.w<=0||b.h<=0)return;
   if(!SDL_RectEquals(&b,&primaryBounds)){primaryBounds=b;if(!(SDL_GetWindowFlags(w)&SDL_WINDOW_FULLSCREEN)){SDL_SetWindowPosition(w,b.x,b.y);SDL_SetWindowSize(w,b.w,b.h);}forcePresent=true;dirty=true;}
   SDL_Rect a{};bool extended=false;
-  for(int i=1;modern()&&i<SDL_GetNumVideoDisplays();i++){if(SDL_GetDisplayBounds(i,&a)==0&&a.w>0&&a.h>0&&!SDL_HasIntersection(&b,&a)){extended=true;break;}}
+  for(int i=1;modern()&&!wizardPage()&&i<SDL_GetNumVideoDisplays();i++){if(SDL_GetDisplayBounds(i,&a)==0&&a.w>0&&a.h>0&&!SDL_HasIntersection(&b,&a)){extended=true;break;}}
   if(extended&&appsWindow){static uint64_t nextAppsRefresh=0;if(millis()>=nextAppsRefresh){nextAppsRefresh=millis()+30000;appsDirty=true;dirty=true;}}
   if(!extended){if(appsWindow){SDL_DestroyWindow(appsWindow);appsWindow=nullptr;}return;}
   if(!appsWindow){appsWindow=SDL_CreateWindow("RetroLinux • Apps",a.x,a.y,a.w,a.h,SDL_WINDOW_BORDERLESS);if(appsWindow){appsBounds=a;loadApps();appsDirty=true;dirty=true;SDL_RaiseWindow(w);SDL_SetWindowInputFocus(w);}}
@@ -446,7 +454,7 @@ struct Menu{
    }
    SDL_RenderSetClipRect(r,nullptr);
   }
-  drawFocus();drawMotion();drawReturn();if(modern()&&!bootMotion&&!launchWaiting&&!power)drawKeyboard();if(!bootMotion&&!launchWaiting)drawToast();
+  drawFocus();drawWizardIntro();drawMotion();drawReturn();if(modern()&&!bootMotion&&!launchWaiting&&!power)drawKeyboard();if(!bootMotion&&!launchWaiting)drawToast();
   if(pendingPower){
    double age=uiMode=="max"||!powerLaunchPending?1080.0:double(millis()-powerRequestedAt);
    double fade=ease(age/280.0);
@@ -507,9 +515,10 @@ int main(int argc,char** argv){
  }
  telemetry::init();
  auto started=std::chrono::steady_clock::now();
- bool smoke=false,windowed=false,benchmark=false;fs::path previews;int exitStatus=0;
+ bool smoke=false,windowed=false,benchmark=false,wizardPreview=false;fs::path previews;int exitStatus=0;
  for(int i=1;i<argc;i++){string a=argv[i];if(a=="--smoke-test"){smoke=windowed=true;}if(a=="--windowed")windowed=true;if(a=="--benchmark"){benchmark=true;windowed=true;}
-  if(a=="--preview"&&i+1<argc){previews=argv[++i];smoke=windowed=true;}}
+  if(a=="--preview"&&i+1<argc){previews=argv[++i];smoke=windowed=true;}
+  if(a=="--preview-wizard"&&i+1<argc){previews=argv[++i];wizardPreview=smoke=windowed=true;}}
 
  const char* h=getenv("HOME");fs::path root=fs::path(h?h:".")/"RetroLinux"/"Jogos";if(const char* p=getenv("RETROLINUX_GAMES"))root=p;
  if(argc==3&&string(argv[1])=="--scan"){for(auto& s:systems)for(auto& f:games(argv[2],s))std::cout<<s.folder<<"\t"<<f.filename().string()<<"\n";return 0;}
@@ -556,7 +565,7 @@ int main(int argc,char** argv){
  if(!r){std::cerr<<SDL_GetError()<<"\n";if(canvas)SDL_FreeSurface(canvas);SDL_DestroyWindow(w);TTF_Quit();SDL_Quit();return 1;}
  SDL_SetSurfaceBlendMode(canvas,SDL_BLENDMODE_NONE);
  phase("renderer criado");
- {Menu menu(w,r,canvas,root,windowed,fs::path(h?h:".")/".config"/"retrolinux"/"theme");menu.gpu=gpu;menu.gpuFrame=gpuFrame;if(!menu.big.p||!menu.medium.p||!menu.small.p){std::cerr<<TTF_GetError()<<"\n";return 1;}phase("fontes e controles prontos");if(!smoke&&!benchmark)menu.beginBoot(handoff);
+ {Menu menu(w,r,canvas,root,windowed,fs::path(h?h:".")/".config"/"retrolinux"/"theme");menu.gpu=gpu;menu.gpuFrame=gpuFrame;if(!menu.big.p||!menu.medium.p||!menu.small.p){std::cerr<<TTF_GetError()<<"\n";return 1;}phase("fontes e controles prontos");if(!smoke&&!benchmark){menu.prepareFirstRun();menu.beginBoot(handoff);}
  // Prepare the first image while the loading overlay is still visible.
  menu.draw();
  if(handoff){
@@ -575,7 +584,90 @@ int main(int argc,char** argv){
   menu.releaseBoot();
   SDL_RaiseWindow(w);SDL_SetWindowInputFocus(w);menu.forcePresent=true;menu.dirty=true;menu.draw();
  }
- if(smoke){
+ if(wizardPreview){
+  // The preview script supplies an isolated HOME. Refuse to use a real profile.
+  if(!getenv("RETROLINUX_WIZARD_PREVIEW")||!fs::is_regular_file(menu.configBase()/"preview-sandbox"))return 2;
+  std::error_code ec;fs::create_directories(previews,ec);if(ec)return 1;
+  auto snapshot=[&](const string& name){
+   menu.endMotion();menu.microStart=0;menu.dirty=true;menu.draw();
+   return menu.frameOk&&SDL_SaveBMP(canvas,(previews/(name+".bmp")).c_str())==0;
+  };
+  if(!menu.writeLocal(menu.configBase()/"first-run-pending","1\n"))return 1;
+  menu.screen=0;menu.nativeOrigin=0;menu.uiMode="full";
+  if(!menu.prepareFirstRun(true)||!menu.wizardIntroPending)return 1;
+  auto waitNative=[&](){if(!menu.nativeTask.valid())return false;menu.nativeTask.wait();menu.pollNative();return true;};
+  auto choose=[&](const string& key){auto it=std::find_if(menu.nativeRows.begin(),menu.nativeRows.end(),[&](const auto& row){return row.key==key;});if(it==menu.nativeRows.end())return false;menu.dashIndex=int(it-menu.nativeRows.begin());menu.activateNative();return true;};
+  if(!waitNative())return 1;
+  // Capture the real renderer at deterministic elapsed times; optionally record
+  // every frame of the walkthrough without introducing video into the distro.
+  const bool record=getenv("RETROLINUX_WIZARD_FRAMES")!=nullptr;
+  auto frames=previews/"frames";if(record)fs::create_directories(frames,ec);
+  int frame=0;
+  auto frameShot=[&](){
+   if(!record)return true;
+   auto* scaled=SDL_CreateRGBSurfaceWithFormat(0,960,540,32,SDL_PIXELFORMAT_ARGB8888);if(!scaled)return false;
+   char n[40];std::snprintf(n,sizeof(n),"frame-%05d.bmp",frame++);
+   bool ok=SDL_BlitScaled(canvas,nullptr,scaled,nullptr)==0&&SDL_SaveBMP(scaled,(frames/n).c_str())==0;SDL_FreeSurface(scaled);return ok;
+  };
+  auto renderAt=[&](){menu.dirty=true;menu.draw();return menu.frameOk;};
+  auto hold=[&](int n){
+   if(!record)return true;
+   if(!frameShot())return false;
+   char from[40];std::snprintf(from,sizeof(from),"frame-%05d.bmp",frame-1);
+   for(int i=1;i<n;i++){char name[40];std::snprintf(name,sizeof(name),"frame-%05d.bmp",frame++);fs::create_hard_link(frames/from,frames/name,ec);if(ec)return false;}
+   return true;
+  };
+  menu.tickMotion();if(!menu.wizardIntroStart||menu.wizardIntroPending||menu.wizardStep!=1)return 1;
+  const int introLength=menu.wizardIntroLength();
+  for(int i=0;i<(record?((introLength*24+999)/1000):5);i++){
+   int elapsed=record?i*1000/24:introLength*i/5;
+   menu.wizardIntroStart=menu.millis()-elapsed;
+   if(!renderAt()||!frameShot())return 1;
+  }
+  // Both the time limit and a skip persist the greeting status.
+  menu.wizardIntroStart=menu.millis()-introLength;menu.tickMotion();
+  if(menu.wizardIntroActive()||menu.readLine(menu.configBase()/"first-run-intro-seen")!="1")return 1;
+  menu.wizardIntroStart=menu.millis();
+  // Simulated A/Enter must dismiss only the animation; it cannot advance stage 1.
+  SDL_Event dismiss{};dismiss.type=SDL_KEYDOWN;dismiss.key.keysym.sym=SDLK_RETURN;menu.event(dismiss);
+  if(menu.wizardIntroActive()||menu.wizardStep!=1||menu.nativeTask.valid()||menu.readLine(menu.configBase()/"first-run-intro-seen")!="1")return 1;
+  // Simulate an interruption before stage 2. The assistant resumes, but the
+  // greeting already seen is not replayed.
+  menu.screen=0;menu.firstRunChecked=false;
+  if(!menu.prepareFirstRun(true)||menu.wizardIntroPending||!waitNative()||menu.wizardStep!=1)return 1;
+  for(int step=1;step<=14;step++){
+   if(menu.wizardStep!=step||menu.nativeRows.empty()||menu.screen!=7)return 1;
+   if(step==6){menu.dashBack();if(!waitNative()||menu.wizardStep!=5||!choose("wizard-next")||!waitNative()||menu.wizardStep!=6)return 1;}
+   if(!snapshot("etapa-"+(step<10?string("0"):string(""))+std::to_string(step))||!hold(24))return 1;
+   if(step==7){
+    menu.usingPad=true;if(!choose("wizard-name")||!menu.nativeEditing||!menu.keyboardLatched||!snapshot("07-teclado-virtual"))return 1;
+    menu.keyboardCancel();menu.usingPad=false;if(!choose("wizard-name"))return 1;
+    // Exercise the same text entry and accept callbacks used by real input.
+    while(!menu.nativeText.empty()){SDL_Event e{};e.type=SDL_KEYDOWN;e.key.keysym.sym=SDLK_BACKSPACE;if(!menu.nativeInput(e))return 1;}
+    SDL_Event text{};text.type=SDL_TEXTINPUT;std::snprintf(text.text.text,sizeof(text.text.text),"Kawan");if(!menu.nativeInput(text))return 1;
+    SDL_Event ok{};ok.type=SDL_KEYDOWN;ok.key.keysym.sym=SDLK_RETURN;if(!menu.nativeInput(ok)||!waitNative()||menu.profileName()!="Kawan")return 1;
+    if(!snapshot("07-perfil-criado")||!hold(15))return 1;
+   }
+   if(step==8){if(!choose("wizard-emblem")||menu.screen!=8||!snapshot("08-galeria-emblemas")||!hold(24))return 1;menu.avatarMove(1,0);menu.saveAvatar();if(menu.screen!=7||!waitNative())return 1;menu.toastUntil=0;menu.toast.clear();}
+   if(step==9){if(!choose("retrolinux-achievements")||menu.nativePage!="retrolinux-achievements"||!waitNative()||!snapshot("09-entrar-na-conta")||!hold(24))return 1;menu.backNative();if(!waitNative()||menu.nativePage!="first-run")return 1;}
+   // Present the current page after any nested screen, before changing stage.
+   if(!renderAt()||!choose("wizard-next")||!waitNative())return 1;
+   {
+    if(!menu.wizardStageMotion||menu.motionDuration<=0)return 1;
+    int duration=menu.motionDuration;
+    for(int elapsed=0;elapsed<duration;elapsed+=record?42:duration/2){
+     menu.motionStart=menu.millis()-elapsed;
+     if(!renderAt()||!frameShot())return 1;
+    }
+    menu.motionStart=menu.millis()-duration;menu.tickMotion();
+    if(menu.wizardStageMotion||menu.motionDuration)return 1;
+   }
+  }
+  if(menu.screen!=0||fs::exists(menu.configBase()/"first-run-pending"))return 1;
+  if(!snapshot("15-painel")||!hold(36))return 1;
+  menu.firstRunChecked=false;if(menu.prepareFirstRun(true))return 1;
+  std::cout<<"Assistente: animação inicial, transições, 14 etapas SDL e conclusão verificadas.\n";
+ }else if(smoke){
   // Pixel-level regression: a captured UI layer leaves the original background
   // transparent. Test over a distinct sentinel to catch opaque slide captures.
   hzBackground(r);fill(r,{100,145,100,80},rlGreen);

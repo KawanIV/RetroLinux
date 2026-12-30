@@ -36,6 +36,8 @@ jobs:
         run: |
           make -j2
           make stress
+          python3 -B tests/test-first-run.py
+          bash tests/preview-wizard.sh ./retrolinux-menu dist/wizard-preview
       - name: ASan and UBSan
         run: make sanitizers
       - name: Quality results

@@ -1,0 +1,18 @@
+# GitHub Actions
+
+## Compilação e validação são operações diferentes
+
+A geração pesada da ISO deve ser disparada **manualmente**: Actions → RetroLinux build → Run workflow, selecione main. O workflow de qualidade pode continuar acionado por alterações em código/testes, sem gerar ISO. Commits de documentação não precisam reconstruir uma imagem. Depois que o build terminar, abra a execução e faça download do artefato `retrolinux-<SHA>`.
+
+O teste de smoke QEMU inicializa a ISO em VM isolada, envia Enter ao menu Live e procura o dashboard por OCR. Se a ISO foi compilada mas o teste falhou, os artefatos devem permanecer acessíveis para diagnóstico manual; não promova o resultado como atualização oficial. Preserve os hotfixes de checkout compatível com o repositório e de metadados de emuladores aplicados na R13. O modelo de workflow da distribuição completa R13.1 usa checkout v6.0.3 e consulta os metadados de releases pelo runner antes do Docker; copia somente o JSON público dos ativos, nunca o token. O aplicador de atualização conserva a implementação já funcional do repositório existente.
+
+## Publicar um canal
+1. Gere build em main e confirme o status bem-sucedido e os testes em hardware.
+2. Mantenha a chave privada de assinatura apenas no secret `RETROLINUX_SIGNING_KEY` do GitHub Actions, com backup seguro fora do repositório.
+3. No workflow **Publish approved packages**, informe run ID da compilação e canal development, beta ou stable.
+4. O workflow valida execução aprovada, assina o manifesto e publica os pacotes e assinatura na release do canal. Não confunda a ISO de teste com a publicação de pacotes.
+5. Teste atualização em máquina instalada antes de promover stable.
+
+Não inclua tokens, chaves privadas, ROMs ou BIOS comerciais no Git. Verifique as obrigações de código-fonte correspondente antes de distribuir binários/ISO publicamente.
+
+Para migrar o código de uma cópia Git R13 já funcional, use o aplicador que acompanha o ZIP R13.1, revendo o diff antes do commit. Não substitua toda a pasta nem as chaves de atualização. A configuração e a chave pública confiável existentes em `config/includes.chroot/etc/retrolinux/` precisam permanecer.

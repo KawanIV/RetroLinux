@@ -65,20 +65,24 @@ void drawToast(){if(toast.empty()||!toastUntil)return;double t=uiMode=="max"?1.0
 string uiMode="auto";bool uiBoot=true,uiSlides=true,uiSounds=true,uiNotify=true;int uiSeconds=5,uiVolume=70;bool uiMusic=true;int musicVolume=30;pid_t musicPid=-1;int musicPlayingVolume=-1;uint64_t musicRetry=0;
 void stopMusic(){if(musicPid>0){kill(musicPid,SIGTERM);for(int i=0;i<8;i++){if(waitpid(musicPid,nullptr,WNOHANG)!=0){musicPid=-1;break;}std::this_thread::sleep_for(std::chrono::milliseconds(5));}if(musicPid>0){kill(musicPid,SIGKILL);waitpid(musicPid,nullptr,0);musicPid=-1;}}musicPlayingVolume=-1;}
 void tickMusic(){if(windowed||pendingPower||child>0||!uiMusic||musicVolume==0||!modern()){stopMusic();return;}if(musicPid>0&&waitpid(musicPid,nullptr,WNOHANG)==musicPid)musicPid=-1;if(musicPid>0&&musicPlayingVolume==musicVolume)return;if(musicPid>0)stopMusic();if(millis()<musicRetry)return;musicRetry=millis()+5000;string gain=std::to_string(musicVolume*32768/100);string path="/usr/local/share/retrolinux/menu-music.mp3";if(!fs::is_regular_file(path))return;char* a[]={const_cast<char*>("mpg123"),const_cast<char*>("-q"),const_cast<char*>("--loop"),const_cast<char*>("-1"),const_cast<char*>("-o"),const_cast<char*>("pulse"),const_cast<char*>("-f"),gain.data(),path.data(),nullptr};pid_t p;if(posix_spawnp(&p,a[0],nullptr,nullptr,a,environ)==0){musicPid=p;musicPlayingVolume=musicVolume;}}
-SDL_Texture* oldFrame=nullptr,*nextFrame=nullptr;uint64_t motionStart=0;int motionDirection=1,motionDuration=0;bool bootMotion=false,bootHolding=false,tileMotion=false;SDL_Rect motionTile{};
+SDL_Texture* oldFrame=nullptr,*nextFrame=nullptr;uint64_t motionStart=0;int motionDirection=1,motionDuration=0;bool bootMotion=false,bootHolding=false,tileMotion=false,wizardStageMotion=false;SDL_Rect motionTile{};
 std::vector<string> pendingLaunch;
 std::vector<SDL_Rect> oldRegions,nextRegions;
 uint64_t returnStart=0;
+bool wizardIntroPending=false;
+uint64_t wizardIntroStart=0;
+int wizardIntroLength()const{return uiMode=="light"?4000:5200;}
+bool wizardIntroActive()const{return wizardIntroPending||wizardIntroStart!=0;}
 uint64_t focusStart=0;int focusScreen=-1,focusIndex=-1;
 fs::path fadeImage;uint64_t fadeStart=0;
 SDL_Rect focusFrom{},focusTo{};
 string motionLabel;int frameCostMs=0;double lastComposeMs=0,lastTransferMs=0;bool launchWaiting=false;uint64_t launchAt=0;
-int motionInterval()const{if(pendingPower)return uiMode=="light"?33:16;if(screen==7&&nativeTask.valid()&&!motionDuration)return 120;if(!returnStart&&!motionDuration&&!fadeStart&&!focusStart&&(wifiPending||wifiUntil||(resolutionPending&&screen==7)))return 120;return std::max(1,(uiMode=="light"?33:16)-frameCostMs);}
-bool motionActive()const{return microStart||(screen==7&&nativeTask.valid())||(pendingPower&&powerLaunchPending)||returnStart||wifiPending||wifiUntil||(resolutionPending&&screen==7)||motionDuration>0||fadeStart>0||focusStart>0||(toastUntil&&uiMode!="max"&&(millis()-toastStart<220||(toastUntil>millis()&&toastUntil-millis()<220)))||(appAppearStart&&screen==6&&uiMode!="max"&&millis()-appAppearStart<360);}
+int motionInterval()const{if(pendingPower||wizardIntroActive())return std::max(1,(uiMode=="light"?33:16)-frameCostMs);if(screen==7&&nativeTask.valid()&&!motionDuration)return 120;if(!returnStart&&!motionDuration&&!fadeStart&&!focusStart&&(wifiPending||wifiUntil||(resolutionPending&&screen==7)))return 120;return std::max(1,(uiMode=="light"?33:16)-frameCostMs);}
+bool motionActive()const{return wizardIntroActive()||microStart||(screen==7&&nativeTask.valid())||(pendingPower&&powerLaunchPending)||returnStart||wifiPending||wifiUntil||(resolutionPending&&screen==7)||motionDuration>0||fadeStart>0||focusStart>0||(toastUntil&&uiMode!="max"&&(millis()-toastStart<220||(toastUntil>millis()&&toastUntil-millis()<220)))||(appAppearStart&&screen==6&&uiMode!="max"&&millis()-appAppearStart<360);}
 uint64_t millis()const{return uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());}
 static double ease(double t){t=std::clamp(t,0.0,1.0);return t*t*(3-2*t);}
 static SDL_Rect interpolate(SDL_Rect a,SDL_Rect b,double t){auto m=[&](int x,int y){return int(std::lround(x+(y-x)*t));};return {m(a.x,b.x),m(a.y,b.y),m(a.w,b.w),m(a.h,b.h)};}
-void endMotion(){if(oldFrame)SDL_DestroyTexture(oldFrame);oldFrame=nullptr;if(nextFrame)SDL_DestroyTexture(nextFrame);nextFrame=nullptr;motionDuration=0;bootMotion=false;bootHolding=false;tileMotion=false;oldRegions.clear();nextRegions.clear();fadeStart=0;fadeImage.clear();}
+void endMotion(){if(oldFrame)SDL_DestroyTexture(oldFrame);oldFrame=nullptr;if(nextFrame)SDL_DestroyTexture(nextFrame);nextFrame=nullptr;motionDuration=0;bootMotion=false;bootHolding=false;tileMotion=false;wizardStageMotion=false;oldRegions.clear();nextRegions.clear();fadeStart=0;fadeImage.clear();}
 // Separate UI pixels from the fixed gradient. Capture only the content area,
  // alpha=0 wherever the source equals the background, instead of scrolling a screenshot.
  static constexpr SDL_Rect motionArea{64,80,1152,573};
@@ -110,6 +114,54 @@ void endMotion(){if(oldFrame)SDL_DestroyTexture(oldFrame);oldFrame=nullptr;if(ne
   return groups.empty()?std::vector<SDL_Rect>{motionArea}:groups;
  }
  void beginMotion(int dir){bool interrupted=motionDuration>0;endMotion();if(uiMode=="max"||windowed)return;oldRegions=interrupted?std::vector<SDL_Rect>{motionArea}:motionRegions();oldFrame=captureMotionLayer();if(!oldFrame)return;SDL_SetTextureBlendMode(oldFrame,SDL_BLENDMODE_BLEND);motionStart=millis();motionDirection=dir;motionDuration=uiMode=="full"?420:320;dirty=true;}
+// Onboarding uses its own gentle depth/opacity transition, not the dashboard slide.
+void beginWizardStage(int dir){
+ endMotion();
+ if(uiMode=="max"||(windowed&&!getenv("RETROLINUX_WIZARD_PREVIEW")))return;
+ oldFrame=captureMotionLayer();if(!oldFrame)return;
+ oldRegions={motionArea};wizardStageMotion=true;motionDirection=dir;
+ motionStart=millis();motionDuration=uiMode=="light"?300:540;dirty=true;
+}
+// No pre-rendered movie, heavy graphics engine or extra window is involved.
+void drawWizardIntro(){
+ if(!wizardIntroActive())return;
+ const double t=wizardIntroStart?std::clamp(double(millis()-wizardIntroStart)/wizardIntroLength(),0.,1.):0.;
+ // A clean wash over the actual first page reveals the UI after the greeting.
+ if(t>=.84){
+  SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_BLEND);
+  fill(r,{0,0,1280,720},{244,246,242,Uint8(255*(1-ease((t-.84)/.16)))});
+  SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_NONE);return;
+ }
+ fill(r,{0,0,1280,720},{244,246,242,255});
+ // Original RetroLinux diagonal planes; animation is analytic, independent of FPS.
+ int drift=int(54*ease(t/.84));
+ polygon(r,{{0,0},{470+drift,0},{0,470+drift}},{231,237,226,255});
+ polygon(r,{{1280,720},{850-drift,720},{1280,290-drift}},{226,235,218,255});
+ polygon(r,{{0,720},{252+drift,720},{0,468-drift}},{233,240,229,255});
+ const char* titles[]={"Olá!","Vamos preparar seu RetroLinux.","Seu console, do seu jeito."};
+ const char* details[]={"É bom ter você aqui.","Tela, controles, internet e perfil.","Seus jogos. Suas conquistas. Suas escolhas."};
+ const double cuts[]={0.,.27,.56,.84};
+ int phase=t<cuts[1]?0:t<cuts[2]?1:2;
+ double local=(t-cuts[phase])/(cuts[phase+1]-cuts[phase]);
+ double visibility=ease(local/.25)*(1-ease((local-.76)/.24));
+ // Maintain a continuous brand and a clear, gentle greeting for each phase.
+ int n=124+int(16*ease(t/.65));brand(640-n/2,214-n/2,n);
+ int movement=int(22*(1-ease(local/.30))-12*ease((local-.72)/.28));
+ auto tint=[&](SDL_Color c){ // RGB blending, quantized so the font cache stays small.
+  double v=std::round(visibility*16)/16;
+  return SDL_Color{Uint8(244+(c.r-244)*v),Uint8(246+(c.g-246)*v),Uint8(242+(c.b-242)*v),255};
+ };
+ centerText(big.p,titles[phase],{100,329+movement,1080,64},tint(hzText));
+ centerText(medium.p,details[phase],{100,404+movement,1080,46},tint(hzMuted));
+ fill(r,{484,520,312,4},{216,226,208,255});
+ fill(r,{484,520,int(312*ease(t/.84)),4},rlGreen);
+ centerText(small.p,"A / Enter ou clique para continuar",{180,646,920,34},hzMuted);
+}
+void skipWizardIntro(){
+ if(wizardIntroActive()&&screen==7&&nativePage=="first-run")
+  writeLocal(configBase()/"first-run-intro-seen","1\n");
+ wizardIntroPending=false;wizardIntroStart=0;dirty=true;
+}
 SDL_Rect focusedTile()const{
  if(screen==6)return appTile(dashIndex);
  if(screen==7)return nativeRow(std::clamp(dashIndex-nativeOffset,0,7));
@@ -142,6 +194,12 @@ void drawReturn(){
 }
 void tickMotion(){
  if(pendingPower){if(powerLaunchPending)dirty=true;return;}
+ if(wizardIntroPending&&!bootMotion&&!nativeTask.valid()){
+  wizardIntroPending=false;
+  if(uiMode!="max"&&uiBoot&&wizardStep==1)wizardIntroStart=millis();
+  dirty=true;
+ }
+ if(wizardIntroStart){if(millis()-wizardIntroStart>=uint64_t(wizardIntroLength()))skipWizardIntro();dirty=true;}
  if(screen==7&&nativeTask.valid())dirty=true;
  if(microStart){if(millis()-microStart>=180)microStart=0;dirty=true;}
  if(returnStart){if(millis()-returnStart>=360)returnStart=0;dirty=true;}
@@ -183,7 +241,12 @@ void drawMotion(){
   SDL_SetTextureAlphaMod(tex,Uint8(255*std::clamp(opacity,0.0,1.0)));
   SDL_RenderCopy(r,tex,nullptr,&dest);SDL_SetTextureAlphaMod(tex,255);
  };
- if(tileMotion){
+ if(wizardStageMotion){
+  // Outgoing page drifts just a few pixels; the next enters from below/above.
+  double a=ease(t/.46),b=ease((t-.30)/.70);
+  SDL_Rect from=area,to=area;from.y-=motionDirection*int(22*a);to.y+=motionDirection*int(42*(1-b));
+  layer(oldFrame,from,1-a);layer(nextFrame,to,b);
+ }else if(tileMotion){
   bool waiting=(screen==7&&nativeTask.valid())||!pendingLaunch.empty()||launchWaiting;
   SDL_Rect center{350,208,580,304};
   if(t<.55||waiting){
@@ -490,7 +553,7 @@ void tickNotebook(){
 }
 uint64_t importCheck=0;string importRevision,importToastId,importPromptId;
 void tickImport(){
- if(windowed||pendingPower||!modern()||getenv("RETROLINUX_FORCE_CLASSIC")||millis()<importCheck)return;
+ if(windowed||pendingPower||!modern()||wizardIntroActive()||(screen==7&&nativePage=="first-run")||getenv("RETROLINUX_FORCE_CLASSIC")||millis()<importCheck)return;
  importCheck=millis()+2000;
  auto revision=readLine(configBase()/"import-revision");
  if(!revision.empty()&&revision!=importRevision){importRevision=revision;libraryStale=true;if(screen==3&&!power)scanLibrary();}
@@ -510,8 +573,25 @@ void updateClock(bool force=false){
  char b[8]{};if(!std::strftime(b,sizeof(b),"%H:%M",&local))return;
  if(clockLabel!=b){clockLabel=b;dirty=true;appsDirty=true;}
 }
+bool firstRunChecked=false;
+bool prepareFirstRun(bool preview=false){
+ if(firstRunChecked)return false;
+ firstRunChecked=true;
+ if((windowed&&!preview)||!modern()||screen!=0)return false;
+ std::error_code ec;
+ std::istringstream cmdline(readLine("/proc/cmdline"));string token;bool live=false;
+ while(cmdline>>token)if(token=="boot=live")live=true;
+ auto marker=configBase()/"first-run-pending";
+ if(live||fs::exists("/run/live/medium",ec)||ec||!fs::is_regular_file(marker,ec)||ec)return false;
+ // Prepare behind the normal boot animation, eliminating a dashboard flash.
+ nativeOrigin=0;nativeOriginIndex=0;nativeTrail.clear();nativePage="first-run";nativeTitle="Bem-vindo ao RetroLinux";
+ screen=7;dashIndex=nativeOffset=0;nativeRows.clear();requestNative();
+ wizardIntroPending=readLine(marker)=="1"&&readLine(configBase()/"first-run-intro-seen")!="1"&&uiMode!="max"&&uiBoot;
+ dirty=true;return true;
+}
 void tickDashboard(){
  if(pendingPower)return;
+ if(!firstRunChecked)prepareFirstRun();
  updateClock();
  tickNotebook();tickImport();
  if(screen==7&&nativePage=="controller-test"&&child<=0&&!pads.empty()){static uint64_t lastTest=0;if(millis()-lastTest>=100){lastTest=millis();dirty=true;}}
@@ -627,10 +707,10 @@ void dashTab(int direction){
 }
 void dashBack(){
  if(screen==7&&nativeTask.valid()&&!nativeChoosing&&!nativeEditing){status="Aguarde a operação em andamento.";dirty=true;return;}
- if(screen>0&&!searching&&!nativeEditing&&!nativeChoosing&&!avatarChoosing)beginMotion(-1);
+ if(screen>0&&!searching&&!nativeEditing&&!nativeChoosing&&!avatarChoosing&&!(screen==7&&nativePage=="first-run"))beginMotion(-1);
  if(searching){searching=false;SDL_StopTextInput();}
- else if(screen==7){if(nativeChoosing){closeNativeChoice();}else if(nativeEditing){nativeEditing=false;SDL_StopTextInput();}else{backNative();}}
- else if(screen==8){screen=5;dashIndex=avatarProfileIndex;}
+ else if(screen==7){if(nativeChoosing){closeNativeChoice();}else if(nativeEditing){nativeEditing=false;SDL_StopTextInput();}else if(nativePage=="first-run"&&wizardStep>1){requestNative("wizard-back");}else{backNative();}}
+ else if(screen==8){if(wizardEmblem)returnWizardEmblem();else{screen=5;dashIndex=avatarProfileIndex;}}
  else if(screen==9){screen=5;dashIndex=statsOriginIndex;}
  else if(screen==5){
   screen=profileReturnScreen;dashIndex=profileReturnIndex;playerSelection=-1;
@@ -857,14 +937,18 @@ bool dashEvent(const SDL_Event& e){
  return false;
 }
 void header(){
+ if(wizardPage()){
+  brand(60,19,48);txt(r,logoFont.p,"RetroLinux",116,28,hzText);
+  centerText(nav.p,"Configuração inicial",{350,15,620,53},hzText);return;
+ }
  if(clockLabel.empty())updateClock();
  centerText(small.p,clockLabel,{928,16,76,45},hzText);
  if(notebookBattery>=0){SDL_Rect b{1006,31,48,20};outline(r,b,hzMuted);fill(r,{1055,36,4,10},hzMuted);fill(r,{1009,34,std::max(0,42*notebookBattery/100),14},notebookBattery<20?SDL_Color{194,71,48,255}:rlGreen);txt(r,small.p,std::to_string(notebookBattery)+"%",1007,53,hzMuted,53);}
 
  brand(60,19,48);txt(r,logoFont.p,"Retro",116,28,hzText);int wid=0,hei=0;TTF_SizeUTF8(logoFont.p,"Retro",&wid,&hei);
- txt(r,logoFont.p,"Linux",116+wid,28,rlGreen);int linuxWidth=0;TTF_SizeUTF8(logoFont.p,"Linux",&linuxWidth,&hei);txt(r,small.p,"R13",123+wid+linuxWidth,33,hzText);
+ txt(r,logoFont.p,"Linux",116+wid,28,rlGreen);int linuxWidth=0;TTF_SizeUTF8(logoFont.p,"Linux",&linuxWidth,&hei);txt(r,small.p,"R13.1",123+wid+linuxWidth,33,hzText);
  if(screen<=1||screen==6){const char* tabs[]={"Início","Apps","Configurações"};for(int i=0;i<3;i++)centerText(nav.p,tabs[i],{409+i*154,16,154,45},hzText);int i=screen==0?0:screen==6?1:2;fill(r,{429+i*154,65,114,6},hzLime);}
- else{const char* title[]={"","","Emuladores","Biblioteca de jogos","Conquistas","Perfis","Apps","Configurações","Escolher emblema","Estatísticas"};centerText(nav.p,screen==5&&playerSelection>=0?"Selecionar perfil • P"+std::to_string(playerSelection+1):(screen==7&&(nativePage.rfind("ra-",0)==0||nativePage.rfind("ra:",0)==0||nativePage=="retrolinux-achievements"))?"Conquistas":title[screen],{350,15,620,53},hzText);}
+ else{const char* title[]={"","","Emuladores","Biblioteca de jogos","Conquistas","Perfis","Apps","Configurações","Escolher emblema","Estatísticas"};centerText(nav.p,screen==5&&playerSelection>=0?"Selecionar perfil • P"+std::to_string(playerSelection+1):(screen==7&&nativePage=="first-run")?"Configuração inicial":(screen==7&&(nativePage.rfind("ra-",0)==0||nativePage.rfind("ra:",0)==0||nativePage=="retrolinux-achievements"))?"Conquistas":title[screen],{350,15,620,53},hzText);}
  if(!pads.empty())playerHeader();else{fill(r,{1087,10,180,52},hzPanel);avatar(activeProfile,1093,16,40);txt(r,nav.p,profileName(),1140,27,hzText,118);}
 }
 void footer(){

@@ -69,7 +69,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 def login_api(username,credential,token=False):
     fields={"r":"login2","u":username,"t" if token else "p":credential}
-    req=urllib.request.Request("https://retroachievements.org/dorequest.php",data=urllib.parse.urlencode(fields).encode(),headers={"User-Agent":"RetroLinux/0.1.13.0","Accept":"application/json"})
+    req=urllib.request.Request("https://retroachievements.org/dorequest.php",data=urllib.parse.urlencode(fields).encode(),headers={"User-Agent":"RetroLinux/0.1.13.1","Accept":"application/json"})
     with urllib.request.build_opener(NoRedirect()).open(req,timeout=12) as response:
         return json.loads(response.read(65536))
 def verify_account(password=None,api=login_api,pid=None):
@@ -213,7 +213,7 @@ def rows(page,row):
         for key,label,detail in (("retrolinux-performance","Desempenho avançado","Renderizador, GameMode e calibração."),("retrolinux-emulators","Núcleos de emulação","Alternativos de compatibilidade."),("game-bios","BIOS","Firmware local."),("retrolinux-emulators --menu","Mapeamento RetroArch","Ajustes específicos do controle."),("retrolinux-hardware","Hardware e drivers","Informações técnicas.")):
             row(key,label,"Abrir",detail,"page")
     elif page=="system-info":
-        row("","RetroLinux","R13","Sistema de jogos para PCs.")
+        row("","RetroLinux","R13.1","Sistema de jogos para PCs.")
         row("","Kernel",os.uname().release,os.uname().machine)
         row("retrolinux-hardware","Hardware e drivers","Abrir","Informações detalhadas.","page")
         row("storage","Armazenamento","Abrir","Espaço utilizado e disponível.","page")

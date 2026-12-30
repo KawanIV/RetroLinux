@@ -9,6 +9,7 @@ import retrolinux_categories as cats
 import retrolinux_diagnostic_full as full
 import retrolinux_remote_menu as remote_menu
 import retrolinux_r125 as r125
+import retrolinux_wizard as wizard
 BASE=p.base()
 HERE=Path(__file__).parent
 def network_event(event,rc,category="connected"):
@@ -82,6 +83,7 @@ def resolution():
             return name, current, modes
     raise RuntimeError("Nenhuma tela conectada")
 def options(page,k):
+    if page=="first-run":return wizard.options(k)
     if r125.handles(page):
         result=r125.options(page,k)
         if result is not None:return result
@@ -244,7 +246,7 @@ def rows(page,refresh=False):
     elif page in ("remote-diagnostic","remote-history","remote-advanced"):remote_menu.rows(page,row)
     elif page=="update":
         live=Path("/run/live/medium/live/filesystem.squashfs").exists()
-        row("","Versão instalada",p.read(Path("/usr/local/share/retrolinux/version"),"R13"),"Atualizações do sistema somente após instalação em disco.")
+        row("","Versão instalada",p.read(Path("/usr/local/share/retrolinux/version"),"R13.1"),"Atualizações do sistema somente após instalação em disco.")
         row("check-update" if not live else "","Verificar atualizações","Buscar" if not live else "Após instalar","Consulta manifesto assinado do projeto.")
         row("install-update" if not live else "","Instalar atualização","Confirmar" if not live else "Após instalar","Exige autorização administrativa, internet e espaço livre.","choice" if not live else "")
         row("update-history","Histórico de atualizações","Abrir","Registro de versões instaladas e recuperadas.","page")
@@ -257,6 +259,8 @@ def rows(page,refresh=False):
         row("safe-mode","Modo seguro","Ativado" if (p.base()/"safe-mode").exists() else "Desativado","Altera o modo seguro na próxima sessão. Exige confirmação.","choice")
         row("recover-update","Recuperar atualização","Confirmar","Recuperação de atualização interrompida; exige autorização.","choice")
         row("reset-preferences","Restaurar preferências","Confirmar","Cria backup primeiro; preserva jogos, saves, perfis e contas.","choice")
+    elif page=="first-run":
+        wizard.rows(row)
     elif page=="profile-new" or page.startswith("profile-new:"):
         row("create-name","Criar perfil","Digite o nome","Cria um perfil local e associa ao jogador selecionado.","text")
         row("visitor","Usar visitante","Confirmar","Visitante não mantém dados permanentes entre reinicializações.","choice")
@@ -432,6 +436,9 @@ def act(page,k,v):
     elif page in ("remote-diagnostic","remote-advanced") or (page=="retrolinux-diagnostics" and k=="send"):
         result=remote_menu.act(k,v)
         if result:row("", "Resultado",result,"Operação de diagnóstico remoto.")
+    elif page=="first-run":
+        try:wizard.act(k,v,lambda value:act("retrolinux-resume","resume",value))
+        except (ValueError,RuntimeError,OSError) as exc:row("","Não foi possível concluir","",str(exc),"info")
     elif page=="profile-new" or page.startswith("profile-new:"):
         i=int(page[12:]) if page.startswith("profile-new:") else 0
         if not 0<=i<4:raise ValueError("Jogador inválido.")

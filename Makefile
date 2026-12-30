@@ -24,6 +24,7 @@ test: retrolinux-menu retrolinux-libretro-meter.so
 	python3 -B tests/test-r07.py
 	python3 -B tests/test-hardware.py
 	python3 -B tests/test-profiles.py
+	python3 -B tests/test-first-run.py
 	python3 -B tests/test-profile-stats.py
 	python3 -B tests/test-avatars.py
 	python3 -B tests/test-r10_1.py
