@@ -1,0 +1,34 @@
+#!/bin/bash
+# Replacement for Debian's network-dependent bootloader-config job.
+# Calamares' own bootloader module remains responsible for the actual
+# grub-install on the user's selected disk/ESP; never guess a disk here.
+set -Eeuo pipefail
+target=$(/usr/local/libexec/retrolinux-calamares-target)
+firmware=$(/usr/local/libexec/retrolinux-grub-offline firmware)
+status=/run/retrolinux-install-status
+record() {
+    local tmp
+    tmp=$(mktemp /run/retrolinux-install-status.XXXXXX)
+    printf 'firmware=%s\nstage=bootloader\nresult=%s\n' "$firmware" "$1" > "$tmp"
+    chmod 644 "$tmp"; mv -f "$tmp" "$status"
+}
+trap 'record failed' ERR
+record running
+echo "RetroLinux: configurando GRUB $firmware com pacotes da ISO (offline)."
+# Encryption utilities are already installed in the Live root. Retain
+# Debian's restrictive initramfs permissions on encrypted installations.
+if findmnt -n -o SOURCE --mountpoint "$target" | grep -q '^/dev/mapper/luks'; then
+    mkdir -p "$target/etc/initramfs-tools/conf.d"
+    printf 'UMASK=0077\n' > "$target/etc/initramfs-tools/conf.d/initramfs-permissions"
+fi
+chroot "$target" /usr/local/libexec/retrolinux-grub-offline install "$firmware"
+# Preserve Debian's preexisting dual-boot configuration.
+sed -i 's/^#GRUB_DISABLE_OS_PROBER=false$/GRUB_DISABLE_OS_PROBER=false/' "$target/etc/default/grub"
+chroot "$target" /usr/sbin/update-grub
+test -s "$target/boot/grub/grub.cfg"
+chroot "$target" /usr/bin/grub-script-check /boot/grub/grub.cfg
+# The local bundle is only required during installation, not in normal use.
+rm -rf -- "$target/usr/share/retrolinux-installer/grub"
+record configured
+install -D -m 644 "$status" "$target/var/lib/retrolinux/install-status"
+echo "RetroLinux: pacotes e configuração GRUB $firmware concluídos."

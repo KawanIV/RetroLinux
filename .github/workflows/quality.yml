@@ -8,6 +8,8 @@ on:
       - 'config/includes.chroot/usr/local/bin/**'
       - 'config/includes.chroot/usr/local/libexec/**'
       - 'scripts/**'
+      - 'config/hooks/**'
+      - 'config/package-lists/**'
       - '.github/workflows/quality.yml'
 permissions:
   contents: read
@@ -24,6 +26,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev fonts-dejavu-core python3-cairo python3-gi gir1.2-gtk-3.0 gnupg gpgv dpkg-dev
+      - name: Offline GRUB package regression tests
+        run: python3 -B tests/test-offline-installer.py
       - name: Real libretro ABI and relay tests
         run: |
           python3 -B tests/test-r13.py

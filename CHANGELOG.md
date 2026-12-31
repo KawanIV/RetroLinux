@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## R13.2 — correção do instalador
+- Empacotamento offline dos conjuntos GRUB BIOS e UEFI amd64, versões coerentes e verificação SHA-256.
+- Apt isolado de repositórios e índices externos durante a instalação; remoção do refresh de rede obrigatório.
+- Preflight de dependências antes de particionar, validação do SquashFS final, diagnóstico local do bootloader e remoção da cópia dos arquivos .deb após configuração.
+- Mantém o módulo de bootloader do Calamares e o disco/ESP escolhido pelo usuário; ID EFI compatível com Debian.
+- Testes de resolução APT offline com pacotes sintéticos; smoke BIOS/UEFI no CI manual. Instalação completa ainda necessita validação em VM/hardware.
+
 ## R13.1 — em desenvolvimento
 - README, licença GPLv3 ou posterior e documentação estruturada.
 - Assistente de primeiro acesso instalado com 14 etapas, estado persistente até conclusão, retomada após reboot incompleto, nome e emblema locais, conquistas e configuração opcional.

@@ -1,0 +1,111 @@
+#!/bin/bash
+# Build: fetch authenticated Debian packages for both firmware modes.
+# Live/target: resolve and install ONLY the bundled local .deb files.
+set -Eeuo pipefail
+export LC_ALL=C
+bundle=/usr/share/retrolinux-installer/grub
+mode=${2:-}
+root=${3:-/}
+
+firmware() {
+    if [[ -d /sys/firmware/efi ]]; then
+        if [[ -r /sys/firmware/efi/fw_platform_size && $(cat /sys/firmware/efi/fw_platform_size) != 64 ]]; then
+            echo "RetroLinux: UEFI de 32 bits não é suportado por esta ISO amd64." >&2
+            return 1
+        fi
+        echo uefi
+    else
+        echo bios
+    fi
+}
+package() {
+    case "$1" in
+        bios) echo grub-pc ;;
+        uefi) echo grub-efi-amd64 ;;
+        *) echo "Modo GRUB inválido: $1" >&2; return 1 ;;
+    esac
+}
+
+prepare() {
+    [[ $(id -u) == 0 ]] || exit 1
+    # All GRUB binaries, common files and the selected flavor must agree on
+    # the Debian version already installed by live-build.
+    local version
+    version=$(dpkg-query -W -f='${Version}' grub-common)
+    [[ -n "$version" ]]
+    # Some live-build variants discard indexes early. Recreate them only
+    # during image construction if the exact archived version is unavailable.
+    if ! apt-cache show "grub-pc=$version" >/dev/null 2>&1; then
+        apt-get update
+    fi
+    for variant in bios uefi; do
+        local dir="$bundle/$variant" pkg bin
+        pkg=$(package "$variant")
+        case "$variant" in bios) bin=grub-pc-bin ;; uefi) bin=grub-efi-amd64-bin ;; esac
+        mkdir -p "$dir"
+        [[ -z "$(find "$dir" -mindepth 1 -print -quit)" ]] || { echo "$dir já contém arquivos"; return 1; }
+        mkdir -p "$dir/partial"
+        # Do not install either mutually exclusive GRUB flavor in the Live
+        # image. APT performs normal authenticated downloads at BUILD time.
+        apt-get -y --download-only --reinstall --no-install-recommends --no-remove \
+            -o "Dir::Cache::archives=$dir/" -o APT::Keep-Downloaded-Packages=true \
+            install "$pkg=$version" "$bin=$version" "grub-common=$version" "grub2-common=$version"
+        rm -rf "$dir/partial" "$dir/lock"
+        chmod 644 "$dir/"*.deb
+        (cd "$dir"; sha256sum ./*.deb > SHA256SUMS)
+        chmod 644 "$dir/SHA256SUMS"
+    done
+}
+
+offline() (
+    local action="$1" variant="$2" tree="$3" pkg dir temp deb name found=0
+    pkg=$(package "$variant")
+    dir="${tree%/}$bundle/$variant"
+    [[ -s "${tree%/}/var/lib/dpkg/status" && -s "$dir/SHA256SUMS" ]] || {
+        echo "GRUB $variant: pacote offline ou banco dpkg ausente." >&2; return 1;
+    }
+    shopt -s nullglob
+    local debs=("$dir/"*.deb)
+    (( ${#debs[@]} > 0 )) || return 1
+    # Check both content and completeness, including additional dependency
+    # archives; do not accept any unlisted .deb.
+    (cd "$dir"; sha256sum --strict -c SHA256SUMS; sha256sum ./*.deb | cmp - SHA256SUMS)
+    for deb in "${debs[@]}"; do
+        name=$(dpkg-deb -f "$deb" Package)
+        [[ "$name" != "$pkg" ]] || found=1
+    done
+    (( found == 1 )) || { echo "GRUB $variant: $pkg ausente." >&2; return 1; }
+
+    temp=$(mktemp -d)
+    trap 'rm -rf "$temp"' EXIT
+    # Empty, private sources AND indexes. No stale remote package candidates
+    # and no network fetch, even when the machine happens to be online.
+    chmod 755 "$temp"
+    mkdir -p "$temp/sources.d" "$temp/lists/partial" "$temp/archives/partial"
+    touch "$temp/sources.list"
+    local args=(
+        -o "Dir::Etc::sourcelist=$temp/sources.list"
+        -o "Dir::Etc::sourceparts=$temp/sources.d"
+        -o "Dir::State::lists=$temp/lists"
+        -o "Dir::State::status=${tree%/}/var/lib/dpkg/status"
+        -o "Dir::Cache::archives=$temp/archives"
+        -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache=
+        -o Acquire::Retries=0
+        --no-download --no-install-recommends --no-remove
+    )
+    if [[ "$action" == check ]]; then
+        apt-get -s "${args[@]}" install "${debs[@]}"
+    else
+        [[ "$tree" == / && $(id -u) == 0 ]] || return 1
+        DEBIAN_FRONTEND=noninteractive apt-get -y "${args[@]}" install "${debs[@]}"
+        dpkg-query -W -f='${db:Status-Status}' "$pkg" | grep -qx installed
+    fi
+)
+
+case "${1:-}" in
+    firmware) [[ $# == 1 ]]; firmware ;;
+    prepare) [[ $# == 1 ]]; prepare; offline check bios /; offline check uefi / ;;
+    check) [[ $# == 2 || $# == 3 ]]; offline check "$mode" "$root" ;;
+    install) [[ $# == 2 ]]; offline install "$mode" / ;;
+    *) echo "Uso: $0 firmware|prepare|check bios/uefi [raiz]|install bios/uefi" >&2; exit 2 ;;
+esac

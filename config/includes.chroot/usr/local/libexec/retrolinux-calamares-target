@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+# This helper only identifies the target root mounted by Calamares.
+mapfile -t targets < <(findmnt -rn -t proc -o TARGET | awk '/\/calamares[^/]*\/proc$/ {sub(/\/proc$/, ""); print}')
+[[ ${#targets[@]} == 1 ]] || { echo "Destino do Calamares não identificado." >&2; exit 1; }
+target=${targets[0]}
+[[ "$target" != / && ! -L "$target" && -f "$target/etc/debian_version" && -s "$target/var/lib/dpkg/status" ]] && mountpoint -q "$target" || {
+    echo "Destino do Calamares inválido." >&2; exit 1;
+}
+printf '%s\n' "$target"

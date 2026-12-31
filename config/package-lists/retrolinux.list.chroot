@@ -92,10 +92,16 @@ wamerican
 libpwquality-common
 pkexec
 sudo
+# Both sets of GRUB modules coexist; the actual flavor is installed offline.
+grub-common
 grub2-common
 grub-pc-bin
 grub-efi-amd64-bin
 efibootmgr
+# Encryption support must not require a network package install.
+cryptsetup-initramfs
+cryptsetup
+keyutils
 dosfstools
 parted
 # Archive manager and the desktop return bar.

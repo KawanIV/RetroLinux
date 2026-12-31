@@ -20,6 +20,7 @@ test: retrolinux-menu retrolinux-libretro-meter.so
 	bash tests/test-session-start.sh
 	bash tests/test-theme.sh
 	bash tests/test-live-image.sh
+	python3 -B tests/test-offline-installer.py
 	bash tests/test-squashfs.sh
 	python3 -B tests/test-r07.py
 	python3 -B tests/test-hardware.py

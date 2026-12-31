@@ -1,13 +1,10 @@
 #!/bin/sh
 set -eu
-# Calamares mounts the target proc filesystem while executing these jobs.
-target=$(findmnt -rn -t proc -o TARGET | awk '/calamares.*\/proc$/ {sub(/\/proc$/, ""); print}')
-[ -n "$target" ] && [ "$(printf '%s\n' "$target" | wc -l)" = 1 ] && [ -f "$target/etc/debian_version" ] || {
-  echo "Não foi possível identificar o destino do Calamares."; exit 1;
-}
+target=$(/usr/local/libexec/retrolinux-calamares-target)
 # Live-only configuration must not override the installed user's autologin.
 rm -f "$target/etc/lightdm/lightdm.conf.d/99-retrolinux-live.conf"
-chroot "$target" apt-get update
+# Never refresh remote repositories inside Calamares. sources-final leaves
+# Debian's normal APT configuration ready for use AFTER installation.
 # Inventory from the real machine, not the ISO build container.
 mkdir -p "$target/var/lib/retrolinux"
 if /usr/local/libexec/retrolinux-calibrate > "$target/var/lib/retrolinux/hardware.json.tmp"; then

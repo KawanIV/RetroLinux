@@ -27,12 +27,30 @@ test -f /etc/calamares/modules/users.conf
 test -f /etc/calamares/modules/displaymanager.conf
 # Use an interactive confirmation at the point of no return.
 sed -i 's/^prompt-install: false$/prompt-install: true/' "$settings"
-# Use the network repositories instead of expecting packages in the Live ISO.
+# Use the embedded packages, retaining network sources only for later updates.
 sed -i '/^  - sources-media$/d; /^  - sources-media-unmount$/d; /^  - sources-final$/d; /^  - bootloader-config$/i\  - sources-final\n  - retrolinux-apt-refresh' "$settings"
+# Only replace Debian's package/config job; leave Calamares' actual bootloader job.
+grep -q '^  - bootloader-config$' "$settings"
+sed -i 's/^  - bootloader-config$/  - retrolinux-bootloader-config/' "$settings"
 grep -q '^  - retrolinux-apt-refresh$' "$settings"
+grep -q '^  - bootloader$' "$settings"
+grep -q '^  - retrolinux-bootloader-config$' "$settings"
+# Debian's packaged EFI loader expects this specific EFI directory.
+bootconf=/etc/calamares/modules/bootloader.conf
+test -f "$bootconf"
+sed -i '/^efiBootloaderId:/d' "$bootconf"
+printf '\nefiBootloaderId: debian\n' >> "$bootconf"
+# Do not ask the packages module to update the system during installation.
+# Keep the distribution's removal operations (live-only packages).
+packages=/etc/calamares/modules/packages.conf
+if [ -f "$packages" ]; then
+    sed -i '/^update_db:/d; /^update_system:/d' "$packages"
+    printf '\nupdate_db: false\nupdate_system: false\n' >> "$packages"
+fi
 grep -q '^prompt-install: true$' "$settings"
 # A real account with a password is created by Calamares; autologin is preselected.
 sed -i '/^doAutologin:/d; /^displayAutologin:/d' /etc/calamares/modules/users.conf
 printf '\ndisplayAutologin: true\ndoAutologin: true\n' >> /etc/calamares/modules/users.conf
-# Make failures from Debian's bootloader package helper visible to Calamares.
-sed -i '1a set -e' /usr/share/calamares/helpers/calamares-bootloader-config
+# Fetch authenticated packages while the builder has its Debian indexes.
+# The offline checks fail the ISO build if either dependency set is incomplete.
+/usr/local/libexec/retrolinux-grub-offline prepare

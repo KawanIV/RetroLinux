@@ -6,4 +6,6 @@ O coletor R13 observa callbacks Libretro (sem ler pixels). FPS médio ativo não
 
 O envio remoto é opcional e requer consentimento. O relay filtra informações para evitar divulgar ROMs, saves, senhas, tokens e URLs privadas. O destino do projeto é relatorios.retrolinux@gmail.com via serviço configurado. A autorização pode ser revogada. Consulte e exporte os relatórios localmente mesmo quando offline. Não publique logs brutos sem revisar informações pessoais. O integrador deve republicar a versão atual de `integrations/google-apps-script/RetroLinux_R12_Relatorios.gs` na implantação existente.
 
-Na R13.1, o diagnóstico local identifica a revisão e o transporte remoto mantém a família R13 para compatibilidade. O receptor Apps Script incluído também aceita o campo de pacote `0.1.13.1` e seu sufixo de execução. O endpoint antigo pode omitir esse campo novo, sem impedir os dados de diagnóstico já compatíveis.
+Na R13.2, o diagnóstico local identifica a revisão e o transporte remoto mantém a família R13 para compatibilidade. O receptor Apps Script incluído também aceita o campo de pacote `0.1.13.2` e seu sufixo de execução. O endpoint antigo pode omitir esse campo novo, sem impedir os dados de diagnóstico já compatíveis.
+
+A seção local “installer” informa o firmware atual, os pacotes GRUB instalados e a última etapa registrada pelo instalador (pré-verificação ou configuração do bootloader). Não envia logs brutos do Calamares. No Live sem persistência, exporte o diagnóstico antes de reiniciar.

@@ -1,0 +1,6 @@
+---
+type: "job"
+name: "retrolinux-bootloader-config"
+interface: "process"
+command: "/usr/local/libexec/retrolinux-bootloader-config"
+timeout: 1200

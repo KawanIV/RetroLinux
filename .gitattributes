@@ -5,3 +5,4 @@ Dockerfile text eol=lf
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
 config/includes.chroot/usr/local/bin/* text eol=lf
+config/includes.chroot/usr/local/libexec/* text eol=lf

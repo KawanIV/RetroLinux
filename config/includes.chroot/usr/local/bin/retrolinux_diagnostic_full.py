@@ -96,6 +96,26 @@ def versions():
         v=run("dpkg-query","-W","-f=${Version}",pkg,timeout=2)
         if v and re.fullmatch(r"[0-9A-Za-z.+:~-]{1,100}",v):out[pkg]=v
     return out
+def installer_status():
+    # Only the fixed firmware/stage/result values, never raw Calamares logs
+    # (which can contain paths, account names or other private data).
+    out={"firmware":"uefi" if Path("/sys/firmware/efi").is_dir() else "bios"}
+    for path in ("/run/retrolinux-install-status", "/var/lib/retrolinux/install-status"):
+        data={}
+        for line in lines(path):
+            key,sep,value=line.partition("=")
+            if sep and value in {"firmware":{"bios","uefi"},"stage":{"preflight","bootloader"},"result":{"ready","failed","running","configured"}}.get(key,set()):
+                data[key]=value
+        if set(data)=={"firmware","stage","result"}:
+            out["last_attempt"]=data
+            break
+    out["grub_packages"]={}
+    for pkg in ("grub-pc","grub-pc-bin","grub-efi-amd64","grub-efi-amd64-bin","grub-common","grub2-common"):
+        v=run("dpkg-query","-W","-f=${db:Status-Status} ${Version}",pkg,timeout=2)
+        if v and re.fullmatch(r"installed [0-9A-Za-z.+:~-]{1,100}",v):
+            out["grub_packages"][pkg]=v.split(" ",1)[1]
+    return out
+
 def core_revisions():
     root=Path("/usr/lib/retrolinux/cores")
     out={}
@@ -155,6 +175,7 @@ def collect(benchmark=True):
     probe("power",lambda:[{"type":read(d/"type"),"capacity_pct":number(d/"capacity"),"power_uw":number(d/"power_now"),"status":read(d/"status")} for d in Path("/sys/class/power_supply").glob("*")][:8])
     probe("stability",log_counts)
     probe("components",versions)
+    probe("installer",installer_status)
     probe("emulators",lambda:{"core_revisions":core_revisions(),"cores":[f.stem for f in Path("/usr/lib/retrolinux/cores").glob("*_libretro.so")][:40],"modern":[name for name,f in (("PCSX2","pcsx2.AppImage"),("RPCS3","rpcs3.AppImage"),("Xenia","xenia.zip")) if (Path("/opt/retrolinux/modern")/f).is_file()]})
     probe("interface",lambda:{"recent_events":event_summary("interface")})
     probe("emulator_sessions",lambda:{"recent_events":event_summary("emuladores")})
@@ -169,7 +190,7 @@ def collect(benchmark=True):
             # Avoid duplicate automatic request: queue only after full report is committed.
             return result
         probe("benchmark",bench)
-    report={"schema":1,"release":"R13.1","id":uuid.uuid4().hex,"date":datetime.datetime.now().astimezone().isoformat(timespec="seconds"),"boot":log.BOOT,"seconds":round(time.monotonic()-start,2),"sections":sections}
+    report={"schema":1,"release":"R13.2","id":uuid.uuid4().hex,"date":datetime.datetime.now().astimezone().isoformat(timespec="seconds"),"boot":log.BOOT,"seconds":round(time.monotonic()-start,2),"sections":sections}
     report["health"]=health(sections)
     store().mkdir(mode=0o700,parents=True,exist_ok=True)
     p.atomic(store()/(report["id"]+".json"),json.dumps(report,ensure_ascii=False))
@@ -223,7 +244,7 @@ def export():
     report=latest()
     if report is None:report=collect()
     import retrolinux_remote as remote
-    log.export(target,"RetroLinux R13.1 — diagnóstico completo",extra={"diagnostico-completo.json":report,"historico-diagnosticos.json":history(),"relatorio.json":remote.report("manual")})
+    log.export(target,"RetroLinux R13.2 — diagnóstico completo",extra={"diagnostico-completo.json":report,"historico-diagnosticos.json":history(),"relatorio.json":remote.report("manual")})
     return target
 
 def remote_snapshot(report):
@@ -242,7 +263,7 @@ def remote_snapshot(report):
             if not all(re.fullmatch(r"0x[0-9a-fA-F]{4}",x.get(k,"")) for k in ("vendor","device")):continue
             devices.append({"bus":kind,"vendor":x["vendor"],"device":x["device"],"driver":token(x.get("driver")) or ""})
     # R12.2 identifies the transport extension accepted by the deployed relay.
-    # The local report above carries the actual R13.1 system release.
+    # The local report above carries the actual R13.2 system release.
     return {"id":report["id"],"release":"R12.2","date":report["date"],"metrics":vals,"devices":devices[:128]}
 
 # A numeric, fixed-schema technical extension. No arbitrary strings, file

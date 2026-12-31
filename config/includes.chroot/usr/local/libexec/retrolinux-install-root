@@ -23,6 +23,19 @@ if [[ "$check" == *"error loading dictionary"* ]]; then
   echo "RetroLinux: dicionário de senhas indisponível."
   exit 1
 fi
+# Check the selected firmware's offline package transaction BEFORE Calamares
+# opens the partitioning screen. Keep a small non-sensitive diagnostic.
+firmware=$(/usr/local/libexec/retrolinux-grub-offline firmware) || exit 1
+status=$(mktemp /run/retrolinux-install-status.XXXXXX)
+if /usr/local/libexec/retrolinux-grub-offline check "$firmware"; then
+    printf 'firmware=%s\nstage=preflight\nresult=ready\n' "$firmware" > "$status"
+else
+    printf 'firmware=%s\nstage=preflight\nresult=failed\n' "$firmware" > "$status"
+    chmod 644 "$status"; mv -f "$status" /run/retrolinux-install-status
+    zenity --error --title="Instalação RetroLinux" --text="Pacotes offline do GRUB indisponíveis ou incompatíveis. Nenhum disco foi alterado. Verifique a ISO R13.2." || true
+    exit 1
+fi
+chmod 644 "$status"; mv -f "$status" /run/retrolinux-install-status
 # The Debian live installer temporarily removes the stale live fstab.
 backup=/etc/fstab.retrolinux-installer
 [[ ! -e "$backup" ]] || { echo "Backup de fstab pendente; reinicie a sessão Live."; exit 1; }
