@@ -1,6 +1,6 @@
 # Documentação do RetroLinux
 
-Versão de referência: R13.2 (desenvolvimento). Esta documentação descreve o código existente e as mudanças desta revisão; não substitui a validação em hardware real.
+Versão de referência: R13.3 (desenvolvimento). Esta documentação descreve o código existente e as mudanças desta revisão; não substitui a validação em hardware real.
 
 ## Usuários
 - [Filosofia e identidade](filosofia.md)

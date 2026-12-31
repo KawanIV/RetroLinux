@@ -60,6 +60,7 @@ prepare() {
 offline() (
     local action="$1" variant="$2" tree="$3" pkg dir temp deb name found=0
     pkg=$(package "$variant")
+    [[ "$tree" == /* ]] || { echo "A raiz do sistema precisa ser absoluta." >&2; return 1; }
     dir="${tree%/}$bundle/$variant"
     [[ -s "${tree%/}/var/lib/dpkg/status" && -s "$dir/SHA256SUMS" ]] || {
         echo "GRUB $variant: pacote offline ou banco dpkg ausente." >&2; return 1;
@@ -71,6 +72,7 @@ offline() (
     # archives; do not accept any unlisted .deb.
     (cd "$dir"; sha256sum --strict -c SHA256SUMS; sha256sum ./*.deb | cmp - SHA256SUMS)
     for deb in "${debs[@]}"; do
+        [[ -f "$deb" && ! -L "$deb" ]] || { echo "Arquivo GRUB inválido: $deb" >&2; return 1; }
         name=$(dpkg-deb -f "$deb" Package)
         [[ "$name" != "$pkg" ]] || found=1
     done
@@ -81,7 +83,7 @@ offline() (
     # Empty, private sources AND indexes. No stale remote package candidates
     # and no network fetch, even when the machine happens to be online.
     chmod 755 "$temp"
-    mkdir -p "$temp/sources.d" "$temp/lists/partial" "$temp/archives/partial"
+    mkdir -p "$temp/sources.d" "$temp/lists/partial" "$temp/archives/partial" "$temp/log"
     touch "$temp/sources.list"
     local args=(
         -o "Dir::Etc::sourcelist=$temp/sources.list"
@@ -90,13 +92,34 @@ offline() (
         -o "Dir::State::status=${tree%/}/var/lib/dpkg/status"
         -o "Dir::Cache::archives=$temp/archives"
         -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache=
-        -o Acquire::Retries=0
-        --no-download --no-install-recommends --no-remove
+        -o Acquire::Retries=0 -o APT::Get::Download=true
+        # Do NOT use --no-download for explicit local .debs. APT needs its
+        # acquisition phase even for file: URIs to populate absolute paths.
+        --no-install-recommends --no-remove
     )
+    # Inspect the actual archive plan, in addition to dependency simulation.
+    # Fail closed if APT ever proposes a URI outside the checked local bundle.
+    # Leave the default APT/dpkg state and logs untouched during preflight.
+    local plan line uri
+    local readonly_args=(-o Debug::NoLocking=true -o "Dir::Log=$temp/log"
+                         -o "Dir::State::extended_states=$temp/extended_states")
+    plan=$(apt-get -y --print-uris "${args[@]}" "${readonly_args[@]}" install "${debs[@]}")
+    printf '%s\n' "$plan"
+    while IFS= read -r line; do
+        if [[ "$line" == \'* ]]; then
+            uri=${line#\'}
+            uri=${uri%%\'*}
+            [[ "$uri" == "file:$dir/"* ]] || {
+                echo "GRUB $variant: origem de pacote não permitida: $uri" >&2; return 1;
+            }
+        fi
+    done <<< "$plan"
     if [[ "$action" == check ]]; then
-        apt-get -s "${args[@]}" install "${debs[@]}"
+        apt-get -s "${args[@]}" "${readonly_args[@]}" install "${debs[@]}"
     else
         [[ "$tree" == / && $(id -u) == 0 ]] || return 1
+        # Some Live cleanups omit the directory for APT's transaction logs.
+        install -d -m 755 /var/log/apt
         DEBIAN_FRONTEND=noninteractive apt-get -y "${args[@]}" install "${debs[@]}"
         dpkg-query -W -f='${db:Status-Status}' "$pkg" | grep -qx installed
     fi

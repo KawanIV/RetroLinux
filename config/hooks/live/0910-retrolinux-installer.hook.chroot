@@ -6,7 +6,7 @@ dpkg-query -W -f='${db:Status-Status}' user-setup | grep -qx installed
 test -x /usr/lib/user-setup/user-setup-apply
 systemctl enable live-config.service retrolinux-live-login.service
 # Required inside the running Live OS, not only in the external build container.
-for cmd in unsquashfs rsync mkfs.ext4 mkfs.btrfs mkfs.vfat mkswap parted; do
+for cmd in unsquashfs rsync mkfs.ext4 mkfs.btrfs mkfs.vfat mkswap parted apt-get dpkg-deb dpkg-query sha256sum cmp chroot findmnt mountpoint grub-install update-grub grub-script-check efibootmgr cryptsetup; do
     command -v "$cmd" >/dev/null || { echo "Calamares: comando ausente: $cmd"; exit 1; }
 done
 # A version-only invocation can return nonzero even with a working binary.

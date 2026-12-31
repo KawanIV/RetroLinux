@@ -72,6 +72,9 @@ assert.equal(JSON.parse(received.at(-1).attachments[0].blobs[0].text).package_ve
 const r132={...r13,report_id:id(65),package_version:'0.1.13.2+1'};
 assert.equal(send(r132).code,'sent');
 assert.equal(JSON.parse(received.at(-1).attachments[0].blobs[0].text).package_version,'0.1.13.2+1');
+const r133={...r13,report_id:id(66),package_version:'0.1.13.3+1'};
+assert.equal(send(r133).code,'sent');
+assert.equal(JSON.parse(received.at(-1).attachments[0].blobs[0].text).package_version,'0.1.13.3+1');
 if(process.argv[2]){
   state={};quota=100;fail=false;
   const captured=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));

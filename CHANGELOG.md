@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## R13.3 — hotfix do instalador offline
+- Corrige o erro 100 do APT (pathname relativo, incluindo ucf_3.0052_all.deb): permite aquisição local de arquivos .deb sem habilitar repositórios de rede.
+- Inspeciona as origens da transação e rejeita URIs fora do conjunto offline validado.
+- Inclui teste efetivo APT/dpkg em raízes descartáveis, além da simulação; reproduz a falha da R13.2 nos dois modos.
+- Revisa dependências e versões, conflitos de pacotes GRUB, ferramentas obrigatórias, diretório de logs, ordem de jobs e a cópia real do auxiliar no SquashFS.
+- Falhas de limpeza/diagnóstico não invalidam uma configuração GRUB já bem-sucedida.
+- Instalação real em disco e boot instalado ainda pendentes de validação.
+
 ## R13.2 — correção do instalador
 - Empacotamento offline dos conjuntos GRUB BIOS e UEFI amd64, versões coerentes e verificação SHA-256.
 - Apt isolado de repositórios e índices externos durante a instalação; remoção do refresh de rede obrigatório.
