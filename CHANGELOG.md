@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## R13.4 — correção da limpeza do modo Live
+- Substitui a lista fixa de remoção do Calamares pela lista de pacotes Live realmente presentes no banco dpkg.
+- Simula a transação offline antes de particionar, durante a montagem da ISO e antes da remoção efetiva; bloqueia alterações fora da lista permitida.
+- Regera initramfs e valida GRUB após a remoção; preserva o diagnóstico da etapa.
+- Reproduz o erro 100 original com índices vazios e confirma a remoção efetiva em raiz descartável com pacotes sintéticos.
+- Teste de instalação/boot em disco real ou VM ainda pendente.
+
 ## R13.3 — hotfix do instalador offline
 - Corrige o erro 100 do APT (pathname relativo, incluindo ucf_3.0052_all.deb): permite aquisição local de arquivos .deb sem habilitar repositórios de rede.
 - Inspeciona as origens da transação e rejeita URIs fora do conjunto offline validado.

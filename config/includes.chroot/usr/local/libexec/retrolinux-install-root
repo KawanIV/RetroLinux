@@ -27,12 +27,12 @@ fi
 # opens the partitioning screen. Keep a small non-sensitive diagnostic.
 firmware=$(/usr/local/libexec/retrolinux-grub-offline firmware) || exit 1
 status=$(mktemp /run/retrolinux-install-status.XXXXXX)
-if /usr/local/libexec/retrolinux-grub-offline check "$firmware"; then
+if /usr/local/libexec/retrolinux-grub-offline check "$firmware" && /usr/local/libexec/retrolinux-live-cleanup check; then
     printf 'firmware=%s\nstage=preflight\nresult=ready\n' "$firmware" > "$status"
 else
     printf 'firmware=%s\nstage=preflight\nresult=failed\n' "$firmware" > "$status"
     chmod 644 "$status"; mv -f "$status" /run/retrolinux-install-status
-    zenity --error --title="Instalação RetroLinux" --text="Pacotes offline do GRUB indisponíveis ou incompatíveis. Nenhum disco foi alterado. Verifique a ISO R13.3." || true
+    zenity --error --title="Instalação RetroLinux" --text="A validação dos pacotes offline do GRUB ou da remoção de pacotes Live falhou. Nenhum disco foi alterado. Verifique a ISO R13.4." || true
     exit 1
 fi
 chmod 644 "$status"; mv -f "$status" /run/retrolinux-install-status

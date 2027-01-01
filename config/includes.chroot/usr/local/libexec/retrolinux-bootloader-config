@@ -31,8 +31,7 @@ echo "RetroLinux: gerando e validando a configuração de inicialização."
 chroot "$target" /usr/sbin/update-grub
 test -s "$target/boot/grub/grub.cfg"
 chroot "$target" /usr/bin/grub-script-check /boot/grub/grub.cfg
-# The local bundle is only required during installation, not in normal use.
-rm -rf -- "$target/usr/share/retrolinux-installer/grub" || echo "Aviso: não foi possível remover o cache offline." >&2
+# The final Live cleanup job removes the bundle after the target is ready.
 if record configured; then
     install -D -m 644 "$status" "$target/var/lib/retrolinux/install-status" || echo "Aviso: não foi possível salvar o diagnóstico." >&2
 fi

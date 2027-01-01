@@ -6,7 +6,7 @@ dpkg-query -W -f='${db:Status-Status}' user-setup | grep -qx installed
 test -x /usr/lib/user-setup/user-setup-apply
 systemctl enable live-config.service retrolinux-live-login.service
 # Required inside the running Live OS, not only in the external build container.
-for cmd in unsquashfs rsync mkfs.ext4 mkfs.btrfs mkfs.vfat mkswap parted apt-get dpkg-deb dpkg-query sha256sum cmp chroot findmnt mountpoint grub-install update-grub grub-script-check efibootmgr cryptsetup; do
+for cmd in unsquashfs rsync mkfs.ext4 mkfs.btrfs mkfs.vfat mkswap parted apt-get dpkg-deb dpkg-query sha256sum cmp chroot findmnt mountpoint grub-install update-initramfs update-grub grub-script-check efibootmgr cryptsetup; do
     command -v "$cmd" >/dev/null || { echo "Calamares: comando ausente: $cmd"; exit 1; }
 done
 # A version-only invocation can return nonzero even with a working binary.
@@ -40,8 +40,17 @@ bootconf=/etc/calamares/modules/bootloader.conf
 test -f "$bootconf"
 sed -i '/^efiBootloaderId:/d' "$bootconf"
 printf '\nefiBootloaderId: debian\n' >> "$bootconf"
-# Do not ask the packages module to update the system during installation.
-# Keep the distribution's removal operations (live-only packages).
+# Replace the fixed Debian purge list (which fails with empty APT indexes
+# when optional Live packages were never installed). Keep the original
+# position of the job and protect the remaining system.
+grep -q '^  - packages$' "$settings"
+sed -i 's/^  - packages$/  - retrolinux-live-cleanup/' "$settings"
+awk '
+    /^  - retrolinux-bootloader-config$/ { boot=NR }
+    /^  - retrolinux-live-cleanup$/ { cleanup=NR; ++count }
+    END { exit !(count==1 && boot>0 && cleanup>boot) }
+' "$settings"
+# The inherited module cannot refresh repositories even if called manually.
 packages=/etc/calamares/modules/packages.conf
 if [ -f "$packages" ]; then
     sed -i '/^update_db:/d; /^update_system:/d' "$packages"
@@ -54,3 +63,5 @@ printf '\ndisplayAutologin: true\ndoAutologin: true\n' >> /etc/calamares/modules
 # Fetch authenticated packages while the builder has its Debian indexes.
 # The offline checks fail the ISO build if either dependency set is incomplete.
 /usr/local/libexec/retrolinux-grub-offline prepare
+
+/usr/local/libexec/retrolinux-live-cleanup check

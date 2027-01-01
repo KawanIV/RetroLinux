@@ -23,5 +23,5 @@ if baseline:
     for key in ('p95_ms','animation_p95_ms'):
         if comparable and isinstance(prev.get(key),(int,float)) and prev[key]>0 and isinstance(benchmark.get(key),(int,float)) and benchmark[key]>prev[key]*1.25+2:
             errors.append('Regression '+key+' > 25% + 2 ms')
-out.write_text(json.dumps({'release':'R13.3','date':datetime.datetime.now(datetime.timezone.utc).isoformat(),'benchmark':benchmark,'baseline_provided':bool(baseline),'baseline_comparable':comparable,'host':host,'passed':not errors,'errors':errors,'note':'SDL dummy, not an emulator or physical monitor benchmark.'},indent=2)+'\n')
+out.write_text(json.dumps({'release':'R13.4','date':datetime.datetime.now(datetime.timezone.utc).isoformat(),'benchmark':benchmark,'baseline_provided':bool(baseline),'baseline_comparable':comparable,'host':host,'passed':not errors,'errors':errors,'note':'SDL dummy, not an emulator or physical monitor benchmark.'},indent=2)+'\n')
 if errors:raise SystemExit('; '.join(errors))

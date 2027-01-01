@@ -25,7 +25,7 @@ class OfflineInstaller(unittest.TestCase):
         self.status = self.root / "var/lib/dpkg/status"
         self.status.parent.mkdir(parents=True)
         self.status.write_text("Package: rl-fixture-installed\nStatus: install ok installed\nArchitecture: all\nVersion: 1\nMaintainer: Test\nDescription: Test\n\n")
-        self.env = dict(os.environ, LC_ALL="C", PATH="/usr/bin:/bin")
+        self.env = dict(os.environ, LC_ALL="C", PATH="/usr/sbin:/usr/bin:/sbin:/bin")
         for mode, pkg in (("bios", "grub-pc"), ("uefi", "grub-efi-amd64")):
             self.deb(mode, pkg, "rl-fixture-grub-support (= 1)")
             self.deb(mode, "rl-fixture-grub-support")
@@ -185,12 +185,12 @@ os.execv("/usr/bin/apt-get",["apt-get",*args])
         # The fixture contains the expected files from a hypothetical image.
         lib = self.root / "usr/local/libexec"
         lib.mkdir(parents=True)
-        for name in ("retrolinux-grub-offline", "retrolinux-bootloader-config", "retrolinux-install-root"):
+        for name in ("retrolinux-grub-offline", "retrolinux-bootloader-config", "retrolinux-install-root", "retrolinux-live-cleanup"):
             shutil.copy2(LIB / name, lib / name)
         etc = self.root / "etc/calamares"
         (etc / "modules").mkdir(parents=True)
         settings = etc / "settings.conf"
-        settings.write_text("sequence:\n- exec:\n  - unpackfs\n  - bootloader\n  - retrolinux-apt-refresh\n  - retrolinux-bootloader-config\n")
+        settings.write_text("sequence:\n- exec:\n  - unpackfs\n  - bootloader\n  - retrolinux-apt-refresh\n  - retrolinux-bootloader-config\n  - retrolinux-live-cleanup\n")
         (etc / "modules/bootloader.conf").write_text("efiBootloaderId: debian\n")
         (etc / "modules/packages.conf").write_text("update_db: false\nupdate_system: false\n")
         bindir = self.root / "fake-bin"
@@ -217,7 +217,10 @@ cp -a "$RL_FIXTURE_ROOT/." "$dest/"
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("não corresponde", result.stderr)
         shutil.copy2(LIB / "retrolinux-grub-offline", lib / "retrolinux-grub-offline")
-        settings.write_text(settings.read_text().replace("  - unpackfs\n", ""))
+        original = settings.read_text()
+        settings.write_text(original + "  - packages\n")
+        self.assertNotEqual(verify().returncode, 0)
+        settings.write_text(original.replace("  - unpackfs\n", ""))
         self.assertNotEqual(verify().returncode, 0)
 
     def test_invalid_mode(self):
@@ -235,6 +238,133 @@ cp -a "$RL_FIXTURE_ROOT/." "$dest/"
         self.assertIn("grub-script-check /boot/grub/grub.cfg", job)
         hook = (ROOT / "config/hooks/live/0910-retrolinux-installer.hook.chroot").read_text()
         self.assertIn("retrolinux-grub-offline prepare", hook)
+
+class LiveCleanup(unittest.TestCase):
+    helper = LIB / "retrolinux-live-cleanup"
+    old_list = ("live-boot live-boot-doc live-config-doc live-config-systemd "
+                "live-config live-tools live-task-localisation live-task-recommended "
+                "calamares-settings-debian").split()
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.status = self.root / "var/lib/dpkg/status"
+        self.status.parent.mkdir(parents=True)
+        self.status.touch()
+        for d in ("info", "updates", "triggers", "parts"):
+            (self.status.parent / d).mkdir()
+        self.env = dict(os.environ, LC_ALL="C", PATH="/usr/sbin:/usr/bin:/sbin:/bin")
+        self.apt = self.root / "apt-fixture"
+        for d in ("conf.d", "sources.d", "lists/partial", "archives/partial", "log", "bin"):
+            (self.apt / d).mkdir(parents=True)
+        for f in ("conf.empty", "sources.list", "extended_states"):
+            (self.apt / f).touch()
+        config = self.apt / "apt.conf"
+        config.write_text(f"""
+Dir::Etc::parts "{self.apt}/conf.d";
+Dir::Etc::main "{self.apt}/conf.empty";
+Dir::Etc::sourcelist "{self.apt}/sources.list";
+Dir::Etc::sourceparts "{self.apt}/sources.d";
+Dir::State::lists "{self.apt}/lists";
+Dir::State::status "{self.status}";
+Dir::State::extended_states "{self.apt}/extended_states";
+Dir::Cache::archives "{self.apt}/archives";
+Dir::Cache::pkgcache "";
+Dir::Cache::srcpkgcache "";
+Dir::Log "{self.apt}/log";
+Debug::NoLocking "true";
+DPkg::Use-Pty "false";
+DPkg::Options {{ "--root={self.root}"; "--force-not-root"; "--log={self.apt}/dpkg.log"; }};
+""")
+        self.env["APT_CONFIG"] = str(config)
+
+    def state(self, pkg, status="installed", depends=""):
+        with self.status.open("a") as f:
+            f.write(f"Package: {pkg}\nStatus: install ok {status}\nArchitecture: all\nVersion: 1\nMaintainer: Test\nDescription: Synthetic test\n" +
+                    (f"Depends: {depends}\n" if depends else "") + "\n")
+
+    def check(self, env=None):
+        return subprocess.run(["bash", str(self.helper), "check", str(self.root)],
+                              env=env or self.env, capture_output=True, text=True, timeout=45)
+
+    def test_old_static_purge_fails_with_missing_packages(self):
+        for pkg in ("live-boot", "live-config", "live-config-systemd", "calamares-settings-debian", "systemd"):
+            self.state(pkg)
+        old = subprocess.run(["/usr/bin/apt-get", "-s", "--purge", "-q", "-y", "remove", *self.old_list],
+                             env=self.env, capture_output=True, text=True)
+        self.assertEqual(old.returncode, 100, old.stdout + old.stderr)
+        self.assertIn("Unable to locate package live-boot-doc", old.stderr)
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Purg live-boot ", result.stdout)
+        self.assertNotIn("Purg systemd ", result.stdout)
+        self.assertNotIn("live-boot-doc", result.stdout)
+
+    def test_protected_reverse_dependency_blocks_purge(self):
+        self.state("live-boot")
+        self.state("retrolinux-fixture-essential", depends="live-boot")
+        result = self.check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("remoção não permitida: retrolinux-fixture-essential", result.stderr)
+
+    def test_empty_live_package_set(self):
+        self.state("systemd")
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("nenhum pacote", result.stdout)
+
+    def test_residual_configuration_is_purged(self):
+        self.state("live-config-doc", "config-files")
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Purg live-config-doc", result.stdout)
+
+    def test_partial_package_state_rejected(self):
+        self.state("live-boot", "half-configured")
+        result = self.check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("estado inesperado", result.stderr)
+
+    def test_real_purge_preserves_system_payload(self):
+        # Install disposable .debs (no maintainer scripts) in the test root,
+        # then run the helper with a guarded APT adapter replacing only -s.
+        packages = ("live-boot", "live-config", "systemd", "grub-pc", "linux-image-fixture")
+        for pkg in packages:
+            with tempfile.TemporaryDirectory() as tmp:
+                tree = Path(tmp)
+                (tree / "DEBIAN").mkdir()
+                (tree / "DEBIAN/control").write_text(f"Package: {pkg}\nArchitecture: all\nVersion: 1\nMaintainer: Test\nDescription: Synthetic payload\n")
+                payload = tree / "usr/share/rl-cleanup-test" / pkg
+                payload.parent.mkdir(parents=True)
+                payload.write_text(pkg)
+                deb = self.root / (pkg + ".deb")
+                subprocess.run(["dpkg-deb", "-b", tmp, str(deb)], env=self.env, check=True, capture_output=True)
+                installed = subprocess.run(["dpkg","--root="+str(self.root),"--force-not-root",
+                                "--log="+str(self.apt/"dpkg.log"),"-i",str(deb)],
+                               env=self.env,capture_output=True,text=True)
+                self.assertEqual(installed.returncode,0,installed.stdout + installed.stderr)
+        simulated = self.check()
+        self.assertEqual(simulated.returncode, 0, simulated.stdout + simulated.stderr)
+        adapter = self.apt / "bin/apt-get"
+        adapter.write_text("""#!/usr/bin/python3
+import os,sys
+args=sys.argv[1:]
+if "Dir::State::status="+os.environ["RL_FIXTURE_STATUS"] not in args or "-s" not in args:
+    sys.exit("Not a test root or simulation")
+args[args.index("-s")]="-y"
+os.execv("/usr/bin/apt-get",["apt-get",*args])
+""")
+        adapter.chmod(0o755)
+        env = dict(self.env, PATH=f"{self.apt}/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                   RL_FIXTURE_STATUS=str(self.status))
+        result = self.check(env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Removing live-boot", result.stdout)
+        for pkg in packages:
+            payload = self.root / "usr/share/rl-cleanup-test" / pkg
+            self.assertEqual(payload.exists(), not pkg.startswith("live-"), pkg)
+        self.assertIn("nenhum pacote", self.check().stdout)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

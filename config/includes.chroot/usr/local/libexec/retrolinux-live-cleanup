@@ -1,0 +1,95 @@
+#!/bin/bash
+# Remove only installed Live-only packages; never ask for absent packages,
+# never refresh repositories/autoremove or permit changes to other packages.
+set -Eeuo pipefail
+export LC_ALL=C
+live_packages=(live-boot live-boot-initramfs-tools live-boot-doc live-config live-config-doc
+    live-config-systemd live-config-sysvinit live-config-runit live-config-upstart
+    live-tools live-task-localisation live-task-recommended calamares-settings-debian)
+allowed() {
+    local p
+    for p in "${live_packages[@]}"; do [[ "$p" == "${1%%:*}" ]] && return 0; done
+    return 1
+}
+transaction() (
+    local action="$1" root="${2%/}" state pkg temp plan verb name remaining
+    local status="$root/var/lib/dpkg/status" present=()
+    [[ "$2" == /* && -s "$status" ]] || { echo "Limpeza Live: banco dpkg inválido." >&2; return 1; }
+    for pkg in "${live_packages[@]}"; do
+        state=$(dpkg-query --admindir="$root/var/lib/dpkg" -W -f='${db:Status-Status}' "$pkg" 2>/dev/null) || continue
+        case "$state" in
+            installed|config-files) present+=("$pkg");;
+            not-installed) ;;
+            *) echo "Limpeza Live: $pkg em estado inesperado: $state" >&2; return 1;;
+        esac
+    done
+    if (( ${#present[@]} == 0 )); then
+        echo "Limpeza Live: nenhum pacote a remover."
+        return 0
+    fi
+    printf 'Limpeza Live: pacotes existentes: %s\n' "${present[*]}"
+    temp=$(mktemp -d)
+    trap 'rm -rf -- "$temp"' EXIT
+    chmod 755 "$temp"
+    mkdir -p "$temp/sources.d" "$temp/lists/partial" "$temp/archives/partial" "$temp/log"
+    touch "$temp/sources.list"
+    local args=(
+        -o "Dir::Etc::sourcelist=$temp/sources.list"
+        -o "Dir::Etc::sourceparts=$temp/sources.d"
+        -o "Dir::State::lists=$temp/lists"
+        -o "Dir::State::status=$status"
+        -o "Dir::Cache::archives=$temp/archives"
+        -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache=
+        -o APT::Get::AutomaticRemove=false
+        -o APT::Get::Download=false
+        --no-install-recommends --purge
+    )
+    plan=$(apt-get -s "${args[@]}" -o Debug::NoLocking=true \
+        -o "Dir::Log=$temp/log" -o "Dir::State::extended_states=$temp/extended_states" \
+        remove "${present[@]}")
+    printf '%s\n' "$plan"
+    while read -r verb name remaining; do
+        case "$verb" in
+            Remv|Purg) allowed "$name" || { echo "Limpeza Live: remoção não permitida: $name" >&2; return 1; };;
+            Inst|Conf) echo "Limpeza Live: alteração não permitida: $verb $name" >&2; return 1;;
+        esac
+    done <<< "$plan"
+    [[ "$action" == apply ]] || return 0
+    [[ "$2" == / && $(id -u) == 0 && "${RETROLINUX_CLEANUP_TARGET:-}" == yes ]] || return 1
+    install -d -m 755 /var/log/apt
+    DEBIAN_FRONTEND=noninteractive apt-get -y "${args[@]}" remove "${present[@]}"
+    for pkg in "${present[@]}"; do
+        state=$(dpkg-query -W -f='${db:Status-Status}' "$pkg" 2>/dev/null) || continue
+        [[ "$state" == not-installed ]] || { echo "Limpeza Live: $pkg ainda está presente ($state)." >&2; return 1; }
+    done
+)
+case "${1:-}" in
+    check) [[ $# -le 2 ]]; transaction check "${2:-/}";;
+    apply-target) [[ $# == 1 && "${RETROLINUX_CLEANUP_TARGET:-}" == yes ]]; transaction apply /;;
+    "")
+        [[ $# == 0 && $(id -u) == 0 ]] || exit 1
+        target=$(/usr/local/libexec/retrolinux-calamares-target)
+        firmware=$(/usr/local/libexec/retrolinux-grub-offline firmware)
+        status=/run/retrolinux-install-status
+        record() {
+            local tmp
+            tmp=$(mktemp /run/retrolinux-install-status.XXXXXX)
+            printf 'firmware=%s\nstage=cleanup\nresult=%s\n' "$firmware" "$1" > "$tmp"
+            chmod 644 "$tmp"; mv -f "$tmp" "$status"
+            install -D -m 644 "$status" "$target/var/lib/retrolinux/install-status"
+        }
+        trap 'rc=$?; trap - ERR; record failed || true; exit "$rc"' ERR
+        record running || echo "Aviso: não foi possível registrar a etapa." >&2
+        # Only the mounted target is modified; the running Live OS stays intact.
+        RETROLINUX_CLEANUP_TARGET=yes chroot "$target" /usr/local/libexec/retrolinux-live-cleanup apply-target
+        # Rebuild initramfs after removing Live hooks, and validate GRUB again.
+        chroot "$target" /usr/sbin/update-initramfs -u -k all
+        chroot "$target" /usr/sbin/update-grub
+        test -s "$target/boot/grub/grub.cfg"
+        chroot "$target" /usr/bin/grub-script-check /boot/grub/grub.cfg
+        rm -rf -- "$target/usr/share/retrolinux-installer/grub" || echo "Aviso: não foi possível remover o cache offline." >&2
+        record configured || echo "Aviso: não foi possível registrar a etapa." >&2
+        echo "RetroLinux: limpeza Live concluída; configuração GRUB validada."
+        ;;
+    *) echo "Uso: $0 check [raiz] (simulação)" >&2; exit 2;;
+esac

@@ -1,0 +1,6 @@
+---
+type: "job"
+name: "retrolinux-live-cleanup"
+interface: "process"
+command: "/usr/local/libexec/retrolinux-live-cleanup"
+timeout: 1800

@@ -10,10 +10,10 @@ trap 'rm -rf "$tmp"' EXIT
 unsquashfs -no-progress -no-xattrs -d "$tmp/root" "$image" \
     var/lib/dpkg/status usr/share/retrolinux-installer/grub \
     etc/calamares/settings.conf etc/calamares/modules/packages.conf etc/calamares/modules/bootloader.conf \
-    "$libexec/retrolinux-grub-offline" "$libexec/retrolinux-bootloader-config" "$libexec/retrolinux-install-root"
+    "$libexec/retrolinux-grub-offline" "$libexec/retrolinux-bootloader-config" "$libexec/retrolinux-install-root" "$libexec/retrolinux-live-cleanup"
 # Execute exactly the helper in the final image, not a potentially newer
 # source file in the builder. Detect an outdated payload before releasing.
-for name in retrolinux-grub-offline retrolinux-bootloader-config retrolinux-install-root; do
+for name in retrolinux-grub-offline retrolinux-bootloader-config retrolinux-install-root retrolinux-live-cleanup; do
     cmp "$project/config/includes.chroot/$libexec/$name" "$tmp/root/$libexec/$name" || {
         echo "ERRO: auxiliar do instalador no SquashFS não corresponde ao código: $name" >&2
         exit 1
@@ -29,9 +29,10 @@ awk '
     /^  - unpackfs$/ { unpack=NR }
     /^  - retrolinux-apt-refresh$/ { refresh=NR }
     /^  - retrolinux-bootloader-config$/ { boot=NR; ++count }
-    END { exit !(count==1 && unpack>0 && refresh>unpack && boot>refresh) }
+    /^  - retrolinux-live-cleanup$/ { cleanup=NR; ++clean_count }
+    END { exit !(count==1 && clean_count==1 && unpack>0 && refresh>unpack && boot>refresh && cleanup>boot) }
 ' "$settings"
-if grep -qx '  - bootloader-config' "$settings"; then echo 'Job online ainda presente'; exit 1; fi
+if grep -Eq '^  - (bootloader-config|packages)$' "$settings"; then echo 'Job online ainda presente'; exit 1; fi
 # Packages module must not refresh repositories or upgrade the system.
 if [[ -f "$tmp/root/etc/calamares/modules/packages.conf" ]]; then
     grep -qx 'update_db: false' "$tmp/root/etc/calamares/modules/packages.conf"
@@ -43,3 +44,6 @@ for mode in bios uefi; do
     bash "$helper" check "$mode" "$tmp/root"
 done
 echo "OK: os dois conjuntos GRUB estão íntegros e resolvem dependências sem rede no sistema final."
+
+echo "Validando a limpeza Live sem repositórios no SquashFS final..."
+bash "$tmp/root/$libexec/retrolinux-live-cleanup" check "$tmp/root"
