@@ -26,7 +26,7 @@ function Invoke-Docker {
 }
 
 try {
-    Write-Host '=== RetroLinux 0.1 R13.4 | Gerador de ISO Live ===' -ForegroundColor Cyan
+    Write-Host '=== RetroLinux 0.1 R13.5 | Gerador de ISO Live ===' -ForegroundColor Cyan
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
         throw 'Docker CLI nao encontrado. Instale e abra o Docker Desktop.'
     }
@@ -65,7 +65,7 @@ try {
     Write-Host '[2/4] Criando container temporario de compilacao...'
     # --privileged e necessario para live-build montar o chroot.
     # Nenhuma pasta do Windows, socket Docker ou disco do host e montado.
-    Invoke-Docker -DockerArguments @('create','--name',$container,'--platform','linux/amd64','--privileged','--init','-e',"RETROLINUX_COMPRESSION=$Compression",'-e',"RETROLINUX_LTO=$ltoFlag",'-e',"RETROLINUX_PRIVATE_TEST_ROMS=$privateFlag",'-e','RETROLINUX_PACKAGE_VERSION=0.1.13.4',$image)
+    Invoke-Docker -DockerArguments @('create','--name',$container,'--platform','linux/amd64','--privileged','--init','-e',"RETROLINUX_COMPRESSION=$Compression",'-e',"RETROLINUX_LTO=$ltoFlag",'-e',"RETROLINUX_PRIVATE_TEST_ROMS=$privateFlag",'-e','RETROLINUX_PACKAGE_VERSION=0.1.13.5',$image)
     $created = $true
     if ($PrivateTestRoms) {
         $romDir = Join-Path $baseDir 'roms-test'
@@ -81,7 +81,7 @@ try {
 
     Write-Host '[4/4] Copiando ISO e conferindo SHA-256...'
     Invoke-Docker -DockerArguments @('cp',"${container}:/opt/retrolinux/dist/.",$outputDir)
-    $isoName = if ($PrivateTestRoms) { 'RetroLinux-0.1-R13.4-PRIVATE-TEST-amd64.iso' } else { 'RetroLinux-0.1-R13.4-amd64.iso' }
+    $isoName = if ($PrivateTestRoms) { 'RetroLinux-0.1-R13.5-PRIVATE-TEST-amd64.iso' } else { 'RetroLinux-0.1-R13.5-amd64.iso' }
     $iso = Join-Path $outputDir $isoName
     $checksum = "$iso.sha256"
     if (-not (Test-Path -LiteralPath $iso -PathType Leaf) -or -not (Test-Path -LiteralPath $checksum -PathType Leaf)) {

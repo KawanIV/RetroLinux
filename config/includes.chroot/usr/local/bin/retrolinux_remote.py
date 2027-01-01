@@ -38,7 +38,7 @@ CATEGORICAL.update({'metric_source': {'emulator_log', 'libretro_run', 'none'}, '
 ACTIONS={'keyboard_open','keyboard_accept','keyboard_cancel','startup','quadro','evento','abrir_aplicativo','retorno_aplicativo','biblioteca_indexar','biblioteca_atualizar','biblioteca_cache_hit','janela_app_timeout','janela_app_foco','boot_sdl','boot_ttf','boot_janela','boot_renderer','boot_primeiro_quadro','boot_menu','renderizacao','transferencia','submenu_ready','submenu_open','app_open','app_return'}
 ACTIONS.add('unknown_operation')
 ACTIONS.update({'controller_disconnected', 'abrir_aplicativo', 'biblioteca_indexar', 'submenu_ready', 'imagem_decodificar', 'biblioteca_cache_hit', 'evento', 'entrada_ate_quadro', 'quadro', 'boot_janela_borderless', 'janela_app_timeout', 'biblioteca_atualizar', 'submenu_request', 'keyboard_accept', 'trocar_pagina', 'perfil_carregar', 'retorno_aplicativo', 'boot_primeiro_quadro', 'keyboard_cancel', 'biblioteca_filtrar', 'apresentacao', 'keyboard_open', 'boot_janela_exibida', 'browser_background', 'aplicativo', 'janela_app_foco', 'display_changed', 'controller_connected', 'boot_entrega_loading'})
-CORE_NAMES={'fceumm','quicknes','genesis_plus_gx','picodrive','snes9x2010','snes9x','pcsx_rearmed','mednafen_psx','mupen64plus_next','parallel_n64','yabause','mednafen_saturn'}
+CORE_NAMES={'fceumm','quicknes','genesis_plus_gx','picodrive','snes9x2010','snes9x','pcsx_rearmed','mednafen_psx','mupen64plus_next','parallel_n64','retro64_fbconv','yabause','mednafen_saturn'}
 UI_NUMERIC={'ui_mean_ms','ui_p95_ms','ui_max_ms','ui_animation_p95_ms','ui_fps','ui_frames','ui_animation_mean_ms','ui_animation_frames','ui_rss_kib','ui_compose_mean_ms','ui_transfer_mean_ms','ui_idle_frames','ui_frame_count','ui_composition_p95_ms','ui_transfer_p95_ms','ui_p50_ms','ui_p99_ms','ui_animation_over_16ms'}
 def base():return p.base()/'remote-diagnostics'
 def config_path():return base()/'settings.json'
@@ -161,7 +161,7 @@ def hardware():
 def report(reason):
     data={'schema':1,'release':'R12','system_release':'R13','created_utc':utc(),'reason':reason,'device_id':device(),'report_id':uuid.uuid4().hex,'hardware':hardware(),'events':[]}
     version=p.read(Path('/usr/local/share/retrolinux/version'))
-    if re.fullmatch(r'0\.1\.13\.[01234](?:\+[0-9]+)?',version):data['package_version']=version
+    if re.fullmatch(r'0\.1\.13\.[012345](?:\+[0-9]+)?',version):data['package_version']=version
     for channel in EVENTS:
         rows=[]
         for suffix in ('.2','.1',''):
@@ -185,7 +185,7 @@ def report(reason):
     try:
         import retrolinux_diagnostic_full as full
         current=full.latest()
-        if current and current.get("release") not in ("R13","R13.1","R13.2","R13.3","R13.4"):current=None
+        if current and current.get("release") not in ("R13","R13.1","R13.2","R13.3","R13.4","R13.5"):current=None
         complete=full.remote_snapshot(current)
         if complete:data["complete"]=complete
         # New relay accepts this strictly allowlisted extension. Older relay

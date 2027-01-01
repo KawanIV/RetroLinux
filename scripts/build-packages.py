@@ -5,15 +5,15 @@ Every build emits a complete component set; clients compare content digests.
 import hashlib,json,os,shutil,subprocess,sys,tempfile
 from pathlib import Path
 root=Path(sys.argv[1]);dest=Path(sys.argv[2]);dest.mkdir(parents=True,exist_ok=True)
-version=os.environ.get('RETROLINUX_PACKAGE_VERSION','0.1.13.4')
+version=os.environ.get('RETROLINUX_PACKAGE_VERSION','0.1.13.5')
 revision=root/'usr/local/share/retrolinux/version'
 revision.parent.mkdir(parents=True,exist_ok=True);revision.write_text(version+'\n')
 groups={
  'interface':['usr/local/bin/retrolinux-menu'],
  'resources':['usr/local/share/retrolinux','usr/share/retrolinux'],
  'tools':['usr/local/bin','usr/local/libexec'],
- # Only own cores; Debian libretro-info is deliberately left with apt.
- 'cores':['usr/lib/retrolinux/cores'],
+ # Own cores and the unique Retro64 info; Debian's core metadata stays with apt.
+ 'cores':['usr/lib/retrolinux/cores','usr/share/libretro/info/retro64_fbconv_libretro.info'],
  'modern':['opt/retrolinux/modern']}
 def hashfile(f,algorithm='sha256'):
     with f.open('rb') as s:return hashlib.file_digest(s,algorithm).hexdigest()

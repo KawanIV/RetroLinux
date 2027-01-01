@@ -81,14 +81,21 @@ class LaunchProfile:
         if requested not in MODES:requested=selected()
         self.mode=effective(requested);self.values=tuning(self.mode,system) if requested in ("auto","legacy") else {};self.values.update(launch_tuning(system,game));self.tmp=None
         self.n64_resolution="auto";self.n64_renderer="auto";self.core_options={}
-        if system=="N64" and core in ("mupen64plus_next_libretro","parallel_n64_libretro"):
+        if system=="N64" and core in ("mupen64plus_next_libretro","parallel_n64_libretro","retro64_fbconv_libretro"):
+            next_based=core!="parallel_n64_libretro"
+            # Retro64 shares its upstream library name; isolate its saves/states.
+            # The existing Mupen64Plus-Next files must never be overwritten.
+            if core=="retro64_fbconv_libretro":
+                root=profiles.data_root(profiles.active())
+                self.values.update({"savefile_directory":str(root/"Saves"/"Retro64-0.5.1"),
+                                    "savestate_directory":str(root/"States"/"Retro64-0.5.1")})
             value=profiles.read(profiles.base()/"n64-resolution","auto")
             if value not in N64_RESOLUTIONS:value="auto"
             self.n64_resolution="320x240" if value=="auto" and self.mode=="legacy" else value
             if self.n64_resolution in ("320x240","640x480"):
-                key="mupen64plus-43screensize" if core=="mupen64plus_next_libretro" else "parallel-n64-screensize"
+                key="mupen64plus-43screensize" if next_based else "parallel-n64-screensize"
                 self.core_options[key]=self.n64_resolution
-                if core=="mupen64plus_next_libretro":
+                if next_based:
                     self.core_options["mupen64plus-aspect"]="4:3"
             if core=="parallel_n64_libretro":
                 renderer=profiles.read(profiles.base()/"n64-renderer","auto")
@@ -100,6 +107,8 @@ class LaunchProfile:
         if not self.values:return args
         # Explicit per-launch override; do not persist preferences applied here.
         try:
+            for key in ("savefile_directory","savestate_directory"):
+                if key in self.values:Path(self.values[key]).mkdir(mode=0o700,parents=True,exist_ok=True)
             self.tmp=tempfile.TemporaryDirectory(prefix="retrolinux-performance-")
             path=Path(self.tmp.name)/"performance.cfg"
             if self.core_options:
@@ -121,7 +130,9 @@ class LaunchProfile:
                 args=list(args);i=args.index("--appendconfig")+1;args[i]+="|"+str(path);return args
             return args[:3]+["--appendconfig",str(path)]+args[3:]
         except OSError:
-            self.close();return args
+            self.close()
+            if "savestate_directory" in self.values:raise RuntimeError("Não foi possível separar os saves e estados do Retro64.")
+            return args
     def close(self):
         if self.tmp:
             self.tmp.cleanup();self.tmp=None

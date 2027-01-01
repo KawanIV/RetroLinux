@@ -31,6 +31,7 @@ jobs:
       - name: Real libretro ABI and relay tests
         run: |
           python3 -B tests/test-r13.py
+          python3 -B tests/test-r135.py
           node tests/test-report-relay.js
       - name: Real RetroArch integration (synthetic core only)
         run: |

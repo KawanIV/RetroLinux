@@ -246,7 +246,7 @@ def rows(page,refresh=False):
     elif page in ("remote-diagnostic","remote-history","remote-advanced"):remote_menu.rows(page,row)
     elif page=="update":
         live=Path("/run/live/medium/live/filesystem.squashfs").exists()
-        row("","Versão instalada",p.read(Path("/usr/local/share/retrolinux/version"),"R13.4"),"Atualizações do sistema somente após instalação em disco.")
+        row("","Versão instalada",p.read(Path("/usr/local/share/retrolinux/version"),"R13.5"),"Atualizações do sistema somente após instalação em disco.")
         row("check-update" if not live else "","Verificar atualizações","Buscar" if not live else "Após instalar","Consulta manifesto assinado do projeto.")
         row("install-update" if not live else "","Instalar atualização","Confirmar" if not live else "Após instalar","Exige autorização administrativa, internet e espaço livre.","choice" if not live else "")
         row("update-history","Histórico de atualizações","Abrir","Registro de versões instaladas e recuperadas.","page")

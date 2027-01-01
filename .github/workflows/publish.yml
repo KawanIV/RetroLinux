@@ -51,10 +51,22 @@ jobs:
           printf '%s' "$SIGN_KEY" | gpg --batch --import
           manifest=$(find output -name manifest.json -path '*/packages/*' -print -quit)
           test -n "$manifest"
+          # Publish corresponding Retro64 source before the signed manifest.
+          # Older approved builds may predate the extra core.
+          source=$(find output -name 'retro64-0.5.1-source-8623e49.tar.gz' -path '*/sources/*' -print -quit)
+          version=$(jq -r .version "$manifest")
+          if dpkg --compare-versions "$version" ge 0.1.13.5; then
+            test -n "$source" && test -s "$source.sha256"
+            (cd "$(dirname "$source")" && sha256sum -c "$(basename "$source").sha256")
+          fi
+          if [[ -n "$source" ]]; then source=$(realpath "$source"); fi
           cd "$(dirname "$manifest")"
           gpg --batch --yes --detach-sign --output manifest.json.sig manifest.json
           # Create first, then upload packages before the manifest. A client
           # seeing an older manifest will fail closed if assets are absent.
           gh release view "$CHANNEL" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$CHANNEL" --repo "$GITHUB_REPOSITORY" --title "RetroLinux $CHANNEL" --prerelease
           gh release upload "$CHANNEL" ./*.deb --repo "$GITHUB_REPOSITORY" --clobber
+          if [[ -n "$source" ]]; then
+            gh release upload "$CHANNEL" "$source" "$source.sha256" --repo "$GITHUB_REPOSITORY" --clobber
+          fi
           gh release upload "$CHANNEL" manifest.json manifest.json.sig --repo "$GITHUB_REPOSITORY" --clobber

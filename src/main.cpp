@@ -1,5 +1,6 @@
 #include <SDL.h>
 #include "telemetry.hpp"
+#include "marquee.hpp"
 #include "avatars.hpp"
 #include "avatar16.hpp"
 #include "emblems.hpp"
@@ -121,7 +122,7 @@ using TextKey=std::tuple<TTF_Font*,string,uint32_t>;
 std::map<TextKey,TextImage> texts;
 size_t textBytes=0;uint64_t textClock=0;
 void clearTexts(){for(auto& entry:texts)SDL_DestroyTexture(entry.second.t);texts.clear();textBytes=0;}
-void txt(SDL_Renderer* r,TTF_Font* f,const string& s,int x,int y,SDL_Color c,int maxw=10000){
+void txt(SDL_Renderer* r,TTF_Font* f,const string& s,int x,int y,SDL_Color c,int maxw=10000,int scroll=0){
  if(!f||s.empty()||maxw<=0)return;
  TextKey key{f,s,(uint32_t(c.r)<<24)|(uint32_t(c.g)<<16)|(uint32_t(c.b)<<8)|c.a};
  auto it=texts.find(key);
@@ -133,10 +134,10 @@ void txt(SDL_Renderer* r,TTF_Font* f,const string& s,int x,int y,SDL_Color c,int
    auto old=std::min_element(texts.begin(),texts.end(),[](auto&a,auto&b){return a.second.used<b.second.used;});
    textBytes-=size_t(old->second.w)*old->second.h*4;SDL_DestroyTexture(old->second.t);texts.erase(old);
   }
-  if(bytes>4u*1024u*1024u){SDL_Rect dst{x,y,std::min(w,maxw),h},src{0,0,dst.w,h};SDL_RenderCopy(r,t,&src,&dst);SDL_DestroyTexture(t);return;}
+  if(bytes>4u*1024u*1024u){SDL_Rect dst{x,y,std::min(w,maxw),h},src{std::clamp(scroll,0,std::max(0,w-dst.w)),0,dst.w,h};SDL_RenderCopy(r,t,&src,&dst);SDL_DestroyTexture(t);return;}
   it=texts.emplace(std::move(key),TextImage{t,w,h,++textClock}).first;textBytes+=bytes;
  }
- auto& im=it->second;im.used=++textClock;SDL_Rect dst{x,y,std::min(im.w,maxw),im.h},src{0,0,dst.w,dst.h};SDL_RenderCopy(r,im.t,&src,&dst);
+ auto& im=it->second;im.used=++textClock;SDL_Rect dst{x,y,std::min(im.w,maxw),im.h},src{std::clamp(scroll,0,std::max(0,im.w-dst.w)),0,dst.w,dst.h};SDL_RenderCopy(r,im.t,&src,&dst);
 }
 // Horizonte: original console-inspired dashboard, no commercial dashboard assets.
 const SDL_Color hzBg{245,246,250,255}, hzPanel{225,228,235,255}, hzMuted{82,88,96,255},
@@ -278,7 +279,7 @@ struct Menu{
   if(rc==0){sigset_t signals;sigemptyset(&signals);sigaddset(&signals,SIGPIPE);posix_spawnattr_setsigdefault(&attr,&signals);posix_spawnattr_setflags(&attr,POSIX_SPAWN_SETSIGDEF);rc=posix_spawnp(&p,argv[0],nullptr,&attr,argv.data(),environ);posix_spawnattr_destroy(&attr);}
   if(rc!=0){launchWaiting=false;endMotion();status="Não foi possível abrir o aplicativo.";restore();return;}child=p;char childState[64];std::snprintf(childState,sizeof(childState),"child tela_%d %d",modern()?screen:10+system,int(child));telemetry::message("beat",childState);status.clear();
  }
- void restore(){if(appsWindow){SDL_ShowWindow(appsWindow);appsDirty=true;}launchWaiting=false;endMotion();forcePresent=true;SDL_RestoreWindow(w);SDL_ShowWindow(w);SDL_RaiseWindow(w);SDL_SetWindowInputFocus(w);for(int i=0;i<SDL_NumJoysticks();i++)connect(i);SDL_FlushEvents(SDL_KEYDOWN,SDL_KEYUP);SDL_FlushEvents(SDL_CONTROLLERAXISMOTION,SDL_CONTROLLERBUTTONUP);dirty=true;}
+ void restore(){profilePointer(-1,-1);if(appsWindow){SDL_ShowWindow(appsWindow);appsDirty=true;}launchWaiting=false;endMotion();forcePresent=true;SDL_RestoreWindow(w);SDL_ShowWindow(w);SDL_RaiseWindow(w);SDL_SetWindowInputFocus(w);for(int i=0;i<SDL_NumJoysticks();i++)connect(i);SDL_FlushEvents(SDL_KEYDOWN,SDL_KEYUP);SDL_FlushEvents(SDL_CONTROLLERAXISMOTION,SDL_CONTROLLERBUTTONUP);dirty=true;}
  bool liveInstallerAvailable()const{static const bool live=[](){std::error_code ec;return fs::exists("/run/live/medium/live/filesystem.squashfs",ec);}();return live;}
  int powerItemCount()const{return (liveInstallerAvailable()||(windowed&&previewData))?4:3;}
  void powerFailure(){pendingPower=0;powerLaunchPending=false;powerPid=-1;powerWaitNotice=false;power=true;powerConfirm=false;selected=0;if(appsWindow){SDL_ShowWindow(appsWindow);appsDirty=true;}notify("Não foi possível encerrar o sistema");status="O sistema recusou a operação de energia.";dirty=true;}
@@ -364,8 +365,15 @@ struct Menu{
     }return;
    }
   }
+  if(e.type==SDL_MOUSEMOTION){
+   int x=e.motion.x,y=e.motion.y,ww,hh;SDL_GetWindowSize(w,&ww,&hh);
+   if(!logicalPoint(ww,hh,x,y))x=y=-1;
+   profilePointer(x,y);
+  }else if(e.type==SDL_KEYDOWN||e.type==SDL_CONTROLLERBUTTONDOWN||(e.type==SDL_CONTROLLERAXISMOTION&&abs(e.caxis.value)>controllerThreshold)||e.type==SDL_MOUSEBUTTONDOWN){
+   profilePointer(-1,-1);
+  }
   if(e.type==SDL_QUIT){if(windowed)done=true;return;}
-  if(e.type==SDL_WINDOWEVENT){if(e.window.event==SDL_WINDOWEVENT_EXPOSED||e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED||e.window.event==SDL_WINDOWEVENT_RESTORED){forcePresent=true;dirty=true;}return;}
+  if(e.type==SDL_WINDOWEVENT){if(e.window.event==SDL_WINDOWEVENT_LEAVE||e.window.event==SDL_WINDOWEVENT_FOCUS_LOST)profilePointer(-1,-1);if(e.window.event==SDL_WINDOWEVENT_EXPOSED||e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED||e.window.event==SDL_WINDOWEVENT_RESTORED){forcePresent=true;dirty=true;}return;}
   if(e.type==SDL_CONTROLLERDEVICEADDED||e.type==SDL_JOYDEVICEADDED){connect(e.cdevice.which);telemetry::message("time","controller_connected",0);return;}
   if(e.type==SDL_CONTROLLERDEVICEREMOVED){auto it=pads.find(e.cdevice.which);if(it!=pads.end()){SDL_GameControllerClose(it->second);pads.erase(it);}releasePad(e.cdevice.which);telemetry::message("time","controller_disconnected",0);axis=0;comboStart=comboSelect=comboUsed=false;dirty=true;return;}
   if(e.type==SDL_MOUSEBUTTONDOWN&&e.button.windowID==SDL_GetWindowID(w)&&!(SDL_GetWindowFlags(w)&SDL_WINDOW_INPUT_FOCUS))SDL_SetWindowInputFocus(w);
@@ -846,6 +854,21 @@ int main(int argc,char** argv){
   menu.dashTab(1);if(menu.libMode!=1)return 1;menu.draw();if(!menu.frameOk)return 1;
   menu.dashBack();if(menu.screen!=2)return 1;
   menu.showProfiles();menu.draw();if(menu.screen!=5||!menu.frameOk)return 1;
+  // Regression: a real SDL-rendered frame must expose a long profile name
+  // on hover and stop scrolling on mouse leave; no idle redraw work.
+  {
+   auto savedProfiles=menu.profiles;auto savedActive=menu.activeProfile;
+   menu.endMotion();menu.microStart=0;menu.focusStart=0;menu.toastUntil=0;
+   menu.profiles={{"default","MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM"}};
+   menu.activeProfile="default";menu.dashIndex=0;menu.dirty=true;menu.draw();
+   menu.profilePointer(150,320);menu.draw();
+   if(menu.marqueeKey.empty()||menu.marqueeDistance<=0)return 1;
+   menu.marqueeSince=menu.millis()-1200;menu.tickProfileMarquee();menu.draw();
+   if(menu.marqueeLast<=0||!menu.frameOk)return 1;
+   menu.profilePointer(-1,-1);menu.draw();
+   if(!menu.marqueeKey.empty()||menu.marqueeLast!=0||menu.profileMarqueeActive())return 1;
+   menu.profiles=std::move(savedProfiles);menu.activeProfile=savedActive;menu.dirty=true;
+  }
   menu.theme="classic";menu.system=-1;menu.home=0;menu.dirty=true;menu.draw();
   for(int i=0;i<consoleCount;i++){menu.home=i;menu.activate();if(menu.system!=i)return 1;menu.draw();if(!menu.frameOk)return 1;menu.back();}
   menu.home=consoleCount+3;menu.activate();if(!menu.power)return 1;
@@ -874,7 +897,7 @@ int main(int argc,char** argv){
  std::string line;std::ifstream proc("/proc/self/status");while(std::getline(proc,line))if(line.rfind("VmRSS:",0)==0)break;
  std::cerr<<"Menu desenhado: "<<std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count()<<" ms; uptime "<<seconds<<" s; "<<line<<std::endl;}
  auto lastBeat=telemetry::Clock::now()-std::chrono::seconds(2);
- if(!smoke){while(!menu.done){if(telemetry::elapsed(lastBeat)>=1000){char state[64];std::snprintf(state,sizeof(state),"%s tela_%d %d",menu.child>0?"child":"idle",menu.modern()?menu.screen:10+menu.system,int(menu.child));telemetry::message("beat",state);lastBeat=telemetry::Clock::now();}SDL_Event e;if(SDL_WaitEventTimeout(&e,menu.child>0?(menu.launchWaiting?100:200):(menu.motionActive()?menu.motionInterval():menu.nativeTask.valid()||menu.scanTask.valid()||menu.pictureTask.valid()?50:500))){menu.event(e);for(int n=0;n<64&&SDL_PollEvent(&e);++n)menu.event(e);}menu.poll();if(menu.launchWaiting&&menu.child>0){if(menu.millis()-menu.launchAt>=15000){menu.launchWaiting=false;menu.endMotion();telemetry::message("time","janela_app_timeout",15000);}else{menu.dirty=true;menu.draw();}}if(menu.child<=0){menu.pollNative();menu.tickNativeDownloads();menu.pollLibrary();menu.pollPicture();menu.pollHeroShot();menu.tickDisplays();menu.tickDashboard();menu.tickMotion();menu.tickToast();menu.draw();}}}if(menu.fatalFrame)exitStatus=1;}
+ if(!smoke){while(!menu.done){if(telemetry::elapsed(lastBeat)>=1000){char state[64];std::snprintf(state,sizeof(state),"%s tela_%d %d",menu.child>0?"child":"idle",menu.modern()?menu.screen:10+menu.system,int(menu.child));telemetry::message("beat",state);lastBeat=telemetry::Clock::now();}SDL_Event e;if(SDL_WaitEventTimeout(&e,menu.child>0?(menu.launchWaiting?100:200):(menu.motionActive()?menu.motionInterval():menu.profileMarqueeActive()?33:menu.nativeTask.valid()||menu.scanTask.valid()||menu.pictureTask.valid()?50:500))){menu.event(e);for(int n=0;n<64&&SDL_PollEvent(&e);++n)menu.event(e);}menu.poll();if(menu.launchWaiting&&menu.child>0){if(menu.millis()-menu.launchAt>=15000){menu.launchWaiting=false;menu.endMotion();telemetry::message("time","janela_app_timeout",15000);}else{menu.dirty=true;menu.draw();}}if(menu.child<=0){menu.pollNative();menu.tickNativeDownloads();menu.pollLibrary();menu.pollPicture();menu.pollHeroShot();menu.tickDisplays();menu.tickDashboard();menu.tickMotion();menu.tickToast();menu.tickProfileMarquee();menu.draw();}}}if(menu.fatalFrame)exitStatus=1;}
  if(gpuFrame)SDL_DestroyTexture(gpuFrame);
  if(gpu)SDL_DestroyRenderer(gpu);
  SDL_DestroyRenderer(r);SDL_FreeSurface(canvas);SDL_DestroyWindow(w);TTF_Quit();SDL_Quit();return exitStatus;

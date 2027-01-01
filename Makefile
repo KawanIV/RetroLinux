@@ -5,7 +5,7 @@ CXXFLAGS += -flto
 endif
 SDL_FLAGS := $(shell pkg-config --cflags --libs sdl2 SDL2_ttf SDL2_image 2>/dev/null)
 all: retrolinux-menu retrolinux-libretro-meter.so
-retrolinux-menu: src/main.cpp src/dashboard.hpp src/telemetry.hpp src/visuals.hpp src/sounds.hpp src/avatars.hpp src/avatar16.hpp src/avatar16_schema.hpp src/emblems.hpp src/profile_stats.hpp src/r113.hpp
+retrolinux-menu: src/main.cpp src/marquee.hpp src/dashboard.hpp src/telemetry.hpp src/visuals.hpp src/sounds.hpp src/avatars.hpp src/avatar16.hpp src/avatar16_schema.hpp src/emblems.hpp src/profile_stats.hpp src/r113.hpp
 	$(CXX) $(CXXFLAGS) $< -o $@ $(SDL_FLAGS)
 retrolinux-libretro-meter.so: src/libretro_meter.c
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared $< -ldl -o $@
@@ -55,6 +55,7 @@ test: retrolinux-menu retrolinux-libretro-meter.so
 	python3 -B tests/test-network-signal.py
 	bash tests/test-watchdog.sh
 	python3 -B tests/test-r13.py
+	python3 -B tests/test-r135.py
 preview: retrolinux-menu
 	bash tests/preview.sh ./retrolinux-menu dist/preview
 clean:

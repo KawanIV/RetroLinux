@@ -48,7 +48,7 @@ void drawProfileStats(const string& id,const string& name){
   return;
  }
  auto& st=profileStats(id);
- emblem(emblemValue(id),{681,174,86,86});txt(r,medium.p,name,783,184,hzText,390);
+ emblem(emblemValue(id),{681,174,86,86});profileText(medium.p,name,{783,184,390,32},hzText,{783,174,390,48});
  txt(r,small.p,id==activeProfile?"Perfil ativo":"Perfil disponível",784,221,rlGreen,380);
  for(int i=0;i<3;i++)statKpi({681+i*166,269,160,64},i==0?"Tempo de jogo":i==1?"Jogos":"Sessões",i==0?timeLabel(st.seconds):i==1?std::to_string(st.games.size()):std::to_string(st.sessions));
  auto label=[&](int y,const string& a,const string& b){txt(r,small.p,a,685,y,hzMuted,162);txt(r,small.p,b,852,y,hzText,320);};
@@ -63,7 +63,7 @@ void drawProfileStats(const string& id,const string& name){
 }
 void drawStatsDetails(){
  auto& st=profileStats(statsProfileId);string name="Jogador";for(auto&p:profiles)if(p.id==statsProfileId)name=p.name;
- txt(r,titleFont.p,"Estatísticas de "+name,88,91,hzText,1100);
+ profileText(titleFont.p,"Estatísticas de "+name,{88,91,1100,46},hzText,{88,86,1100,51});
  statKpi({88,143,266,66},"Tempo registrado",timeLabel(st.seconds));statKpi({363,143,266,66},"Jogos diferentes",std::to_string(st.games.size()));statKpi({638,143,266,66},"Sessões concluídas",std::to_string(st.sessions));statKpi({913,143,279,66},"Conquistas consultadas",st.raAvailable&&st.awards>=0?std::to_string(st.awards):"Não sincronizado");
  fill(r,{88,221,410,409},hzPanel);fill(r,{508,221,344,409},hzPanel);fill(r,{862,221,330,409},hzPanel);
  txt(r,medium.p,"Tempo por console",105,235,hzText,380);long long max=std::max(1LL,*std::max_element(st.consoles.begin(),st.consoles.end()));

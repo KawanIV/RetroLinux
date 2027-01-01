@@ -33,7 +33,7 @@ def request(pid,endpoint,*,paused=False,**args):
     fields={"r":endpoint,**args}
     if endpoint!="gameinfolist":fields.update(u=user,t=token)
     try:
-        req=urllib.request.Request("https://retroachievements.org/dorequest.php",data=urllib.parse.urlencode(fields).encode(),headers={"User-Agent":"RetroLinux/0.1.13.4","Accept":"application/json"})
+        req=urllib.request.Request("https://retroachievements.org/dorequest.php",data=urllib.parse.urlencode(fields).encode(),headers={"User-Agent":"RetroLinux/0.1.13.5","Accept":"application/json"})
         with urllib.request.build_opener(NoRedirect()).open(req,timeout=6) as r:
             raw=r.read(4*1024*1024+1)
         if len(raw)>4*1024*1024:raise ValueError
@@ -87,7 +87,7 @@ def art(pid,key,url):
         target.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
         # Bound disk use. Images are never fetched in gameplay or during SDL drawing.
         if sum(1 for _ in target.parent.glob("*.png"))>=1500:return
-        req=urllib.request.Request(url,headers={"User-Agent":"RetroLinux/0.1.13.4"})
+        req=urllib.request.Request(url,headers={"User-Agent":"RetroLinux/0.1.13.5"})
         with urllib.request.build_opener(NoRedirect()).open(req,timeout=2) as r:raw=r.read(512*1024+1)
         if not 24<=len(raw)<=512*1024 or raw[:8]!=b"\x89PNG\r\n\x1a\n":return
         w,h=int.from_bytes(raw[16:20],"big"),int.from_bytes(raw[20:24],"big")

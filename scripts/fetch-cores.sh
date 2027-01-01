@@ -9,6 +9,10 @@ project=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 core_list=$(python3 -B "$project/config/includes.chroot/usr/local/bin/retrolinux-emulators" --list-cores)
 mapfile -t cores <<< "$core_list"
 for core in "${cores[@]}"; do
+  if [[ "$core" == retro64_fbconv ]]; then
+    bash "$project/scripts/build-retro64.sh" "$dest" "${RETROLINUX_RETRO64_SOURCES_DIR:?Diretório de fontes obrigatório}"
+    continue
+  fi
   name="${core}_libretro.so"
   archive="$cache/$name.zip"
   if [[ ! -s "$archive" ]]; then

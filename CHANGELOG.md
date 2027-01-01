@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## R13.5 — teste do atualizador
+- Letreiro sob o cursor em nomes longos do cabeçalho e perfis, utilizando texturas existentes.
+- Retro64 0.5.1 (candidato RGBA16) como terceiro núcleo de N64, sem alterar o padrão Mupen64Plus-Next.
+- Compila o código-fonte fixado pelo projeto Retro64 e empacota núcleo e metadados no componente cores; publica as fontes correspondentes.
+- Saves/estados do Retro64 são isolados dos outros núcleos; diagnóstico identifica o novo núcleo.
+- Mantém o instalador funcional da R13.4; validação completa da atualização em hardware pendente.
+
 ## R13.4 — correção da limpeza do modo Live
 - Substitui a lista fixa de remoção do Calamares pela lista de pacotes Live realmente presentes no banco dpkg.
 - Simula a transação offline antes de particionar, durante a montagem da ISO e antes da remoção efetiva; bloqueia alterações fora da lista permitida.

@@ -633,6 +633,47 @@ SDL_Rect profileTile(int i)const{return {94+(i%2)*282,159+(i/2)*228,274,218};}
 SDL_Rect toolbarTile(int i)const{static const SDL_Rect t[]={{503,100,235,52},{748,100,210,52},{968,100,115,52},{1093,100,92,52}};return t[i];}
 SDL_Rect listToggle(int i)const{return {322+i*84,100,78,52};}
 SDL_Rect profileAction(int i)const{return {681+(i%2)*249,523+(i/2)*43,242,39};}
+// Only overflowed profile labels register a hover target. Cached SDL text
+// textures are clipped with a source offset; idle frames remain idle.
+int marqueeX=-1,marqueeY=-1,marqueeDistance=0,marqueeLast=0;
+std::uint64_t marqueeSince=0;
+string marqueeKey;
+bool marqueeSeen=false;
+std::vector<SDL_Rect> marqueeHits;
+int profileHit(int x,int y)const{
+ for(int i=0;i<int(marqueeHits.size());i++)if(contains(marqueeHits[i],x,y))return i;
+ return -1;
+}
+void profilePointer(int x,int y){
+ int old=profileHit(marqueeX,marqueeY),next=profileHit(x,y);
+ marqueeX=x;marqueeY=y;
+ if(old!=next){marqueeKey.clear();marqueeDistance=marqueeLast=0;dirty=true;}
+}
+bool profileMarqueeActive()const{
+ return !marqueeKey.empty()&&modern()&&!power&&child<=0&&!pendingPower&&!motionActive()&&!nativeEditing&&!nativeChoosing&&!appEditing&&!searching&&!avatarChoosing;
+}
+void tickProfileMarquee(){
+ if(profileMarqueeActive()&&marquee::offset(marqueeDistance,millis()-marqueeSince)!=marqueeLast)dirty=true;
+}
+void profileText(TTF_Font* f,const string& name,SDL_Rect q,SDL_Color color,SDL_Rect hit,bool center=false){
+ int width=0,height=0;
+ if(!f||TTF_SizeUTF8(f,name.c_str(),&width,&height)!=0)return;
+ int x=q.x+(center?std::max(0,(q.w-width)/2):0);
+ int y=q.y+(center?std::max(0,(q.h-height)/2):0);
+ int shift=0;
+ if(width>q.w&&!secondaryDrawing){
+  marqueeHits.push_back(hit);
+  if(contains(hit,marqueeX,marqueeY)&&!power&&!nativeEditing&&!nativeChoosing&&!appEditing&&!searching&&!avatarChoosing){
+   string key=std::to_string(q.x)+":"+std::to_string(q.y)+":"+name;
+   if(key!=marqueeKey){marqueeKey=key;marqueeSince=millis();}
+   marqueeSeen=true;marqueeDistance=width-q.w;
+   shift=marquee::offset(marqueeDistance,millis()-marqueeSince);
+   marqueeLast=shift;
+  }
+ }
+ txt(r,f,name,x,y,color,q.w,shift);
+}
+
 #include "profile_stats.hpp"
 SDL_Rect achievementAction(int i)const{return {674,478+i*68,502,56};}
 bool previewData=false;
@@ -946,10 +987,10 @@ void header(){
  if(notebookBattery>=0){SDL_Rect b{1006,31,48,20};outline(r,b,hzMuted);fill(r,{1055,36,4,10},hzMuted);fill(r,{1009,34,std::max(0,42*notebookBattery/100),14},notebookBattery<20?SDL_Color{194,71,48,255}:rlGreen);txt(r,small.p,std::to_string(notebookBattery)+"%",1007,53,hzMuted,53);}
 
  brand(60,19,48);txt(r,logoFont.p,"Retro",116,28,hzText);int wid=0,hei=0;TTF_SizeUTF8(logoFont.p,"Retro",&wid,&hei);
- txt(r,logoFont.p,"Linux",116+wid,28,rlGreen);int linuxWidth=0;TTF_SizeUTF8(logoFont.p,"Linux",&linuxWidth,&hei);txt(r,small.p,"R13.4",123+wid+linuxWidth,33,hzText);
+ txt(r,logoFont.p,"Linux",116+wid,28,rlGreen);int linuxWidth=0;TTF_SizeUTF8(logoFont.p,"Linux",&linuxWidth,&hei);txt(r,small.p,"R13.5",123+wid+linuxWidth,33,hzText);
  if(screen<=1||screen==6){const char* tabs[]={"Início","Apps","Configurações"};for(int i=0;i<3;i++)centerText(nav.p,tabs[i],{409+i*154,16,154,45},hzText);int i=screen==0?0:screen==6?1:2;fill(r,{429+i*154,65,114,6},hzLime);}
  else{const char* title[]={"","","Emuladores","Biblioteca de jogos","Conquistas","Perfis","Apps","Configurações","Escolher emblema","Estatísticas"};centerText(nav.p,screen==5&&playerSelection>=0?"Selecionar perfil • P"+std::to_string(playerSelection+1):(screen==7&&nativePage=="first-run")?"Configuração inicial":(screen==7&&(nativePage.rfind("ra-",0)==0||nativePage.rfind("ra:",0)==0||nativePage=="retrolinux-achievements"))?"Conquistas":title[screen],{350,15,620,53},hzText);}
- if(!pads.empty())playerHeader();else{fill(r,{1087,10,180,52},hzPanel);avatar(activeProfile,1093,16,40);txt(r,nav.p,profileName(),1140,27,hzText,118);}
+ if(!pads.empty())playerHeader();else{fill(r,{1087,10,180,52},hzPanel);avatar(activeProfile,1093,16,40);profileText(nav.p,profileName(),{1140,27,118,32},hzText,{1087,10,180,52});}
 }
 void footer(){
  drawPageArrows();
@@ -963,6 +1004,7 @@ void footer(){
  else{button(1030,"A","Selecionar");button(1174,"B","Voltar");}
 }
 void dashDraw(){
+ marqueeHits.clear();marqueeSeen=false;
  hzBackground(r);header();
  if(screen==6)drawApps();
  else if(screen==7)drawNative();
@@ -1031,7 +1073,7 @@ void dashDraw(){
  }else if(screen==4){
   icon(r,"trophy",96,91,42,rlGreen,hzBg);txt(r,titleFont.p,"Conquistas",148,94,rlGreen);
   auto user=account();fill(r,{94,154,560,470},rlGreen);fill(r,{666,154,525,470},rlGreen);
-  avatar(activeProfile,134,190,128);txt(r,titleFont.p,profileName(),286,214,rlWhite,350);
+  avatar(activeProfile,134,190,128);profileText(titleFont.p,profileName(),{286,214,350,44},rlWhite,{286,208,350,48});
   txt(r,medium.p,user.empty()?"Conta não vinculada":"Conta: "+user,286,264,rlWhite,346);
   icon(r,"trophy",278,335,124,rlWhite,rlGreen);
   auto& ra=profileStats(activeProfile);if(ra.raAvailable)centerText(medium.p,std::to_string(ra.hard)+" pts HC  •  "+std::to_string(ra.soft)+" pts SC",{110,468,528,40},rlWhite);
@@ -1050,7 +1092,7 @@ void dashDraw(){
    string name=create?"Novo perfil":profiles[i].name;
    if(create)icon(r,"plus",q.x+(q.w-76)/2,q.y+31,76,rlWhite,col);
    else avatar(profiles[i].id,q.x+(q.w-104)/2,q.y+18,104);
-   centerText(medium.p,name,{q.x+12,q.y+132,q.w-24,39},rlWhite);
+   profileText(medium.p,name,{q.x+12,q.y+132,q.w-24,39},rlWhite,q,true);
    if(!create&&profiles[i].id==activeProfile)centerText(small.p,"Perfil ativo",{q.x+12,q.y+174,q.w-24,26},rlWhite);
    if(chosen)outline(r,q,rlWhite);
   }
@@ -1058,6 +1100,7 @@ void dashDraw(){
   string name=dashIndex<int(profiles.size())?profiles[dashIndex].name:"Novo perfil";
   drawProfileStats(id,name);
  }
+ if(!marqueeSeen){marqueeKey.clear();marqueeDistance=marqueeLast=0;}
  footer();if(!status.empty())txt(r,small.p,status,94,631,{153,54,24,255},1100);
 }
 

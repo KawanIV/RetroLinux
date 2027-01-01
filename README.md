@@ -19,7 +19,7 @@ Sistema de jogos leve para computadores convencionais, baseado no Debian GNU/Lin
 
 Um PC antigo pode continuar sendo uma boa máquina de jogos. O RetroLinux reduz a complexidade do desktop tradicional e inicia diretamente em uma interface própria, operável com controle, teclado ou mouse. O objetivo é compatibilidade, estabilidade e desempenho, sem eliminar recursos importantes como segurança, drivers e acesso aos arquivos.
 
-> **Estado do projeto:** R13.4 é uma versão de desenvolvimento, rumo à 1.0. Esta revisão corrige a remoção de pacotes exclusivos do modo Live, preservando as correções do GRUB offline em BIOS Legacy e UEFI x64 e a configuração inicial animada. A instalação completa ainda requer teste em VM e hardware real. Não há uma classificação de compatibilidade universal nem uma promessa de FPS. Valide o hardware e faça backup antes de instalar.
+> **Estado do projeto:** R13.5 é uma versão de desenvolvimento, rumo à 1.0. Inclui letreiro nos nomes de perfil longos e Retro64 0.5.1 como alternativa experimental de N64. A instalação da R13.4 foi confirmada em teste; nesta revisão o instalador permanece inalterado (exceto identificação da versão). Não há uma classificação de compatibilidade universal nem uma promessa de FPS. Valide o hardware e faça backup antes de instalar.
 
 ## O que você encontra
 

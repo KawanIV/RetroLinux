@@ -25,7 +25,7 @@ jobs:
       - name: Build and validate
         id: build_iso
         env:
-          RETROLINUX_PACKAGE_VERSION: 0.1.13.4+${{ github.run_number }}
+          RETROLINUX_PACKAGE_VERSION: 0.1.13.5+${{ github.run_number }}
         run: bash GerarISO.sh
       - name: Boot smoke test (BIOS)
         run: |
@@ -48,6 +48,8 @@ jobs:
             dist/**/RetroLinux-*.iso.sha256
             dist/**/packages/*.deb
             dist/**/packages/manifest.json
+            dist/**/sources/retro64-0.5.1-source-8623e49.tar.gz
+            dist/**/sources/retro64-0.5.1-source-8623e49.tar.gz.sha256
             dist/**/quality-report.json
             dist/**/quality-tests.log
             dist/**/installer-check.txt

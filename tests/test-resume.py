@@ -40,9 +40,9 @@ class ResumeTest(unittest.TestCase):
 
     def test_core_download_list_unique(self):
         cores = subprocess.check_output(["python3", str(script.with_name("retrolinux-emulators")), "--list-cores"], text=True).splitlines()
-        self.assertEqual(len(cores), 12)
+        self.assertEqual(len(cores), 13)
         self.assertEqual(len(cores), len(set(cores)))
-        self.assertTrue({"mupen64plus_next", "parallel_n64", "yabause", "mednafen_saturn"} <= set(cores))
+        self.assertTrue({"mupen64plus_next", "parallel_n64", "retro64_fbconv", "yabause", "mednafen_saturn"} <= set(cores))
 
 
 if __name__ == "__main__":
