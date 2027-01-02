@@ -1,5 +1,15 @@
 # Histórico de versões
 
+## R13.6 — configurações simplificadas
+- Reorganiza Sistema, informações, idioma e horário, desempenho e opções avançadas.
+- Agrupa detalhes de hardware e drivers, com letreiros e barras de rolagem nos menus e na biblioteca.
+- Separa restaurar preferências de reset de fábrica com confirmação padrão Não.
+- Adiciona suspensão configurável, indicador de bateria opcional e terminal Ctrl+Alt+T (opt-in).
+- Reorganiza Vídeo e Áudio, acrescenta reversão de vídeo em 10 segundos, slider de volume e seleção da saída.
+- Aplica escala por console Libretro e por jogo, move o medidor de FPS para Jogos e emuladores e acrescenta HUD opcional.
+- Mantém Retro64 0.5.1, calibração, instalador e atualização assinada.
+- Validação de backend concluída; compilação SDL, ISO e teste de hardware pendentes.
+
 ## R13.5 — teste do atualizador
 - Letreiro sob o cursor em nomes longos do cabeçalho e perfis, utilizando texturas existentes.
 - Retro64 0.5.1 (candidato RGBA16) como terceiro núcleo de N64, sem alterar o padrão Mupen64Plus-Next.

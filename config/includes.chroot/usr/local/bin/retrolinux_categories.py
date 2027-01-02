@@ -6,15 +6,13 @@ import retrolinux_profiles as p
 
 CATEGORIES = {
     "category-system": [
-        ("system-general","Idioma e horário","Preferências regionais e energia."),
-        ("retrolinux-performance","Desempenho","Modo dos jogos, renderizador e calibração."),
-        ("system-info","Informações do sistema","Versão, hardware, armazenamento e suspensão."),
-        ("advanced-settings","Opções avançadas","Ajustes técnicos; mantenha os padrões se estiver tudo funcionando."),
-        ("first-setup","Configuração inicial","Assistente opcional; pode ser executado a qualquer momento."),
-        ("energy","Energia","Reiniciar ou desligar com confirmação."),
+        ("system-info","Informações do sistema","Versão, hardware e armazenamento."),
+        ("system-general","Idioma e horário","Preferências regionais."),
+        ("retrolinux-performance","Desempenho","Perfil de desempenho, renderizador e calibração."),
+        ("advanced-settings","Opções avançadas","Ajustes e restauração de fábrica."),
     ],
     "category-av": [
-        ("arandr","Vídeo e monitores","Resolução, modo de exibição, rotação e frequência."),
+        ("arandr","Vídeo","Resolução, modo de exibição, rotação e frequência."),
         ("pavucontrol","Áudio","Volume, silêncio e saída padrão."),
         ("game-video","Escala dos jogos","Proporção e resolução interna do N64."),
     ],
@@ -37,6 +35,7 @@ CATEGORIES = {
         ("retrolinux-achievements","RetroAchievements","Conta, conquistas e Hardcore."),
         ("save-manager","Saves","Estados e saves do perfil ativo."),
         ("game-bios","BIOS","Consulte arquivos de firmware locais sem enviá-los."),
+        ("fps-meter","Medidor de FPS","Painel de desempenho durante os jogos."),
     ],
     "category-maintenance": [
         ("storage","Armazenamento","Espaço disponível e por categoria."),
@@ -62,14 +61,14 @@ def category_rows(page,row,*,live=None,has_wifi=None,has_bt=None):
             row("",label,"Sem adaptador","Conecte um adaptador Wi-Fi para ativar esta opção.");continue
         if key=="blueman-manager" and not has_bt:
             row("",label,"Sem adaptador","Conecte um adaptador Bluetooth para ativar esta opção.");continue
-        row(key,label,"Abrir",description,"launch" if key in LAUNCH else "page")
-    if page in ("category-system","category-av","category-controls","category-games"):
-        row("reset-defaults","Restaurar padrões","Confirmar","Restaura apenas preferências locais da categoria; jogos, saves, perfis e contas permanecem.","choice")
+        row(key,label,"" if key not in LAUNCH else "Abrir",description,"launch" if key in LAUNCH else "page")
+    if page in ("category-system","category-controls","category-games"):
+        row("reset-defaults","Restaurar padrões","","Restaura apenas preferências locais da categoria; jogos, saves, perfis e contas permanecem.","confirm" if page=="category-system" else "choice")
 
 def reset(page):
     base=p.base()
     if page=="category-system":
-        for k,v in {"performance":"auto","menu-renderer":"software","game-mode":"false"}.items():p.atomic(base/k,v+"\n")
+        for k,v in {"performance":"auto","menu-renderer":"software","game-mode":"false","suspend-enabled":"false","battery-visible":"false","terminal-enabled":"false"}.items():p.atomic(base/k,v+"\n")
     elif page=="category-av":
         for k,v in {"game-display":"original","n64-resolution":"auto","n64-renderer":"auto","frame-meter":"on"}.items():p.atomic(base/k,v+"\n")
         # Current monitor and audio are not forced; preserve working hardware configuration.

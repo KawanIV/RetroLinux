@@ -56,6 +56,7 @@ test: retrolinux-menu retrolinux-libretro-meter.so
 	bash tests/test-watchdog.sh
 	python3 -B tests/test-r13.py
 	python3 -B tests/test-r135.py
+	python3 -B tests/test-r136.py
 preview: retrolinux-menu
 	bash tests/preview.sh ./retrolinux-menu dist/preview
 clean:

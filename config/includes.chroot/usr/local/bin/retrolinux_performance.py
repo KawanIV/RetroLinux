@@ -52,6 +52,14 @@ def tuning(mode,system):
                 "video_frame_delay":"0","video_hard_sync":"false"}
     return {}
 
+def resolve_display(system,game=None):
+    mode=game_options(profiles.key(system,game)).get("display","inherit") if game else "inherit"
+    if mode not in DISPLAY_MODES or mode=="inherit":
+        mode=profiles.read(profiles.base()/("scale-"+system),"inherit")
+    if mode not in DISPLAY_MODES or mode=="inherit":
+        mode=profiles.read(profiles.base()/"game-display","original")
+    return mode if mode in DISPLAY_MODES and mode!="inherit" else "original"
+
 def launch_tuning(system, game=None):
     # The default RetroArch f key toggles fullscreen; F9 mutes audio.
     # Keep gaming controls free of these shortcuts, even on migrated profiles.
@@ -65,14 +73,12 @@ def launch_tuning(system, game=None):
                     "input_player1_left":"nul","input_player1_right":"nul"})
     if profiles.read(profiles.base()/"controller-mode","auto")=="generic":
         out.update({"input_player1_joypad_index":"0","input_player1_a_btn":"1","input_player1_b_btn":"0","input_player1_x_btn":"3","input_player1_y_btn":"2","input_player1_l_btn":"4","input_player1_r_btn":"5","input_player1_select_btn":"6","input_player1_start_btn":"7","input_player1_l_x_minus_axis":"-0","input_player1_l_x_plus_axis":"+0","input_player1_l_y_minus_axis":"-1","input_player1_l_y_plus_axis":"+1"})
-    mode=game_options(profiles.key(system,game)).get("display","inherit") if game else "inherit"
-    if mode=="inherit":mode=profiles.read(profiles.base()/"game-display","original")
-    if mode=="fit":
-        out.update({"video_force_aspect":"true","aspect_ratio_index":"22","video_scale_integer":"false"})
-    elif mode=="stretch":
-        out.update({"video_force_aspect":"false","video_scale_integer":"false"})
-    elif mode=="integer":
-        out.update({"video_force_aspect":"true","video_scale_integer":"true"})
+    mode=resolve_display(system,game)
+    # Debian 13 RetroArch 1.20: 22 = core-provided aspect, not custom viewport.
+    # Emit ALL flags to replace stale per-profile values and avoid inheriting stretch.
+    out.update({"video_force_aspect":"false" if mode=="stretch" else "true",
+                "aspect_ratio_index":"22","video_scale_integer":"true" if mode=="integer" else "false",
+                "video_scale_integer_overscale":"false","video_fullscreen":"true"})
     return out
 
 class LaunchProfile:

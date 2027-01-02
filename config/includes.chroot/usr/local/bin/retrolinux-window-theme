@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Generate a session-only Openbox config, preserving bindings except the six media keys."""
+"""Generate session-only Openbox bindings for media keys and opted-in terminal."""
 import os
 import sys
 import xml.etree.ElementTree as ET
@@ -19,16 +19,20 @@ def media_bindings(root):
     tag=lambda name:f"{{{NS}}}{name}"
     keyboard=root.find(tag("keyboard"))
     if keyboard is None:keyboard=ET.SubElement(root,tag("keyboard"))
+    bindings={key:"/usr/local/bin/retrolinux-media-key "+value for key,value in MEDIA_KEYS.items()}
+    bindings["C-A-t"]="/usr/local/bin/retrolinux-terminal"
+    bindings["A-C-t"]="/usr/local/bin/retrolinux-terminal"
     for entry in list(keyboard.findall(tag("keybind"))):
         keys=(entry.get("key") or "").split()
-        if not any(k in MEDIA_KEYS for k in keys):continue
-        remaining=[k for k in keys if k not in MEDIA_KEYS]
+        if not any(k in bindings for k in keys):continue
+        remaining=[k for k in keys if k not in bindings]
         if remaining:entry.set("key"," ".join(remaining))
         else:keyboard.remove(entry)
-    for key,value in MEDIA_KEYS.items():
+    for key,value in bindings.items():
+        if key=="A-C-t":continue
         binding=ET.SubElement(keyboard,tag("keybind"),{"key":key})
         action=ET.SubElement(binding,tag("action"),{"name":"Execute"})
-        ET.SubElement(action,tag("command")).text="/usr/local/bin/retrolinux-media-key "+value
+        ET.SubElement(action,tag("command")).text=value
 def main():
     dest=Path(sys.argv[1])
     user=Path.home()/".config/openbox/rc.xml"

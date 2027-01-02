@@ -161,7 +161,7 @@ def hardware():
 def report(reason):
     data={'schema':1,'release':'R12','system_release':'R13','created_utc':utc(),'reason':reason,'device_id':device(),'report_id':uuid.uuid4().hex,'hardware':hardware(),'events':[]}
     version=p.read(Path('/usr/local/share/retrolinux/version'))
-    if re.fullmatch(r'0\.1\.13\.[012345](?:\+[0-9]+)?',version):data['package_version']=version
+    if re.fullmatch(r'0\.1\.13\.[0123456](?:\+[0-9]+)?',version):data['package_version']=version
     for channel in EVENTS:
         rows=[]
         for suffix in ('.2','.1',''):
@@ -185,7 +185,7 @@ def report(reason):
     try:
         import retrolinux_diagnostic_full as full
         current=full.latest()
-        if current and current.get("release") not in ("R13","R13.1","R13.2","R13.3","R13.4","R13.5"):current=None
+        if current and current.get("release") not in ("R13","R13.1","R13.2","R13.3","R13.4","R13.5","R13.6"):current=None
         complete=full.remote_snapshot(current)
         if complete:data["complete"]=complete
         # New relay accepts this strictly allowlisted extension. Older relay

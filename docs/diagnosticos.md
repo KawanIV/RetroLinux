@@ -9,3 +9,5 @@ O envio remoto é opcional e requer consentimento. O relay filtra informações 
 Na R13.5, o diagnóstico local identifica a revisão e o transporte remoto mantém a família R13 para compatibilidade. O receptor Apps Script incluído também aceita o campo de pacote `0.1.13.5` e seu sufixo de execução. O endpoint antigo pode omitir esse campo novo, sem impedir os dados de diagnóstico já compatíveis.
 
 A seção local “installer” informa o firmware atual, os pacotes GRUB instalados e a última etapa registrada pelo instalador (pré-verificação ou configuração do bootloader). Não envia logs brutos do Calamares. No Live sem persistência, exporte o diagnóstico antes de reiniciar.
+
+Na R13.6, o medidor em jogo é opcional e independente dos relatórios. FPS do núcleo representa chamadas Libretro por segundo, não FPS apresentados pela GPU. Dados sem sensor/driver compatível são exibidos como N/D. O receptor Apps Script incluído aceita também o pacote 0.1.13.6.

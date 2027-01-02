@@ -10,6 +10,7 @@ import retrolinux_diagnostic_full as full
 import retrolinux_remote_menu as remote_menu
 import retrolinux_r125 as r125
 import retrolinux_wizard as wizard
+import retrolinux_r136 as r136
 BASE=p.base()
 HERE=Path(__file__).parent
 def network_event(event,rc,category="connected"):
@@ -83,6 +84,8 @@ def resolution():
             return name, current, modes
     raise RuntimeError("Nenhuma tela conectada")
 def options(page,k):
+    result=r136.options(page,k,command)
+    if result is not None:return result
     if page=="first-run":return wizard.options(k)
     if r125.handles(page):
         result=r125.options(page,k)
@@ -110,7 +113,7 @@ def options(page,k):
         if k=="display-layout":return [(v,l) for v,l in (("one","Somente tela 1"),("two","Somente tela 2"),("mirror","Espelhar"),("extend","Estender")) if v=="one" or len(ds)>=2]
         if k=="display-primary":return [(d["name"],d["name"]) for d in ds if d["current"]]
         if k=="screen-mode":return [("auto","Automática (recomendada)")]+[(m,m) for m in dict.fromkeys(resolution()[2])]
-        if k=="display-rate":return [(v,v+" Hz") for d in ds if d["primary"] for v in d["modes"].get(d["current"],[])]
+        if k=="display-rate":return [(v,v+" Hz") for d in [next((d for d in ds if d["primary"]),next((d for d in ds if d["current"]),ds[0]))] if d["current"] for v in d.get("modes",{}).get(d["current"],[])]
         if k=="display-rotation":return [("normal","Horizontal"),("left","Esquerda"),("right","Direita"),("inverted","Invertida")]
     if k=="n64-resolution":return list(perf.N64_RESOLUTIONS.items())
     if k=="n64-renderer":return list(perf.N64_RENDERERS.items())
@@ -137,8 +140,9 @@ def select_rows(page,k):
         with contextlib.redirect_stdout(output):rows(page)
         current=next((l.split("\t")[2] for l in output.getvalue().splitlines() if l.split("\t")[0]==k),"")
     for val,label in options(page,k):
-        match=current.casefold() in {val.casefold(),label.casefold()} or (val=="true" and current.lower() in ("yes","enabled","ativado")) or (val=="false" and current.lower() in ("no","disabled","desativado"))
+        match=current.casefold() in {val.casefold(),label.casefold()} or (val=="true" and current.lower() in ("yes","enabled","ativado","sim")) or (val=="false" and current.lower() in ("no","disabled","desativado","não"))
         if k in ("volume","music-volume"):match=current.rstrip("%")==val
+        if k=="display-rate":match=current.split()[0:1]==[val]
         if k=="interval":match=current.split()[0:1]==[val]
         row("option:"+val,label,"Atual" if match else "","Confirmar esta opção.","option")
 
@@ -240,13 +244,14 @@ def bluetooth_rows(refresh=False):
     if not devices:row("","Nenhum dispositivo encontrado","","Selecione Atualizar dispositivos para iniciar a busca.")
 
 def rows(page,refresh=False):
+    if r136.rows(page,row,command,time_status):return
     if r125.handles(page):r125.rows(page,row)
     elif page in cats.CATEGORIES:
         cats.category_rows(page,row)
     elif page in ("remote-diagnostic","remote-history","remote-advanced"):remote_menu.rows(page,row)
     elif page=="update":
         live=Path("/run/live/medium/live/filesystem.squashfs").exists()
-        row("","Versão instalada",p.read(Path("/usr/local/share/retrolinux/version"),"R13.5"),"Atualizações do sistema somente após instalação em disco.")
+        row("","Versão instalada",p.read(Path("/usr/local/share/retrolinux/version"),"R13.6"),"Atualizações do sistema somente após instalação em disco.")
         row("check-update" if not live else "","Verificar atualizações","Buscar" if not live else "Após instalar","Consulta manifesto assinado do projeto.")
         row("install-update" if not live else "","Instalar atualização","Confirmar" if not live else "Após instalar","Exige autorização administrativa, internet e espaço livre.","choice" if not live else "")
         row("update-history","Histórico de atualizações","Abrir","Registro de versões instaladas e recuperadas.","page")
@@ -401,6 +406,7 @@ def rows(page,refresh=False):
 def act(page,k,v):
     opts=options(page,k)
     if opts and v not in dict(opts):raise RuntimeError("Escolha uma opção válida.")
+    if r136.act(page,k,v,command):return
     if r125.handles(page) and not (page.startswith("game:") and k in ("game-performance","game-resolution")):
         result=r125.act(page,k,v)
         if result:row("","Resultado",result,"Operação concluída ou verificada.")
@@ -499,7 +505,7 @@ def act(page,k,v):
         else:
             ds=r12.displays()
             if not ds:raise RuntimeError("Nenhum monitor conectado.")
-            primary=next((d for d in ds if d["primary"]),ds[0])
+            primary=next((d for d in ds if d["primary"]),next((d for d in ds if d["current"]),ds[0]))
             if k=="display-layout":args=r12.layout(ds,v)
             elif k=="display-primary":args=["--output",v,"--primary"]
             elif k=="screen-mode":args=["--output",primary["name"],"--auto"] if v=="auto" else ["--output",primary["name"],"--mode",v]

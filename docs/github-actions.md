@@ -4,7 +4,7 @@
 
 A geração pesada da ISO deve ser disparada **manualmente**: Actions → RetroLinux build → Run workflow, selecione main. O workflow de qualidade pode continuar acionado por alterações em código/testes, sem gerar ISO. Commits de documentação não precisam reconstruir uma imagem. Depois que o build terminar, abra a execução e faça download do artefato `retrolinux-<SHA>`.
 
-O teste de smoke QEMU inicializa a ISO em VM isolada, envia Enter ao menu Live e procura o dashboard por OCR. Se a ISO foi compilada mas o teste falhou, os artefatos devem permanecer acessíveis para diagnóstico manual; não promova o resultado como atualização oficial. Preserve os hotfixes de checkout compatível com o repositório e de metadados de emuladores aplicados na R13. O modelo de workflow da distribuição completa R13.5 usa checkout v6.0.3 e consulta os metadados de releases pelo runner antes do Docker; copia somente o JSON público dos ativos, nunca o token. O aplicador de atualização conserva a implementação já funcional do repositório existente.
+O teste de smoke QEMU inicializa a ISO em VM isolada, envia Enter ao menu Live e procura o dashboard por OCR. Se a ISO foi compilada mas o teste falhou, os artefatos devem permanecer acessíveis para diagnóstico manual; não promova o resultado como atualização oficial. Preserve os hotfixes de checkout compatível com o repositório e de metadados de emuladores aplicados na R13. O modelo de workflow da distribuição completa R13.6 usa checkout v6.0.3 e consulta os metadados de releases pelo runner antes do Docker; copia somente o JSON público dos ativos, nunca o token. O aplicador de atualização conserva a implementação já funcional do repositório existente.
 
 ## Publicar um canal
 1. Gere build em main e confirme o status bem-sucedido e os testes em hardware.
@@ -15,7 +15,7 @@ O teste de smoke QEMU inicializa a ISO em VM isolada, envia Enter ao menu Live e
 
 Não inclua tokens, chaves privadas, ROMs ou BIOS comerciais no Git. Verifique as obrigações de código-fonte correspondente antes de distribuir binários/ISO publicamente.
 
-Para migrar o código de uma cópia Git R13.4 já funcional, use o aplicador que acompanha o ZIP R13.5, revendo o diff antes do commit. Não substitua toda a pasta nem as chaves de atualização. A configuração e a chave pública confiável existentes em `config/includes.chroot/etc/retrolinux/` precisam permanecer.
+Para migrar o código de uma cópia Git R13.5 já funcional, use o aplicador que acompanha o ZIP R13.6, revendo o diff antes do commit. Não substitua toda a pasta nem as chaves de atualização. A configuração e a chave pública confiável existentes em `config/includes.chroot/etc/retrolinux/` precisam permanecer.
 
 Na R13.4, a compilação verifica os pacotes offline contra o banco dpkg extraído do SquashFS final e simula a remoção dos componentes Live antes de gerar installer-check.txt. Depois, o workflow testa o boot Live em QEMU (BIOS e UEFI/OVMF, sem rede; nenhum disco físico é anexado). Testes de boot Live não comprovam ainda a instalação em disco: execute a matriz manual descrita em TESTE-R13.4.md.
 

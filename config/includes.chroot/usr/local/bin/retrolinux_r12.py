@@ -60,7 +60,7 @@ def layout(outputs,mode):
         if mode=='extend':x+=int(res.split('x')[0])
     return args
 
-DISPLAY_TIMEOUT=30
+DISPLAY_TIMEOUT=10
 def pending_path():return p.base()/'display-pending.json'
 def display_settings():return p.base()/'display-layouts.json'
 def topology(outputs):return '|'.join(sorted(d['name']+':'+(d.get('preferred') or '-')+':'+','.join(sorted(d['modes'])) for d in outputs))
@@ -81,12 +81,12 @@ def apply_display(args,outputs):
     with display_lock() as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         f=pending_path()
-        if f.exists():raise ValueError('Confirme a mudança anterior ou espere 30 segundos.')
+        if f.exists():raise ValueError('Confirme a mudança anterior ou espere 10 segundos.')
         state={'restore':snapshot(outputs),'token':os.urandom(16).hex()}
         p.atomic(f,json.dumps(state))
         try:
-            command('xrandr',*args,timeout=10)
             subprocess.Popen([sys.executable,__file__,'rollback',state['token']],start_new_session=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            command('xrandr',*args,timeout=10)
         except Exception:
             f.unlink(missing_ok=True)
             try:command('xrandr',*state['restore'])
@@ -95,7 +95,16 @@ def apply_display(args,outputs):
 def confirm_display():
     with display_lock() as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
+        if not pending_path().exists():return
         remember(displays());pending_path().unlink(missing_ok=True)
+def return_display():
+    with display_lock() as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        f=pending_path()
+        if not f.exists():return
+        state=json.loads(f.read_text())
+        command("xrandr",*state["restore"],timeout=10)
+        f.unlink(missing_ok=True)
 def rollback(token):
     time.sleep(DISPLAY_TIMEOUT)
     with display_lock() as lock:
@@ -110,7 +119,12 @@ def rollback(token):
 def restore_display(initial=False):
     with display_lock() as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
-        if initial:pending_path().unlink(missing_ok=True)
+        if initial and pending_path().exists():
+            try:
+                state=json.loads(pending_path().read_text())
+                command('xrandr',*state['restore'],timeout=10)
+            except (OSError,ValueError,KeyError,subprocess.SubprocessError):pass
+            pending_path().unlink(missing_ok=True)
         elif pending_path().exists():return
         ds=displays()
         if not ds:return

@@ -45,7 +45,7 @@ class NativeIntegration(unittest.TestCase):
         self.assertIn("option:true\tAtivado\tAtual",self.output(self.native["select_rows"],"retrolinux-art","auto-import"))
         self.assertIn("\ttrue\t",self.output(self.native["row"],"profile-name","Nome","true","","text"))
     def test_choice_labels_and_current_selection(self):
-        for page,key,label in (("retrolinux-personalizar","theme","Horizonte"),("retrolinux-personalizar","ui-mode","Automático"),("game-video","game-display","Proporção original"),("game-video","n64-resolution","Automática (320 × 240 no legado)")):
+        for page,key,label in (("retrolinux-personalizar","theme","Horizonte"),("retrolinux-personalizar","ui-mode","Automático"),("game-video","game-display","Proporção original"),("scale:N64","n64-resolution","Automática (320 × 240 no legado)")):
             self.assertIn(label,self.output(self.native["rows"],page))
             result=self.output(self.native["select_rows"],page,key)
             self.assertTrue(any(line.split("\t")[1:3]==[label,"Atual"] for line in result.splitlines()),result)
@@ -61,8 +61,8 @@ class NativeIntegration(unittest.TestCase):
             self.assertIn("option:two\tSomente tela 2\tAtual",self.output(self.native["select_rows"],"arandr","display-layout"))
     def test_maintenance_pages_and_cancel(self):
         rows=self.output(self.native["rows"],"category-maintenance")
-        self.assertIn("recovery\tBackup\tAbrir\t",rows)
-        self.assertIn("recovery\tBackup\tAbrir\tCópias de segurança e modo seguro.\tpage",rows)
+        self.assertIn("recovery\tBackup\t\t",rows)
+        self.assertIn("recovery\tBackup\t\tCópias de segurança e modo seguro.\tpage",rows)
         with patch.object(rm.full,"collect") as collect:
             self.native["act"]("recovery","reset-preferences","cancel")
             collect.assert_not_called()

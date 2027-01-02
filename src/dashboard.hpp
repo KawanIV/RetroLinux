@@ -6,6 +6,7 @@ struct Tile{SDL_Rect rect;string label,command;};
 struct Picture{SDL_Texture* texture=nullptr;int w=0,h=0;uint64_t used=0;};
 int screen=0,dashIndex=0,libOrigin=0,libFilter=-1,libMode=0,libSort=0,libOffset=0,toolbar=-1,slide=0;
 int pageArrowHover=0,profileActionHover=-1;
+bool libraryScrollDragging=false;
 int profileReturnScreen=0,profileReturnIndex=0,profileReturnOffset=0,profileReturnNativeOrigin=1,profileReturnNativeIndex=0;
 string profileReturnPage,profileReturnTitle;bool secondaryDrawing=false;
 bool profileOverlay=false,favoritesOnly=false,searching=false,comboUsed=false,comboStart=false,comboSelect=false;
@@ -542,9 +543,9 @@ bool drawPicture(const fs::path& file,SDL_Rect area,bool crop=false){
  double scale=std::min(double(area.w)/p.w,double(area.h)/p.h);int ww=int(p.w*scale),hh=int(p.h*scale);
  SDL_Rect dst{area.x+(area.w-ww)/2,area.y+(area.h-hh)/2,ww,hh};return SDL_RenderCopy(r,p.texture,nullptr,&dst)==0;
 }
-int notebookBattery=-1;uint64_t notebookCheck=0;
+int notebookBattery=-1;bool batteryVisible=false;uint64_t notebookCheck=0;
 void tickNotebook(){
- if(millis()<notebookCheck)return;notebookCheck=millis()+30000;int level=-1;std::error_code ec;
+ if(millis()<notebookCheck)return;notebookCheck=millis()+30000;bool show=readLine(configBase()/"battery-visible")=="true";if(show!=batteryVisible){batteryVisible=show;dirty=true;}int level=-1;std::error_code ec;
  for(fs::directory_iterator i("/sys/class/power_supply",ec),end;!ec&&i!=end;i.increment(ec)){
   if(readLine(i->path()/"type")!="Battery")continue;
   try{level=std::clamp(std::stoi(readLine(i->path()/"capacity")),0,100);break;}catch(...){}
@@ -628,6 +629,13 @@ std::vector<Tile> settingTiles()const{
 }
 SDL_Rect consoleTile(int i)const{return {64+(i%5)*232,140+(i/5)*242,226,232};}
 SDL_Rect libraryRow(int i)const{return {90,174+i*63,534,57};}
+SDL_Rect libraryScrollTrack()const{return libMode?SDL_Rect{1190,174,12,447}:SDL_Rect{625,174,9,435};}
+void scrollLibraryAt(int y){
+ int step=libMode?5:1,shown=libMode?2:7,count=(int(visible.size())+step-1)/step;
+ if(count<=shown)return;auto q=libraryScrollTrack();auto thumb=scrollThumb(q,count,shown,0);
+ int page=std::clamp(int(std::round(double(y-q.y-thumb.h/2)*(count-shown)/std::max(1,q.h-thumb.h))),0,count-shown);
+ libOffset=page*step;dashIndex=std::clamp(dashIndex,libOffset,std::min(int(visible.size())-1,libOffset+shown*step-1));toolbar=-1;dirty=true;
+}
 SDL_Rect artTile(int i)const{return {94+(i%5)*220,174+(i/5)*229,210,218};}
 SDL_Rect profileTile(int i)const{return {94+(i%2)*282,159+(i/2)*228,274,218};}
 SDL_Rect toolbarTile(int i)const{static const SDL_Rect t[]={{503,100,235,52},{748,100,210,52},{968,100,115,52},{1093,100,92,52}};return t[i];}
@@ -650,12 +658,12 @@ void profilePointer(int x,int y){
  if(old!=next){marqueeKey.clear();marqueeDistance=marqueeLast=0;dirty=true;}
 }
 bool profileMarqueeActive()const{
- return !marqueeKey.empty()&&modern()&&!power&&child<=0&&!pendingPower&&!motionActive()&&!nativeEditing&&!nativeChoosing&&!appEditing&&!searching&&!avatarChoosing;
+ return !marqueeKey.empty()&&modern()&&!power&&child<=0&&!pendingPower&&!motionActive()&&!nativeEditing&&!appEditing&&!searching&&!avatarChoosing&&!nativeModalActive();
 }
 void tickProfileMarquee(){
  if(profileMarqueeActive()&&marquee::offset(marqueeDistance,millis()-marqueeSince)!=marqueeLast)dirty=true;
 }
-void profileText(TTF_Font* f,const string& name,SDL_Rect q,SDL_Color color,SDL_Rect hit,bool center=false){
+void profileText(TTF_Font* f,const string& name,SDL_Rect q,SDL_Color color,SDL_Rect hit,bool center=false,bool focus=false){
  int width=0,height=0;
  if(!f||TTF_SizeUTF8(f,name.c_str(),&width,&height)!=0)return;
  int x=q.x+(center?std::max(0,(q.w-width)/2):0);
@@ -663,7 +671,7 @@ void profileText(TTF_Font* f,const string& name,SDL_Rect q,SDL_Color color,SDL_R
  int shift=0;
  if(width>q.w&&!secondaryDrawing){
   marqueeHits.push_back(hit);
-  if(contains(hit,marqueeX,marqueeY)&&!power&&!nativeEditing&&!nativeChoosing&&!appEditing&&!searching&&!avatarChoosing){
+  if(!marqueeSeen&&(contains(hit,marqueeX,marqueeY)||focus)&&!power&&!nativeEditing&&!appEditing&&!searching&&!avatarChoosing&&!nativeModalActive()){
    string key=std::to_string(q.x)+":"+std::to_string(q.y)+":"+name;
    if(key!=marqueeKey){marqueeKey=key;marqueeSince=millis();}
    marqueeSeen=true;marqueeDistance=width-q.w;
@@ -874,6 +882,10 @@ void dashActivate(){
  dirty=true;
 }
 bool dashEvent(const SDL_Event& e){
+ if(screen==3&&libraryScrollDragging&&(e.type==SDL_MOUSEMOTION||e.type==SDL_MOUSEBUTTONUP)){
+  int x=e.type==SDL_MOUSEMOTION?e.motion.x:e.button.x,y=e.type==SDL_MOUSEMOTION?e.motion.y:e.button.y,ww,hh;SDL_GetWindowSize(w,&ww,&hh);
+  if(logicalPoint(ww,hh,x,y))scrollLibraryAt(y);if(e.type==SDL_MOUSEBUTTONUP)libraryScrollDragging=false;return true;
+ }
  if(nativeInput(e))return true;
  if(screen==7&&nativeChoosing){
   if(e.type==SDL_KEYDOWN){auto k=e.key.keysym.sym;if(k==SDLK_UP||k==SDLK_DOWN)nativeMove(0,k==SDLK_UP?-1:1);else if(k==SDLK_RETURN||k==SDLK_KP_ENTER)confirmNativeChoice();else if(k==SDLK_ESCAPE)closeNativeChoice();return true;}
@@ -949,6 +961,7 @@ bool dashEvent(const SDL_Event& e){
   if(screen==1){auto t=settingTiles();for(int i=0;i<int(t.size());i++)if(contains(t[i].rect,x,y)){dashIndex=i;playTone(1);dashActivate();return true;}}
   if(screen==2){for(int i=0;i<consoleCount;i++)if(contains(consoleTile(i),x,y)){dashIndex=i;playTone(1);dashActivate();return true;}}
   if(screen==3){
+   if(int(visible.size())>(libMode?10:7)&&contains(libraryScrollTrack(),x,y)){libraryScrollDragging=true;scrollLibraryAt(y);return true;}
    if(contains(listToggle(0),x,y)){dashTab(-1);return true;}if(contains(listToggle(1),x,y)){dashTab(1);return true;}
    for(int i=0;i<4;i++)if(contains(toolbarTile(i),x,y)){toolbar=i;playTone(1);dashActivate();return true;}
    if(searching){searching=false;SDL_StopTextInput();}
@@ -984,10 +997,10 @@ void header(){
  }
  if(clockLabel.empty())updateClock();
  centerText(small.p,clockLabel,{928,16,76,45},hzText);
- if(notebookBattery>=0){SDL_Rect b{1006,31,48,20};outline(r,b,hzMuted);fill(r,{1055,36,4,10},hzMuted);fill(r,{1009,34,std::max(0,42*notebookBattery/100),14},notebookBattery<20?SDL_Color{194,71,48,255}:rlGreen);txt(r,small.p,std::to_string(notebookBattery)+"%",1007,53,hzMuted,53);}
+ if(batteryVisible){int level=std::max(0,notebookBattery);SDL_Rect b{818,30,39,20};outline(r,b,hzMuted);fill(r,{857,35,4,10},hzMuted);if(level)fill(r,{821,33,33*level/100,14},level<20?SDL_Color{194,71,48,255}:rlGreen);txt(r,small.p,std::to_string(level)+"%",867,31,hzText,54);}
 
  brand(60,19,48);txt(r,logoFont.p,"Retro",116,28,hzText);int wid=0,hei=0;TTF_SizeUTF8(logoFont.p,"Retro",&wid,&hei);
- txt(r,logoFont.p,"Linux",116+wid,28,rlGreen);int linuxWidth=0;TTF_SizeUTF8(logoFont.p,"Linux",&linuxWidth,&hei);txt(r,small.p,"R13.5",123+wid+linuxWidth,33,hzText);
+ txt(r,logoFont.p,"Linux",116+wid,28,rlGreen);int linuxWidth=0;TTF_SizeUTF8(logoFont.p,"Linux",&linuxWidth,&hei);txt(r,small.p,"R13.6",123+wid+linuxWidth,33,hzText);
  if(screen<=1||screen==6){const char* tabs[]={"Início","Apps","Configurações"};for(int i=0;i<3;i++)centerText(nav.p,tabs[i],{409+i*154,16,154,45},hzText);int i=screen==0?0:screen==6?1:2;fill(r,{429+i*154,65,114,6},hzLime);}
  else{const char* title[]={"","","Emuladores","Biblioteca de jogos","Conquistas","Perfis","Apps","Configurações","Escolher emblema","Estatísticas"};centerText(nav.p,screen==5&&playerSelection>=0?"Selecionar perfil • P"+std::to_string(playerSelection+1):(screen==7&&nativePage=="first-run")?"Configuração inicial":(screen==7&&(nativePage.rfind("ra-",0)==0||nativePage.rfind("ra:",0)==0||nativePage=="retrolinux-achievements"))?"Conquistas":title[screen],{350,15,620,53},hzText);}
  if(!pads.empty())playerHeader();else{fill(r,{1087,10,180,52},hzPanel);avatar(activeProfile,1093,16,40);profileText(nav.p,profileName(),{1140,27,118,32},hzText,{1087,10,180,52});}
@@ -1051,13 +1064,13 @@ void dashDraw(){
    for(int i=libOffset;i<std::min(libOffset+7,int(visible.size()));i++){
     auto q=libraryRow(i-libOffset);auto&e=visible[i];bool cur=i==dashIndex&&toolbar<0;
     auto bg=cur?hzLime:rlGreen;fill(r,q,bg);icon(r,"game",q.x+14,q.y+10,36,rlWhite,bg);
-    txt(r,compactFont.p,(favorites.count(e.key)?"* ":"")+e.file.stem().string(),q.x+65,q.y+17,rlWhite,q.w-160);txt(r,small.p,e.console==4?"SMS":systems[e.console].folder,q.x+q.w-94,q.y+19,rlWhite,86);
+    profileText(compactFont.p,(favorites.count(e.key)?"* ":"")+e.file.stem().string(),{q.x+65,q.y+17,q.w-160,34},rlWhite,q,false,cur);txt(r,small.p,e.console==4?"SMS":systems[e.console].folder,q.x+q.w-94,q.y+19,rlWhite,86);
    }
    auto&e=visible[dashIndex];auto rec=record(e);SDL_Rect artArea{636,174,555,344};
    fill(r,artArea,rlDark);
    auto p=art(e,"Artes");if(p.empty())p=art(e,"Capas");
    if(!drawPicture(p,artArea,true))icon(r,"game",848,255,130,rlWhite,rlDark);
-   fill(r,{636,524,555,90},rlGreen);txt(r,titleFont.p,e.file.stem().string(),650,530,rlWhite,520);
+   fill(r,{636,524,555,90},rlGreen);profileText(titleFont.p,e.file.stem().string(),{650,530,520,44},rlWhite,{650,530,520,44});
    string info=systems[e.console].name+" • "+std::to_string(rec.count)+" partidas • "+std::to_string(rec.seconds/60)+" min";
    std::error_code ec;if(!rec.state.empty()&&fs::is_regular_file(rec.state,ec))info+=" • Estado salvo";
    txt(r,small.p,info,650,576,rlWhite,410);tile({1073,561,111,48},"Jogar",true);
@@ -1066,10 +1079,11 @@ void dashDraw(){
     auto q=artTile(i-libOffset);auto&e=visible[i];fill(r,q,rlGreen);
     SDL_Rect im{q.x,q.y,q.w,q.h-45};auto p=art(e,"Capas");if(p.empty())p=art(e,"Artes");
     if(!drawPicture(p,im,true)){fill(r,im,rlDark);icon(r,"game",q.x+q.w/2-38,q.y+35,76,rlWhite,rlDark);}
-    centerText(compactFont.p,e.file.stem().string(),{q.x+5,q.y+q.h-43,q.w-10,41},rlWhite);
+    profileText(compactFont.p,e.file.stem().string(),{q.x+5,q.y+q.h-43,q.w-10,41},rlWhite,q,true,i==dashIndex&&toolbar<0);
     if(i==dashIndex&&toolbar<0)outline(r,q,hzLime);
    }
   }
+  if(int(visible.size())>(libMode?10:7)){int step=libMode?5:1,shown=libMode?2:7,count=(int(visible.size())+step-1)/step;auto q=libraryScrollTrack();fill(r,q,hzEdge);fill(r,scrollThumb(q,count,shown,libOffset/step),rlGreen);}
  }else if(screen==4){
   icon(r,"trophy",96,91,42,rlGreen,hzBg);txt(r,titleFont.p,"Conquistas",148,94,rlGreen);
   auto user=account();fill(r,{94,154,560,470},rlGreen);fill(r,{666,154,525,470},rlGreen);

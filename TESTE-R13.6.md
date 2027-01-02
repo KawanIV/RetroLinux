@@ -1,0 +1,13 @@
+# Roteiro de teste — R13.6
+
+1. Sistema: navegar pelas quatro páginas; Restaurar padrões deve perguntar Sim/Não, com Não selecionado.
+2. Hardware e drivers: expandir/recolher cada grupo, conferir os módulos reais e arrastar a barra. Passar o mouse sobre nomes longos de jogos e perfis.
+3. Idioma e horário: conferir teclado, idioma, fuso e sincronização (Sim/Não). Em opções avançadas, habilitar bateria e conferir a carga ao lado da hora. Em máquina sem leitura, 0%.
+4. Habilitar suspensão: conferir opção no menu Energia em hardware compatível. Suspender somente depois de salvar o trabalho.
+5. Habilitar terminal: Ctrl+Alt+T não abre com Não; após Sim, deve abrir xterm como usuário normal. A ISO inclui xterm. Se a versão instalada não contiver um terminal, a ativação oferece a instalação via manutenção Debian (rede e autenticação podem ser necessárias). Reiniciar a sessão após atualizar os pacotes para carregar a nova tecla global.
+6. Vídeo: conferir resolução ativa e mudar uma opção. Testar Manter, Retornar, aguardar 10 s e confirmar que a resolução recupera a imagem mesmo sem responder no menu; testar monitor/TV, espelhamento, extensão, taxa e rotação.
+7. Áudio: arrastar volume 0–100%, teclado/controle, silenciar, selecionar HDMI e fones. Conferir saída e reprodução.
+8. Escala: selecionar a padrão, ajustar um console e depois um jogo. As três camadas têm precedência jogo > console > global. Proporção original e ajuste ao monitor preservam a proporção do núcleo, podendo coincidir; escala inteira e preencher devem apresentar efeitos distintos. Testar N64 e Retro64. PS2, PS3 e Xbox360 standalone ainda usam as opções de seus próprios emuladores.
+9. Medidor de FPS: desativado por padrão; habilitar FPS, tempo de quadro, RAM e CPU, trocar posição e intervalo. Verificar dados reais, N/D quando não suportado, e saída ao fechar o jogo. Comparar benchmark e jogabilidade com HUD desligado. Standalone pode apresentar N/D para FPS. HUD depende do X11 e funcionamento de janelas sobrepostas com o renderizador utilizado.
+10. Reset de fábrica: testar exclusivamente em VM ou instalação descartável com backup. Não selecionado por padrão. Sim remove os dados locais de RetroLinux, inclusive jogos, BIOS, saves, perfis, apps e configurações RetroArch nos diretórios reconhecidos; não formata discos, não apaga documentos fora dessas pastas, browser externo ou mídias montadas. Deve reiniciar e apresentar primeira configuração novamente.
+11. Atualização: a partir da R13.5, verificar pacote assinado publicado de R13.6, atualizar, reiniciar, conferir saves e perfis. Não substituir a chave confiável, não publicar antes dos testes.

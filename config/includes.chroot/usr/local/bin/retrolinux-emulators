@@ -157,7 +157,7 @@ def launch_tracked(system, game, resume_mode="default"):
     cfg_args=performance.prepare(capture.prepare(args))
     diag.log("emuladores","inicio",True,console=system,core=Path(args[-2]).stem,game=Path(game).name,
              auto_save=profiles.settings(cfg).get("savestate_auto_save")=="true",performance=performance.mode,performance_override=bool(performance.values),
-             video=profiles.settings(cfg).get("video_driver","auto"),audio=profiles.settings(cfg).get("audio_driver","auto"),n64_resolution=performance.n64_resolution,n64_renderer=performance.n64_renderer,quick=__import__("retrolinux_ui").preferences(pid)["quick"],game_display=profiles.read(profiles.base()/"game-display","original"),game_mode=profiles.read(profiles.base()/"game-mode","false"))
+             video=profiles.settings(cfg).get("video_driver","auto"),audio=profiles.settings(cfg).get("audio_driver","auto"),n64_resolution=performance.n64_resolution,n64_renderer=performance.n64_renderer,quick=__import__("retrolinux_ui").preferences(pid)["quick"],game_display=__import__("retrolinux_performance").resolve_display(system,game),game_mode=profiles.read(profiles.base()/"game-mode","false"))
     override=None
     if resume_mode!="default":
         override=tempfile.TemporaryDirectory(prefix="retrolinux-resume-")
@@ -172,7 +172,7 @@ def launch_tracked(system, game, resume_mode="default"):
     from retrolinux_ra import connected as ra_connected,identified_game
     ra_enabled=ra_connected(pid)
     ra_gid=0
-    quick=None;quick_tmp=None;quick_enabled=False;request=None;ra_override=None;meter=FrameMeter(system,core=Path(args[-2]).stem)
+    quick=None;hud=None;quick_tmp=None;quick_enabled=False;request=None;ra_override=None;meter=FrameMeter(system,core=Path(args[-2]).stem)
     try:
         from retrolinux_ui import preferences
         if os.environ.get("DISPLAY") and preferences(pid)["quick"]=="1":
@@ -205,7 +205,9 @@ def launch_tracked(system, game, resume_mode="default"):
             cfg_args=["gamemoderun",*cfg_args]
         usage_start=resource.getrusage(resource.RUSAGE_CHILDREN)
         launch_env=os.environ.copy();launch_env.setdefault("MESA_SHADER_CACHE_MAX_SIZE","256M")
-        if profiles.read(profiles.base()/'frame-meter','on')=='off':launch_env['RETROLINUX_DISABLE_METER']='1'
+        from retrolinux_hud import start_hud,stop_hud,hud_enabled
+        telemetry_enabled=profiles.read(profiles.base()/'frame-meter','on')!='off'
+        if not telemetry_enabled and not hud_enabled():launch_env['RETROLINUX_DISABLE_METER']='1'
         cfg_args=meter.prepare(cfg_args,launch_env)
         try:proc=subprocess.Popen(cfg_args,env=launch_env,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,**options)
         except OSError as exc:
@@ -221,9 +223,10 @@ def launch_tracked(system, game, resume_mode="default"):
                         diag.log("emuladores","menu_rapido_indisponivel",True,returncode=rc)
                 threading.Thread(target=watch_quick,args=(quick,proc),daemon=True).start()
             except OSError:diag.log("emuladores","menu_rapido_indisponivel",True)
+        hud=start_hud(proc,meter.file)
         capture.start(proc)
         from retrolinux_session_metrics import SessionMetrics
-        metrics=SessionMetrics(proc,system,meter=meter);metrics.start()
+        metrics=SessionMetrics(proc,system,meter=meter if telemetry_enabled else None);metrics.start()
         def collect():
             nonlocal ra_gid
             counts={};video_seen=False
@@ -249,7 +252,8 @@ def launch_tracked(system, game, resume_mode="default"):
                     counts[category]=counts.get(category,0)+1
                     if counts[category] in (1,10,100,1000):diag.log("emuladores","mensagem_alerta",category=category,count=counts[category])
         reader=threading.Thread(target=collect,daemon=True);reader.start()
-        rc=proc.wait();metrics.stop();reader.join(timeout=2);meter.emit(final=True)
+        rc=proc.wait();stop_hud(hud);hud=None;metrics.stop();reader.join(timeout=2)
+        if telemetry_enabled:meter.emit(final=True)
         result=subprocess.CompletedProcess(cfg_args,rc)
         usage=resource.getrusage(resource.RUSAGE_CHILDREN)
         diag.log("emuladores","fim",True,console=system,returncode=result.returncode,duration_s=round(time.monotonic()-clock,2),cpu_user_s=round(usage.ru_utime-usage_start.ru_utime,2),cpu_system_s=round(usage.ru_stime-usage_start.ru_stime,2),max_rss_kib=usage.ru_maxrss,major_faults=usage.ru_majflt-usage_start.ru_majflt)
@@ -281,6 +285,7 @@ def launch_tracked(system, game, resume_mode="default"):
                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 except OSError: diag.log("artes","worker_indisponivel")
     finally:
+        if hud is not None:stop_hud(hud)
         if quick is not None and quick.poll() is None:
             quick.terminate()
             try:quick.wait(timeout=2)

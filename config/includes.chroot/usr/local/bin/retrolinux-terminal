@@ -1,0 +1,11 @@
+#!/bin/sh
+# Global Openbox shortcut. No elevation, no background terminal daemon.
+[ "$(id -u)" -ne 0 ] || exit 1
+[ "$(cat "$HOME/.config/retrolinux/terminal-enabled" 2>/dev/null)" = true ] || exit 0
+if command -v xterm >/dev/null 2>&1; then
+  exec xterm -title 'Terminal — RetroLinux' -fa 'monospace' -fs 12
+elif command -v x-terminal-emulator >/dev/null 2>&1; then
+  exec x-terminal-emulator
+fi
+command -v zenity >/dev/null 2>&1 && exec zenity --error --title=RetroLinux --text='Terminal indisponível. Instale xterm ou use a ISO atualizada.'
+exit 1

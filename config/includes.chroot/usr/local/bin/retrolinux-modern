@@ -45,10 +45,11 @@ def main():
         diag.log("emuladores","inicio",True,console=system,game=Path(game).name,standalone=True)
         player=p.active();started=time.monotonic()
         from retrolinux_session_metrics import SessionMetrics
-        proc=subprocess.Popen(args,env=env,cwd=cfg);metrics=SessionMetrics(proc,system);metrics.start()
+        from retrolinux_hud import start_hud,stop_hud
+        proc=subprocess.Popen(args,env=env,cwd=cfg);hud=start_hud(proc);metrics=SessionMetrics(proc,system);metrics.start()
         try:rc=proc.wait()
         finally:
-            metrics.stop()
+            stop_hud(hud);metrics.stop()
             diag.log('emuladores','video_summary',True,console=system,metric_source='none',fps_status='standalone',dropped_frames_status='unavailable',audio_underruns_status='unavailable')
         done=subprocess.CompletedProcess(args,rc);elapsed=time.monotonic()-started
         diag.log("emuladores","fim",True,console=system,returncode=done.returncode,duration_s=round(elapsed,2),standalone=True)

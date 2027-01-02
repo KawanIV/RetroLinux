@@ -27,6 +27,7 @@ class R12(unittest.TestCase):
         ds=r.displays(fixture);self.assertEqual(ds[1]["preferred"],"1920x1080")
         self.assertIn("1920x1080",r.layout(ds,"extend"))
         with tempfile.TemporaryDirectory() as h,patch.dict(os.environ,{"HOME":h}),patch.object(r,"displays",return_value=ds),patch.object(r,"command") as cmd:
+            p.atomic(r.pending_path(),json.dumps({"restore":r.snapshot(ds),"token":"test"}))
             r.confirm_display()
             self.assertEqual(r.remembered()[r.topology(ds)],r.snapshot(ds))
             r.restore_display(initial=True)

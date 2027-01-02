@@ -32,7 +32,7 @@ if /usr/local/libexec/retrolinux-grub-offline check "$firmware" && /usr/local/li
 else
     printf 'firmware=%s\nstage=preflight\nresult=failed\n' "$firmware" > "$status"
     chmod 644 "$status"; mv -f "$status" /run/retrolinux-install-status
-    zenity --error --title="Instalação RetroLinux" --text="A validação dos pacotes offline do GRUB ou da remoção de pacotes Live falhou. Nenhum disco foi alterado. Verifique a ISO R13.5." || true
+    zenity --error --title="Instalação RetroLinux" --text="A validação dos pacotes offline do GRUB ou da remoção de pacotes Live falhou. Nenhum disco foi alterado. Verifique a ISO R13.6." || true
     exit 1
 fi
 chmod 644 "$status"; mv -f "$status" /run/retrolinux-install-status

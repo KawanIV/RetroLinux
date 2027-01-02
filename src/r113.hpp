@@ -1,6 +1,32 @@
 // Native R11.3 screens: all use the same SDL renderer, focus and navigation.
 struct NativeRow{string key,label,value,description,kind;};
-std::vector<NativeRow> nativeRows,nativeOptions;
+std::vector<NativeRow> nativeRows,nativeOptions,nativeHardwareRows;
+bool hardwareExpanded=false,driversExpanded=false;
+bool nativeScrollDragging=false,nativeOptionDragging=false,nativeSliderDragging=false;
+int nativeSliderValue=-1;
+string nativeModalKey,nativeModalTitle,nativeModalBefore,nativeModalAfter;
+int nativeModalSelection=0,nativeModalAxis=0,nativeCountdownLast=-1;
+void rebuildHardware(){
+ nativeRows.clear();
+ for(const auto& x:nativeHardwareRows)
+  if(x.kind=="group"||(x.kind=="item-hw"&&hardwareExpanded)||(x.kind=="item-sw"&&driversExpanded))nativeRows.push_back(x);
+}
+bool nativeModalActive()const{return screen==7&&!nativeModalKey.empty();}
+void showNativeModal(const string& key,const string& title){
+ nativeModalKey=key;nativeModalTitle=title;nativeModalSelection=key=="display-confirm"?1:0;nativeModalAxis=0;nativeCountdownLast=-1;beginMicro();dirty=true;
+}
+void finishNativeModal(bool accept){
+ auto k=nativeModalKey;nativeModalKey.clear();dirty=true;
+ if(k=="display-confirm"){resolutionPending=0;requestNative(accept?"confirm":"return-display");}
+ else if(accept){if(k=="factory-reset"&&windowed){notify("Reset bloqueado no modo de desenvolvimento");return;}requestNative(k,"yes");}
+}
+void tickNativeModal(){
+ if(!nativeModalActive()||nativeModalKey!="display-confirm")return;
+ int n=int((resolutionPending>millis()?resolutionPending-millis():0)+999)/1000;
+ if(n!=nativeCountdownLast){nativeCountdownLast=n;dirty=true;}
+ if(n<=0)finishNativeModal(false);
+}
+
 int nativeOption=0,nativeOptionOffset=0;bool nativeTaskIsChoice=false;
 std::future<string> nativeTask;
 bool wifiPending=false;uint64_t wifiUntil=0;string wifiStatus,wifiDetail,nativeAction;bool wifiOK=false;
@@ -25,8 +51,10 @@ static string nativeRun(string page,string key,string value){
  char buf[4096];string result;ssize_t n;while((n=read(out[0],buf,sizeof(buf)))>0)if(result.size()<262144)result.append(buf,n);
  close(out[0]);int st;waitpid(pid,&st,0);return result;
 }
+bool pageIsDisplayChange(const string& k)const{return nativePage=="arandr"&&(k=="screen-mode"||k.rfind("display-",0)==0);}
 void requestNative(string key="",string val=""){
  if(nativeTask.valid())return;
+ if(pageIsDisplayChange(key)){nativeModalBefore.clear();nativeModalAfter.clear();for(const auto& x:nativeRows)if(x.key==key)nativeModalBefore=x.value;}
  nativeRequestAt=millis();nativeAction=key;if(nativePage=="nm-connection-editor"&&key.rfind("wifi:",0)==0){wifiPending=true;wifiUntil=0;}
  nativeTaskIsChoice=key.rfind("@choices:",0)==0;auto page=nativePage;nativeTask=std::async(std::launch::async,[page,key,val]{return nativeRun(page,key,val);});dirty=true;
 }
@@ -34,6 +62,7 @@ void pollNative(){
  if(!nativeTask.valid()||nativeTask.wait_for(std::chrono::milliseconds(0))!=std::future_status::ready)return;
  auto result=nativeTask.get();telemetry::message("time","submenu_ready",millis()-nativeRequestAt);bool choices=nativeTaskIsChoice;nativeTaskIsChoice=false;if(choices&&!nativeChoosing){dirty=true;return;}auto& rows=choices?nativeOptions:nativeRows;rows.clear();int previousWizardStep=wizardStep;std::istringstream f(result);string l;
  while(std::getline(f,l)){std::istringstream r(l);NativeRow x;std::getline(r,x.key,'\t');std::getline(r,x.label,'\t');std::getline(r,x.value,'\t');std::getline(r,x.description,'\t');std::getline(r,x.kind,'\t');if(!choices&&x.kind=="wizard-meta"){nativeTitle=x.label;try{wizardStep=std::clamp(std::stoi(x.value),1,14);}catch(...){wizardStep=1;}}else if(!x.label.empty())rows.push_back(x);}
+ if(!choices&&nativePage=="retrolinux-hardware"){nativeHardwareRows=rows;rebuildHardware();}
  if(choices){
   nativeOption=0;nativeOptionOffset=0;for(int i=0;i<int(rows.size());i++)if(rows[i].value=="Atual"){nativeOption=i;break;}
   nativeOptionOffset=std::max(0,nativeOption-5);beginMicro();dirty=true;return;
@@ -48,8 +77,12 @@ void pollNative(){
  if(wifiPending){wifiPending=false;wifiOK=false;wifiStatus="Falha na conexão";wifiDetail="Não foi possível obter o resultado da conexão.";for(auto& x:rows)if(x.kind=="wifi-success"||x.kind=="wifi-failure"){wifiOK=x.kind=="wifi-success";wifiStatus=x.label;wifiDetail=x.description;break;}wifiUntil=millis()+2800;}
  if(nativePage=="controller-calibration"){try{controllerThreshold=std::clamp(std::stoi(readLine(configBase()/"controller-deadzone")),20,70)*32768/100;}catch(...){controllerThreshold=22000;}}
  if(nativePage=="system-general"&&(nativeAction=="timezone"||nativeAction=="ntp"||nativeAction=="refresh-time"))updateClock(true);
- if(nativePage=="arandr"&&nativeAction=="confirm")resolutionPending=0;
- else if(nativePage=="arandr"&&(nativeAction.rfind("display-",0)==0||nativeAction=="screen-mode")){bool ok=true;for(auto& x:rows)if(x.label=="Não foi possível concluir"||x.label=="Serviço indisponível")ok=false;resolutionPending=ok?millis()+30000:0;}
+ if(nativePage=="arandr"&&(nativeAction=="confirm"||nativeAction=="return-display")){resolutionPending=0;nativeModalKey.clear();}
+ else if(nativePage=="arandr"&&(nativeAction.rfind("display-",0)==0||nativeAction=="screen-mode")){
+  bool ok=!rows.empty();for(auto& x:rows)if(x.label=="Não foi possível concluir"||x.label=="Serviço indisponível"||x.label=="Vídeo indisponível")ok=false;
+  if(ok){for(const auto& x:rows)if(x.key==nativeAction)nativeModalAfter=x.value;resolutionPending=millis()+10000;showNativeModal("display-confirm","Confirmar vídeo");}
+ }
+ if((nativePage=="advanced-settings"&&(nativeAction=="suspend-enabled"||nativeAction=="battery-visible"))||nativeAction=="reset-defaults")notebookCheck=0;
  if(!nativeRows.empty()&&(nativeRows[0].label=="Resultado"||nativeRows[0].label=="Não foi possível concluir")){dashIndex=0;nativeOffset=0;}
  if(nativeRows.empty())nativeRows.push_back({"","Serviço indisponível","","Não foi possível consultar o sistema.",""});
  if(screen==7&&nativePage=="first-run"&&std::any_of(nativeRows.begin(),nativeRows.end(),[](const auto& row){return row.kind=="welcome-done";})){
@@ -70,17 +103,52 @@ void tickNativeDownloads(){
 }
 bool wizardPage()const{return screen==7&&nativePage=="first-run";}
 bool wizardHero()const{return wizardPage()&&(wizardStep==1||wizardStep==14)&&!nativeRows.empty()&&nativeRows[0].key=="wizard-next";}
-SDL_Rect nativeRow(int i)const{if(wizardHero())return {420,458+60*i,440,54};if(wizardPage())return {646,184+65*i,544,59};return {88,174+55*i,610,51};}
+SDL_Rect nativeRow(int i)const{if(wizardHero())return {420,458+60*i,440,54};if(wizardPage())return {646,184+65*i,544,59};return {88,174+55*i,nativeRows.size()>8?598:610,51};}
  SDL_Rect nativeDropdown()const{int n=std::clamp(int(nativeOptions.size()),1,6);int h=44*n+12;int y=nativeRow(std::clamp(nativeChoiceIndex-nativeOffset,0,7)).y+51;return {wizardPage()?778:286,std::min(y,618-h),412,h};}
- SDL_Rect nativeOptionRect(int i)const{auto q=nativeDropdown();return {q.x+6,q.y+6+44*i,q.w-12,42};}
- void closeNativeChoice(){nativeChoosing=false;nativeOptions.clear();dirty=true;}
+ SDL_Rect nativeOptionRect(int i)const{auto q=nativeDropdown();return {q.x+6,q.y+6+44*i,q.w-(nativeOptions.size()>6?24:12),42};}
+ SDL_Rect nativeScrollTrack()const{return wizardPage()?SDL_Rect{1192,184,12,432}:SDL_Rect{692,174,12,437};}
+ SDL_Rect nativeOptionTrack()const{auto q=nativeDropdown();return {q.x+q.w-12,q.y+6,10,q.h-12};}
+ SDL_Rect scrollThumb(SDL_Rect q,int count,int shown,int offset)const{
+  int h=std::clamp(q.h*shown/std::max(1,count),24,q.h);
+  return {q.x+1,q.y+(q.h-h)*offset/std::max(1,count-shown),q.w-2,h};
+ }
+ void scrollNativeAt(int y,bool choices){
+  auto q=choices?nativeOptionTrack():nativeScrollTrack();int count=choices?int(nativeOptions.size()):int(nativeRows.size()),shown=choices?6:8;
+  if(count<=shown)return;
+  auto thumb=scrollThumb(q,count,shown,0);
+  int index=int(std::round(double(y-q.y-thumb.h/2)*double(count-shown)/std::max(1,q.h-thumb.h)));
+  index=std::clamp(index,0,count-shown);
+  if(choices){nativeOptionOffset=index;nativeOption=std::clamp(nativeOption,index,index+shown-1);}
+  else{nativeOffset=index;dashIndex=std::clamp(dashIndex,index,index+shown-1);}
+  dirty=true;
+ }
+ bool nativeSliderRow()const{return dashIndex>=0&&dashIndex<int(nativeRows.size())&&nativeRows[dashIndex].kind=="slider";}
+ void nativeSliderAt(int x){nativeSliderValue=std::clamp(int(std::round((x-431)*100.0/184)),0,100);dirty=true;}
+ void applyNativeSlider(){
+  if(nativeSliderValue<0||!nativeSliderRow())return;
+  auto key=nativeRows[dashIndex].key;auto value=std::to_string(nativeSliderValue);nativeSliderValue=-1;
+  requestNative(key,value);
+ }
+
+ void closeNativeChoice(){nativeOptionDragging=false;nativeChoosing=false;nativeOptions.clear();dirty=true;}
  void confirmNativeChoice(){if(nativeTask.valid()||nativeOption<0||nativeOption>=int(nativeOptions.size()))return;auto x=nativeOptions[nativeOption];if(x.key.rfind("option:",0)!=0)return;auto k=nativeChoiceKey;closeNativeChoice();requestNative(k,x.key.substr(7));}
- bool nativeClick(int x,int y){if(nativeChoosing){if(!nativeTask.valid())for(int i=0;i<6&&nativeOptionOffset+i<int(nativeOptions.size());i++)if(contains(nativeOptionRect(i),x,y)){nativeOption=nativeOptionOffset+i;confirmNativeChoice();return true;}if(!contains(nativeDropdown(),x,y))closeNativeChoice();return true;}return false;}
+ bool nativeClick(int x,int y){
+  if(nativeChoosing){
+   if(nativeOptions.size()>6&&contains(nativeOptionTrack(),x,y)){nativeOptionDragging=true;scrollNativeAt(y,true);return true;}
+   if(!nativeTask.valid())for(int i=0;i<6&&nativeOptionOffset+i<int(nativeOptions.size());i++)if(contains(nativeOptionRect(i),x,y)){nativeOption=nativeOptionOffset+i;confirmNativeChoice();return true;}
+   if(!contains(nativeDropdown(),x,y))closeNativeChoice();return true;
+  }
+  if(nativeRows.size()>8&&contains(nativeScrollTrack(),x,y)){nativeScrollDragging=true;scrollNativeAt(y,false);return true;}
+  if(!nativeTask.valid())for(int i=0;i<8&&nativeOffset+i<int(nativeRows.size());i++)if(contains(nativeRow(i),x,y)&&nativeRows[nativeOffset+i].kind=="slider"){
+   dashIndex=nativeOffset+i;if(x>=410){nativeSliderDragging=true;nativeSliderAt(x);}dirty=true;return true;
+  }
+  return false;
+ }
  
 void openNative(const string& page,const string& title){
  if(nativeTask.valid()){pollNative();if(nativeTask.valid()){status="Aguarde a operação anterior.";return;}}
  beginMotion(1);if(screen==7)nativeTrail.push_back({nativePage,nativeTitle,dashIndex,nativeOffset});
- else{nativeTrail.clear();nativeOrigin=screen;nativeOriginIndex=dashIndex;}nativePage=page;nativeTitle=title;nativeRows.clear();screen=7;dashIndex=nativeOffset=0;nativeEditing=false;nativeChoosing=false;requestNative();
+ else{nativeTrail.clear();nativeOrigin=screen;nativeOriginIndex=dashIndex;}nativePage=page;nativeTitle=title;nativeRows.clear();screen=7;dashIndex=nativeOffset=0;nativeEditing=false;nativeChoosing=false;nativeModalKey.clear();nativeScrollDragging=nativeOptionDragging=nativeSliderDragging=false;nativeSliderValue=-1;if(page=="retrolinux-hardware"){hardwareExpanded=driversExpanded=false;}requestNative();
 }
 void backNative(){
  if(nativeTask.valid()){status="Aguarde a operação em andamento.";dirty=true;return;}
@@ -103,12 +171,23 @@ void nativeMove(int dx,int dy){
  if(nativeEditing||nativeTask.valid()||nativeRows.empty())return;
  if(nativeChoosing){if(!nativeOptions.empty()&&dy){nativeOption=std::clamp(nativeOption+dy,0,int(nativeOptions.size())-1);if(nativeOption<nativeOptionOffset)nativeOptionOffset=nativeOption;if(nativeOption>=nativeOptionOffset+6)nativeOptionOffset=nativeOption-5;dirty=true;}return;}
  if(dy){dashIndex=std::clamp(dashIndex+dy,0,int(nativeRows.size())-1);if(dashIndex<nativeOffset)nativeOffset=dashIndex;if(dashIndex>=nativeOffset+8)nativeOffset=dashIndex-7;}
- (void)dx;
+ if(dx&&nativeSliderRow()){
+  int v=0;try{v=std::stoi(nativeRows[dashIndex].value);}catch(...){}
+  nativeSliderValue=std::clamp(v+5*dx,0,100);applyNativeSlider();
+ }
+ dirty=true;
 }
 void activateNative(){
  if(nativeTask.valid()||dashIndex<0||dashIndex>=int(nativeRows.size()))return;
  if(nativeChoosing){confirmNativeChoice();return;}
  auto x=nativeRows[dashIndex];if(x.key.empty()||x.kind=="info")return;
+ if(x.kind=="group"){
+  if(x.key=="group:hw")hardwareExpanded=!hardwareExpanded;else if(x.key=="group:sw")driversExpanded=!driversExpanded;
+  rebuildHardware();for(int i=0;i<int(nativeRows.size());i++)if(nativeRows[i].key==x.key){dashIndex=i;break;}
+  nativeOffset=std::clamp(nativeOffset,0,std::max(0,int(nativeRows.size())-8));if(dashIndex<nativeOffset)nativeOffset=dashIndex;if(dashIndex>=nativeOffset+8)nativeOffset=dashIndex-7;dirty=true;return;
+ }
+ if(x.kind=="confirm"){showNativeModal(x.key,x.label);return;}
+ if(x.kind=="slider")return;
  if(x.kind=="page"){openNative(x.key,x.label);return;}
  if(x.kind=="choice"){beginMicro();nativeChoosing=true;nativeChoiceKey=x.key;nativeChoiceIndex=dashIndex;nativeOptions.clear();nativeOption=nativeOptionOffset=0;requestNative("@choices:"+x.key);playTone(1);dirty=true;}
  
@@ -141,7 +220,7 @@ void activateNative(){
   else if(x.key=="import-games")start({"retrolinux-import","--choose"});
   else if(x.key=="recovery")openNative("recovery","Backup e recuperação");
   else if(x.key=="import-backup")start({"retrolinux-r12-panel","import-backup"});
- }else if(nativePage=="arandr"&&x.key.rfind("mode:",0)==0){requestNative(x.key);resolutionPending=millis()+30000;}
+ }else if(nativePage=="arandr"&&x.key.rfind("mode:",0)==0){requestNative(x.key);resolutionPending=millis()+10000;}
  else requestNative(x.key);
 }
 uint64_t resolutionPending=0;
@@ -196,6 +275,25 @@ void drawKeyboard(){
  int n=int(keyboardKeys.size());for(int i=0;i<n+5;i++){auto q=keyboardRect(i);q.y+=dy;fill(r,q,i==keyboardIndex?rlGreen:hzPanel);string v=i<n?string(1,keyboardShift?char(std::toupper((unsigned char)keyboardKeys[i])):keyboardKeys[i]):i==n?"Espaço":i==n+1?"Apagar":i==n+2?"ABC":i==n+3?"OK":"Sair";centerText(small.p,v,q,i==keyboardIndex?rlWhite:hzText);}
 }
 bool nativeInput(const SDL_Event& e){
+ if(screen==7&&(nativeScrollDragging||nativeOptionDragging||nativeSliderDragging)){
+  if(e.type==SDL_MOUSEMOTION||e.type==SDL_MOUSEBUTTONUP){
+   int x=e.type==SDL_MOUSEMOTION?e.motion.x:e.button.x,y=e.type==SDL_MOUSEMOTION?e.motion.y:e.button.y,ww,hh;SDL_GetWindowSize(w,&ww,&hh);
+   if(logicalPoint(ww,hh,x,y)){
+    if(nativeSliderDragging)nativeSliderAt(x);else scrollNativeAt(y,nativeOptionDragging);
+   }
+   if(e.type==SDL_MOUSEBUTTONUP){if(nativeSliderDragging)applyNativeSlider();nativeScrollDragging=nativeOptionDragging=nativeSliderDragging=false;}return true;
+  }
+ }
+ if(nativeModalActive()){
+  bool display=nativeModalKey=="display-confirm";
+  auto ok=[&](){finishNativeModal(display?nativeModalSelection==0:nativeModalSelection==1);};
+  if(e.type==SDL_KEYDOWN&&!e.key.repeat){auto k=e.key.keysym.sym;if(k==SDLK_ESCAPE)finishNativeModal(false);else if(k==SDLK_F2&&display)finishNativeModal(true);else if(k==SDLK_LEFT||k==SDLK_RIGHT||k==SDLK_UP||k==SDLK_DOWN)nativeModalSelection=1-nativeModalSelection;else if(k==SDLK_RETURN||k==SDLK_KP_ENTER)ok();}
+  else if(e.type==SDL_CONTROLLERBUTTONDOWN){auto k=e.cbutton.button;if(k==SDL_CONTROLLER_BUTTON_A)ok();else if(k==SDL_CONTROLLER_BUTTON_B)finishNativeModal(false);else if(k==SDL_CONTROLLER_BUTTON_DPAD_LEFT||k==SDL_CONTROLLER_BUTTON_DPAD_RIGHT||k==SDL_CONTROLLER_BUTTON_DPAD_UP||k==SDL_CONTROLLER_BUTTON_DPAD_DOWN)nativeModalSelection=1-nativeModalSelection;}
+  else if(e.type==SDL_CONTROLLERAXISMOTION&&e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTX){int v=e.caxis.value;if(abs(v)<10000)nativeModalAxis=0;else if(abs(v)>controllerThreshold&&!nativeModalAxis){nativeModalAxis=v>0?1:-1;nativeModalSelection=v>0?1:0;}}
+  else if(e.type==SDL_MOUSEBUTTONDOWN||e.type==SDL_MOUSEMOTION){int x=e.type==SDL_MOUSEMOTION?e.motion.x:e.button.x,y=e.type==SDL_MOUSEMOTION?e.motion.y:e.button.y,ww,hh;SDL_GetWindowSize(w,&ww,&hh);
+   if(logicalPoint(ww,hh,x,y))for(int i=0;i<2;i++)if(contains({400+246*i,display?445:435,234,64},x,y)){nativeModalSelection=i;if(e.type==SDL_MOUSEBUTTONDOWN&&e.button.button==SDL_BUTTON_LEFT)ok();break;}}
+  dirty=true;return true;
+ }
  if(wifiPending)return true;
  if(keyboardEvent(e))return true;
  if(screen==7&&nativePage=="arandr"&&resolutionPending&&millis()<resolutionPending&&e.type==SDL_KEYDOWN&&e.key.keysym.sym==SDLK_F2){if(!nativeTask.valid())requestNative("confirm");return true;}
@@ -299,12 +397,12 @@ void drawNative(){
  if(nativeRows.empty()){centerText(medium.p,"Consultando sistema…",{88,174,610,51},hzMuted);for(int i=0;i<5;i++)circle(r,340+i*24,252,6,i==int((millis()/150)%5)?rlGreen:hzMuted);return;}
  for(int i=0;i<8&&nativeOffset+i<int(nativeRows.size());i++){
   auto& x=nativeRows[nativeOffset+i];auto q=nativeRow(i);bool sel=dashIndex==nativeOffset+i;
-  fill(r,q,sel?rlGreen:rlWhite);
-  auto raArt=raRowArt(x);int left=16;
+  fill(r,q,sel?rlGreen:(x.kind=="group"?hzPanel:rlWhite));
+  auto raArt=raRowArt(x);int left=(x.kind=="item-hw"||x.kind=="item-sw")?28:16;
   if(!raArt.empty()){
    SDL_Rect pic{q.x+7,q.y+4,43,43};std::error_code ec;if(!fs::is_regular_file(raArt,ec)||!drawPicture(raArt,pic)){fill(r,pic,sel?hzLime:hzPanel);icon(r,"trophy",pic.x+7,pic.y+7,29,sel?rlWhite:rlGreen,sel?hzLime:hzPanel);}left=60;
   }
-  txt(r,small.p,x.label,q.x+left,q.y+15,sel?rlWhite:hzText,325-left+16);
+  profileText(small.p,x.label,{q.x+left,q.y+15,325-left+16,34},sel?rlWhite:hzText,{q.x+left,q.y+4,325-left+16,43},false,sel);
   int bars=-1;
   auto pct=x.value.find('%');auto dbm=x.value.find(" dBm");
   try{
@@ -315,22 +413,28 @@ void drawNative(){
    }
   }catch(const std::exception&){}
   int earned=0,total=0;bool progress=raProgress(x,earned,total);
-  txt(r,small.p,x.value,q.x+343,q.y+(progress?5:15),sel?rlWhite:hzMuted,bars>=0?202:226);
+  if(x.kind=="slider"){
+   int v=0;try{v=std::stoi(x.value);}catch(...){}if(sel&&nativeSliderValue>=0)v=nativeSliderValue;v=std::clamp(v,0,100);
+   auto c=sel?rlWhite:rlGreen;fill(r,{431,q.y+22,184,7},sel?SDL_Color{112,153,78,255}:hzEdge);fill(r,{431,q.y+22,184*v/100,7},c);circle(r,431+184*v/100,q.y+25,7,c);txt(r,small.p,std::to_string(v)+"%",633,q.y+15,sel?rlWhite:hzText,54);
+  }else if(!(x.kind=="page"&&x.value=="Abrir")){
+   profileText(small.p,x.value,{q.x+343,q.y+(progress?5:15),bars>=0?202:std::min(226,q.w-373),34},sel?rlWhite:hzMuted,{q.x+343,q.y+4,std::min(226,q.w-373),43},false,sel);
+  }
   if(progress){fill(r,{q.x+343,q.y+33,213,7},sel?hzLime:hzEdge);fill(r,{q.x+343,q.y+33,int(213*std::min(1.0,double(earned)/total)),7},sel?rlWhite:rlGreen);}
   if(bars>=0){
    for(int j=0;j<4;j++){int h=6+j*5;fill(r,{q.x+566+j*8,q.y+37-h,6,h},j<bars?(sel?rlWhite:rlGreen):(sel?hzMuted:hzEdge));}
   }
-  if(x.kind=="page"){int cx=q.x+588,cy=q.y+25;auto c=sel?rlWhite:hzMuted;SDL_SetRenderDrawColor(r,c.r,c.g,c.b,255);SDL_RenderDrawLine(r,cx-3,cy-5,cx+2,cy);SDL_RenderDrawLine(r,cx+2,cy,cx-3,cy+5);}
-  if(x.kind=="choice"){int cx=q.x+588,cy=q.y+25;auto c=sel?rlWhite:hzMuted;SDL_SetRenderDrawColor(r,c.r,c.g,c.b,255);SDL_RenderDrawLine(r,cx-5,cy-2,cx,cy+3);SDL_RenderDrawLine(r,cx,cy+3,cx+5,cy-2);}
+  if(x.kind=="page"||(x.kind=="group"&&!((x.key=="group:hw"&&hardwareExpanded)||(x.key=="group:sw"&&driversExpanded)))){int cx=q.x+q.w-22,cy=q.y+25;auto c=sel?rlWhite:hzMuted;SDL_SetRenderDrawColor(r,c.r,c.g,c.b,255);SDL_RenderDrawLine(r,cx-3,cy-5,cx+2,cy);SDL_RenderDrawLine(r,cx+2,cy,cx-3,cy+5);}
+  if(x.kind=="choice"||(x.kind=="group"&&((x.key=="group:hw"&&hardwareExpanded)||(x.key=="group:sw"&&driversExpanded)))){int cx=q.x+q.w-22,cy=q.y+25;auto c=sel?rlWhite:hzMuted;SDL_SetRenderDrawColor(r,c.r,c.g,c.b,255);SDL_RenderDrawLine(r,cx-5,cy-2,cx,cy+3);SDL_RenderDrawLine(r,cx,cy+3,cx+5,cy-2);}
  }
+ if(nativeRows.size()>8){auto q=nativeScrollTrack();fill(r,q,hzEdge);fill(r,scrollThumb(q,int(nativeRows.size()),8,nativeOffset),rlGreen);}
  if(nativePage=="controller-test")return;
  auto& x=nativeRows[std::clamp(dashIndex,0,int(nativeRows.size())-1)];
- txt(r,medium.p,nativeTask.valid()&&(x.key=="refresh"||x.key=="scan")?(nativePage=="nm-connection-editor"?"Buscando redes…":"Buscando dispositivos…"):nativePage=="first-run"?"Etapa "+std::to_string(wizardStep)+" de 14":nativePage.rfind("ra-games",0)==0?"Jogo selecionado":nativePage.rfind("ra-game:",0)==0?"Detalhes da conquista":"Configuração atual",736,196,hzText,440);
+ txt(r,medium.p,nativeTask.valid()&&(x.key=="refresh"||x.key=="scan")?(nativePage=="nm-connection-editor"?"Buscando redes…":"Buscando dispositivos…"):nativePage=="first-run"?"Etapa "+std::to_string(wizardStep)+" de 14":nativePage.rfind("ra-games",0)==0?"Jogo selecionado":nativePage.rfind("ra-game:",0)==0?"Detalhes da conquista":nativePage=="retrolinux-hardware"?"Detalhes":"Configuração atual",736,196,hzText,440);
  if(nativePage=="first-run"){
   fill(r,{736,239,430,7},hzEdge);fill(r,{736,239,430*wizardStep/14,7},rlGreen);
  }
- txt(r,compactFont.p,x.label,736,262,hzText,440);
- txt(r,medium.p,x.value,736,306,rlGreen,440);
+ profileText(compactFont.p,x.label,{736,262,440,30},hzText,{736,256,440,38});
+ profileText(medium.p,x.kind=="group"?((x.key=="group:hw"?hardwareExpanded:driversExpanded)?"Recolher":"Expandir"):x.kind=="page"&&x.value=="Abrir"?"":x.kind=="slider"&&nativeSliderValue>=0?std::to_string(nativeSliderValue)+"%":x.value,{736,306,440,32},rlGreen,{736,300,440,38});
  // Word-wrap descriptions in a bounded number of lines.
  auto raArt=raRowArt(x);std::error_code raEc;if(!raArt.empty()&&fs::is_regular_file(raArt,raEc))drawPicture(raArt,{1080,330,84,84});
  std::istringstream words(x.description);string w,line;int y=raArt.empty()?380:426;
@@ -349,10 +453,10 @@ void drawNative(){
   auto q=nativeDropdown();if(microStart){SDL_Rect clip=q;clip.h=std::max(1,int(q.h*ease(double(millis()-microStart)/180.0)));SDL_RenderSetClipRect(r,&clip);}SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_BLEND);fill(r,{q.x+5,q.y+6,q.w,q.h},{22,32,19,85});SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_NONE);
   fill(r,q,hzEdge);fill(r,{q.x+2,q.y+2,q.w-4,q.h-4},rlWhite);
   if(nativeOptions.empty())txt(r,small.p,nativeTask.valid()?"Carregando opções…":"Nenhuma opção disponível",q.x+15,q.y+15,hzMuted,q.w-28);
-  for(int i=0;i<6&&nativeOptionOffset+i<int(nativeOptions.size());i++){auto& o=nativeOptions[nativeOptionOffset+i];auto a=nativeOptionRect(i);bool sel=nativeOptionOffset+i==nativeOption;fill(r,a,sel?rlGreen:rlWhite);auto c=sel?rlWhite:hzMuted;circle(r,a.x+19,a.y+21,8,c);circle(r,a.x+19,a.y+21,6,sel?rlGreen:rlWhite);if(o.value=="Atual")circle(r,a.x+19,a.y+21,4,sel?rlWhite:rlGreen);txt(r,small.p,o.label,a.x+36,a.y+11,sel?rlWhite:hzText,a.w-48);}
-  if(nativeOptions.size()>6){int y=q.y+6+int((q.h-24)*double(nativeOptionOffset)/std::max(1,int(nativeOptions.size())-6));fill(r,{q.x+q.w-4,y,3,12},rlGreen);}SDL_RenderSetClipRect(r,nullptr);
+  for(int i=0;i<6&&nativeOptionOffset+i<int(nativeOptions.size());i++){auto& o=nativeOptions[nativeOptionOffset+i];auto a=nativeOptionRect(i);bool sel=nativeOptionOffset+i==nativeOption;fill(r,a,sel?rlGreen:rlWhite);auto c=sel?rlWhite:hzMuted;circle(r,a.x+19,a.y+21,8,c);circle(r,a.x+19,a.y+21,6,sel?rlGreen:rlWhite);if(o.value=="Atual")circle(r,a.x+19,a.y+21,4,sel?rlWhite:rlGreen);profileText(small.p,o.label,{a.x+36,a.y+11,a.w-48,30},sel?rlWhite:hzText,a,false,sel);}
+  if(nativeOptions.size()>6){auto t=nativeOptionTrack();fill(r,t,hzEdge);fill(r,scrollThumb(t,int(nativeOptions.size()),6,nativeOptionOffset),rlGreen);}SDL_RenderSetClipRect(r,nullptr);
  }
- if(resolutionPending&&millis()<resolutionPending)txt(r,small.p,"F2: manter resolução • "+std::to_string((resolutionPending-millis()+999)/1000)+" s",735,568,rlGreen,450);
+
  if(nativeTask.valid()&&!nativeChoosing&&!wifiPending&&!wizardPage()){
   SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_BLEND);fill(r,{0,0,1280,720},{20,30,24,105});SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_NONE);
   fill(r,{315,245,650,220},hzPanel);
@@ -439,4 +543,31 @@ void drawAvatarEditor(){
  centerText(medium.p,emblems::names[selected],{770,486,406,34},hzText);
  centerText(small.p,selected==current?"Emblema atual":"Emblema "+std::to_string(selected+1)+" de 64",{770,532,406,20},hzMuted);
  fill(r,{835,554,320,50},rlGreen);centerText(small.p,"Salvar emblema",{835,554,320,50},rlWhite);
+}
+
+void drawNativeModal(){
+ if(!nativeModalActive())return;
+ bool video=nativeModalKey=="display-confirm",factory=nativeModalKey=="factory-reset";
+ SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_BLEND);fill(r,{0,0,1280,720},{10,20,14,155});SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_NONE);
+ fill(r,{365,177,550,430},hzBg);fill(r,{365,177,550,82},hzPanel);
+ icon(r,video?"monitor":factory?"diag":"refresh",397,195,42,factory?SDL_Color{169,50,42,255}:rlGreen,hzPanel);
+ txt(r,medium.p,nativeModalTitle,456,204,hzText,430);
+ string question=video?"Manter a alteração de vídeo?":factory?"Restaurar de fábrica?":nativeModalKey=="calibrate"?"Deseja recalibrar o hardware?":"Deseja restaurar os padrões?";
+ centerText(titleFont.p,question,{390,video?267:272,500,46},hzText);
+ if(video){
+  centerText(medium.p,nativeModalBefore+"  →  "+nativeModalAfter,{390,314,500,30},hzText);
+  centerText(small.p,"Retorno automático em",{390,351,500,25},hzMuted);
+  int n=int((resolutionPending>millis()?resolutionPending-millis():0)+999)/1000;
+  centerText(titleFont.p,std::to_string(n)+" s",{390,377,500,44},rlGreen);
+  fill(r,{400,426,480,4},hzEdge);fill(r,{400,426,48*std::clamp(n,0,10),4},rlGreen);
+ }else if(factory){
+  centerText(small.p,"Jogos, saves, perfis, contas, apps e configurações",{390,328,500,28},hzText);
+  centerText(small.p,"do RetroLinux serão apagados.",{390,353,500,28},hzText);
+  centerText(small.p,"Esta ação não pode ser desfeita.",{390,387,500,28},{169,50,42,255});
+ }else if(nativeModalKey=="calibrate"){
+  centerText(small.p,"O perfil voltará para Automático e o",{390,347,500,28},hzMuted);
+  centerText(small.p,"renderizador para Software.",{390,375,500,28},hzMuted);
+ }else centerText(small.p,"Jogos, saves, perfis e contas serão preservados.",{390,355,500,40},hzMuted);
+ for(int i=0;i<2;i++){SDL_Rect q{400+i*246,video?445:435,234,64};bool sel=nativeModalSelection==i;fill(r,q,sel?rlGreen:hzPanel);centerText(medium.p,video?(i==0?"Manter":"Retornar"):(i==0?"Não":"Sim"),q,sel?rlWhite:hzText);}
+ txt(r,small.p,video?"A / Enter: selecionar   •   B / Esc: retornar":"A / Enter: selecionar   •   B / Esc: cancelar",400,560,hzMuted,490);
 }

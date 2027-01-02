@@ -31,7 +31,7 @@ class R114(unittest.TestCase):
         with tempfile.TemporaryDirectory() as h,patch.dict(os.environ,{"HOME":h}):
             k=p.key("N64","Mario.z64");perf.save_game_option(k,"display","stretch")
             self.assertEqual(perf.launch_tuning("N64","Mario.z64")["video_force_aspect"],"false")
-            self.assertNotIn("video_force_aspect",perf.launch_tuning("N64","Other.z64"))
+            self.assertEqual(perf.launch_tuning("N64","Other.z64")["video_force_aspect"],"true")
     def test_launch_tuning_does_not_touch_saves(self):
         with tempfile.TemporaryDirectory() as h,patch.dict(os.environ,{"HOME":h}):
             q=perf.LaunchProfile("N64","Mario.z64")

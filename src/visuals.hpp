@@ -46,6 +46,7 @@ void icon(SDL_Renderer* r,const string& name,int x,int y,int s,SDL_Color c,SDL_C
  else if(name=="chip"){box(24,24,52,52);cut(32,32,36,36);for(int i=31;i<=69;i+=13){box(i,10,5,14);box(i,76,5,14);box(10,i,14,5);box(76,i,14,5);}}
  else if(name=="diag"){box(8,18,84,64);cut(14,24,72,52);now(18,50,35,50,4);now(35,50,43,33,4);now(43,33,53,65,4);now(53,65,63,41,4);now(63,41,71,50,4);now(71,50,82,50,4);}
  else if(name=="image"){box(8,15,84,70);cut(14,21,72,58);dot(68,36,8);poly({{16,75},{37,44},{54,63},{65,52},{84,75}});}
+ else if(name=="sleep"){dot(48,52,36);circle(r,X(66),Y(34),32*s/100,bg);}
  else if(name=="power"){for(int a=20;a<=340;a+=5){double t=(a-90)*3.14159/180;dot(50+int(35*cos(t)),52+int(35*sin(t)),4);}now(50,7,50,48,8);}
  else if(name=="install"){now(50,10,50,65,8);now(32,48,50,65);now(50,65,68,48);now(14,64,14,85);now(14,85,86,85);now(86,85,86,64);}
  else if(name=="plus"){circ(50,50,39,5);now(31,50,69,50);now(50,31,50,69);}
